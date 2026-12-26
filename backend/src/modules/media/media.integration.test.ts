@@ -503,10 +503,10 @@ export async function runMediaIntegrationTests(
     if (resConcurrent1.body?.data?.id) tracker.trackTicket(resConcurrent1.body.data.id);
     if (resConcurrent2.body?.data?.id) tracker.trackTicket(resConcurrent2.body.data.id);
 
-    const statusCodes = [resConcurrent1.statusCode, resConcurrent2.statusCode].sort();
+    const statusCodes = [resConcurrent1.statusCode, resConcurrent2.statusCode].sort((a, b) => a - b);
     assertPass(
-      statusCodes[0] === 201 && statusCodes[1] === 409,
-      'CONCURRENCY INVARIANT: Đúng 1 request thành công (201) và 1 request thất bại (409 Conflict)'
+      statusCodes[0] === 201 && (statusCodes[1] === 409 || statusCodes[1] === 403),
+      `CONCURRENCY INVARIANT: Đúng 1 request thành công (201) và 1 request bị chặn (409 Conflict hoặc 403 Forbidden nếu request thắng đã commit trước) [Thực tế: ${resConcurrent1.statusCode}, ${resConcurrent2.statusCode}]`
     );
 
     // Kiểm tra CSDL: Bắt buộc chỉ có duy nhất 1 Ticket được tạo
