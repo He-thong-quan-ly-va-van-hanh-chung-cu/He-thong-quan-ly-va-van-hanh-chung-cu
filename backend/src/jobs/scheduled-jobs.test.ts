@@ -13,6 +13,8 @@ import {
   parseContractRemindersJobArgs,
   runContractExpiryRemindersJob,
 } from './contract-expiry-reminders.job';
+import { parseMediaCleanupArgs, runMediaCleanupJob } from './media-cleanup.job';
+import { parseExpiredCleanupArgs, runExpiredRecordsCleanupJob } from './expired-records-cleanup.job';
 
 let passed = 0;
 let failed = 0;
@@ -81,6 +83,38 @@ async function main() {
     };
     const r = await runContractExpiryRemindersJob(mockPrisma, { asOf: new Date('2026-12-30T00:00:00.000Z') });
     assert.deepStrictEqual(r, { scanned: 0, dispatched: 0, skippedDuplicates: 0, markedExpired: 0, reminders: [] });
+  });
+
+  await test('JOB-07: media-cleanup job defaults to dryRun & fails closed on --apply without env gate', async () => {
+    assert.strictEqual(parseMediaCleanupArgs([]).dryRun, true);
+    assert.strictEqual(parseMediaCleanupArgs(['--apply', '--ttl-hours', '48']).ttlHours, 48);
+    const prev = process.env.ALLOW_MEDIA_CLEANUP_DELETE;
+    delete process.env.ALLOW_MEDIA_CLEANUP_DELETE;
+    let blocked = false;
+    try {
+      await runMediaCleanupJob({ dryRun: false });
+    } catch (e: any) {
+      blocked = String(e?.message || '').includes('MEDIA_CLEANUP_SAFETY_LOCK');
+    } finally {
+      if (prev !== undefined) process.env.ALLOW_MEDIA_CLEANUP_DELETE = prev;
+    }
+    assert.strictEqual(blocked, true);
+  });
+
+  await test('JOB-08: expired-records-cleanup job defaults to dryRun & fails closed on --apply without env gate', async () => {
+    assert.strictEqual(parseExpiredCleanupArgs([]).dryRun, true);
+    assert.strictEqual(parseExpiredCleanupArgs(['--apply', '--retention-days', '45']).retentionDays, 45);
+    const prev = process.env.ALLOW_EXPIRED_RECORDS_CLEANUP;
+    delete process.env.ALLOW_EXPIRED_RECORDS_CLEANUP;
+    let blocked = false;
+    try {
+      await runExpiredRecordsCleanupJob({ dryRun: false });
+    } catch (e: any) {
+      blocked = String(e?.message || '').includes('EXPIRED_CLEANUP_SAFETY_LOCK');
+    } finally {
+      if (prev !== undefined) process.env.ALLOW_EXPIRED_RECORDS_CLEANUP = prev;
+    }
+    assert.strictEqual(blocked, true);
   });
 
   console.log(`\n📊 TỔNG KẾT SCHEDULED JOBS: ${passed} ĐẠT | ${failed} THẤT BẠI\n`);
