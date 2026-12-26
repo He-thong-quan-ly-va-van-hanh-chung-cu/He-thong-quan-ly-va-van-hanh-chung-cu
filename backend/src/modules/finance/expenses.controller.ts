@@ -9,6 +9,7 @@ import { Request, Response, Router } from 'express';
 import {
   AuditSeverity,
   BudgetStatus,
+  ContractStatus,
   ExpenseVoucherStatus,
   PaymentMethod,
   Prisma,
@@ -60,6 +61,14 @@ router.get('/', requirePermissions('expenses.view'), async (req: Request, res: R
     if (typeof req.query.category === 'string' && req.query.category.trim()) {
       where.category = req.query.category.trim();
     }
+    if (req.query.vendorId) {
+      const vid = parsePositiveInt(req.query.vendorId);
+      if (vid) where.vendorId = vid;
+    }
+    if (req.query.contractId) {
+      const cid = parsePositiveInt(req.query.contractId);
+      if (cid) where.contractId = cid;
+    }
 
     const vouchers = await prisma.expenseVoucher.findMany({
       where,
@@ -67,6 +76,8 @@ router.get('/', requirePermissions('expenses.view'), async (req: Request, res: R
         createdBy: { select: { id: true, fullName: true, username: true } },
         approvedBy: { select: { id: true, fullName: true, username: true } },
         paidBy: { select: { id: true, fullName: true, username: true } },
+        vendor: { select: { id: true, vendorCode: true, legalName: true, status: true } },
+        contract: { select: { id: true, contractNumber: true, name: true, status: true, endDate: true } },
       },
       orderBy: [{ expenseDate: 'desc' }, { id: 'desc' }],
     });
@@ -100,6 +111,15 @@ router.post('/', requirePermissions('expenses.create'), async (req: Request, res
       : PaymentMethod.BANK_TRANSFER;
     const referenceNumber = typeof req.body?.referenceNumber === 'string' ? req.body.referenceNumber.trim().slice(0, 100) : null;
     const note = typeof req.body?.note === 'string' ? req.body.note.trim().slice(0, 500) : null;
+    const allowPostExpiryExpense = req.body?.allowPostExpiryExpense === true;
+    const vendorIdInput = req.body?.vendorId ? parsePositiveInt(req.body.vendorId) : null;
+    if (req.body?.vendorId && !vendorIdInput) {
+      return res.status(400).json({ success: false, data: null, message: 'Mã nhà cung cấp (vendorId) không hợp lệ.' });
+    }
+    const contractIdInput = req.body?.contractId ? parsePositiveInt(req.body.contractId) : null;
+    if (req.body?.contractId && !contractIdInput) {
+      return res.status(400).json({ success: false, data: null, message: 'Mã hợp đồng (contractId) không hợp lệ.' });
+    }
     const requestedVoucherNumber =
       typeof req.body?.voucherNumber === 'string' && req.body.voucherNumber.trim()
         ? req.body.voucherNumber.trim().slice(0, 40)
@@ -123,13 +143,47 @@ router.post('/', requirePermissions('expenses.create'), async (req: Request, res
       const dup = await tx.expenseVoucher.findUnique({ where: { voucherNumber }, select: { id: true } });
       if (dup) throw new Error(`DUPLICATE: Số phiếu chi ${voucherNumber} đã tồn tại.`);
 
+      let resolvedVendorId: number | null = vendorIdInput;
+      let resolvedContractId: number | null = null;
+      let resolvedPayeeName: string | null = payeeName;
+
+      if (contractIdInput) {
+        const contract = await tx.contract.findUnique({
+          where: { id: contractIdInput },
+          include: { vendor: { select: { id: true, legalName: true } } },
+        });
+        if (!contract) throw new Error('NOT_FOUND: Không tìm thấy hợp đồng liên kết.');
+        if (contract.status === ContractStatus.DRAFT || contract.status === ContractStatus.PENDING_APPROVAL) {
+          throw new Error('INVALID_CONTRACT: Không thể gắn phiếu chi vào hợp đồng chưa được phê duyệt.');
+        }
+        if (
+          (contract.status === ContractStatus.EXPIRED || contract.status === ContractStatus.TERMINATED || expenseDate > contract.endDate) &&
+          !(allowPostExpiryExpense && note && note.length >= 3)
+        ) {
+          throw new Error('CONTRACT_EXPIRED: Hợp đồng đã hết hạn/chấm dứt hoặc ngày chi vượt thời hạn hợp đồng. Cần bật allowPostExpiryExpense và ghi rõ note giải trình.');
+        }
+        if (vendorIdInput && vendorIdInput !== contract.vendorId) {
+          throw new Error('VENDOR_MISMATCH: Nhà cung cấp không khớp với nhà cung cấp trên hợp đồng.');
+        }
+        resolvedContractId = contract.id;
+        resolvedVendorId = contract.vendorId;
+        if (!resolvedPayeeName) resolvedPayeeName = contract.vendor.legalName;
+      } else if (vendorIdInput) {
+        const vendor = await tx.vendor.findUnique({ where: { id: vendorIdInput }, select: { id: true, legalName: true } });
+        if (!vendor) throw new Error('NOT_FOUND: Không tìm thấy nhà cung cấp.');
+        resolvedVendorId = vendor.id;
+        if (!resolvedPayeeName) resolvedPayeeName = vendor.legalName;
+      }
+
       const voucher = await tx.expenseVoucher.create({
         data: {
           voucherNumber,
           expenseDate,
           period,
           category,
-          payeeName,
+          payeeName: resolvedPayeeName,
+          vendorId: resolvedVendorId,
+          contractId: resolvedContractId,
           description,
           amount,
           paymentMethod,
@@ -137,6 +191,10 @@ router.post('/', requirePermissions('expenses.create'), async (req: Request, res
           note,
           status: ExpenseVoucherStatus.DRAFT,
           createdById: req.user!.id,
+        },
+        include: {
+          vendor: { select: { id: true, vendorCode: true, legalName: true } },
+          contract: { select: { id: true, contractNumber: true, name: true, status: true } },
         },
       });
       await writeAuditLog(
@@ -146,7 +204,16 @@ router.post('/', requirePermissions('expenses.create'), async (req: Request, res
           entityType: 'ExpenseVoucher',
           entityId: voucher.id,
           severity: AuditSeverity.INFO,
-          afterData: { id: voucher.id, voucherNumber, period, category, amount: amount.toFixed(2), status: voucher.status },
+          afterData: {
+            id: voucher.id,
+            voucherNumber,
+            period,
+            category,
+            amount: amount.toFixed(2),
+            status: voucher.status,
+            vendorId: resolvedVendorId,
+            contractId: resolvedContractId,
+          },
         },
         tx
       );
@@ -156,7 +223,9 @@ router.post('/', requirePermissions('expenses.create'), async (req: Request, res
     return res.status(201).json({ success: true, data: created, message: 'Tạo bản nháp phiếu chi thành công.' });
   } catch (err: any) {
     const msg = String(err?.message || '');
-    if (msg.startsWith('DUPLICATE:') || msg.startsWith('PERIOD_LOCKED:')) {
+    if (msg.startsWith('NOT_FOUND:')) return res.status(404).json({ success: false, data: null, message: msg.slice(10).trim() });
+    if (msg.startsWith('VENDOR_MISMATCH:')) return res.status(400).json({ success: false, data: null, message: msg.split(':').slice(1).join(':').trim() });
+    if (msg.startsWith('DUPLICATE:') || msg.startsWith('PERIOD_LOCKED:') || msg.startsWith('INVALID_CONTRACT:') || msg.startsWith('CONTRACT_EXPIRED:')) {
       return res.status(409).json({ success: false, data: null, message: msg.split(':').slice(1).join(':').trim() });
     }
     console.error('[Create Expense Error]:', sanitizeForLog(msg));

@@ -697,6 +697,19 @@ export function emitNewNotification(notification: NotificationPayload): void {
 
   const eventName = 'notification:new';
   const isTechTarget = notification.targetRoom === 'TECHNICIAN' && !notification.targetRoomId;
+  const isInternalContractsTarget =
+    notification.targetRoom === 'INTERNAL_CONTRACTS' && !notification.targetRoomId;
+
+  if (isInternalContractsTarget) {
+    // Tuyệt đối KHÔNG phát nội dung hợp đồng nội bộ tới cư dân / building:all
+    ioInstance
+      .to('role:ADMIN')
+      .to('role:BQT')
+      .to('dept:ACCOUNTING')
+      .to('dept:OPERATIONS')
+      .emit(eventName, notification);
+    return;
+  }
 
   if (isTechTarget) {
     ioInstance

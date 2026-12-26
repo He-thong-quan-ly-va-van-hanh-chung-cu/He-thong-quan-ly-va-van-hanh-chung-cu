@@ -42,6 +42,8 @@ import documentsRoutes from './modules/documents/documents.controller';
 import assetsRoutes from './modules/assets/assets.controller';
 import maintenanceRoutes from './modules/maintenance/maintenance.controller';
 import inventoryRoutes from './modules/inventory/inventory.controller';
+import vendorsRoutes from './modules/vendors/vendors.controller';
+import contractsRoutes from './modules/contracts/contracts.controller';
 
 const rootRouter = Router();
 
@@ -76,5 +78,7 @@ rootRouter.use('/documents', documentsRoutes);
 rootRouter.use('/assets', assetsRoutes);
 rootRouter.use('/maintenance', maintenanceRoutes);
 rootRouter.use('/inventory', inventoryRoutes);
+rootRouter.use('/vendors', vendorsRoutes);
+rootRouter.use('/contracts', contractsRoutes);
 
 export default rootRouter;

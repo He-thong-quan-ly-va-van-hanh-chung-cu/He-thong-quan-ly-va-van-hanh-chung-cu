@@ -74,8 +74,45 @@ export class ResourceTracker {
   private buildingDocumentIds: number[] = [];
   private vehicleIds: number[] = [];
   private householdMemberIds: number[] = [];
+  private contractExpiryReminderIds: number[] = [];
+  private stockTransactionIds: number[] = [];
+  private maintenanceRunIds: number[] = [];
+  private workOrderIds: number[] = [];
+  private maintenancePlanIds: number[] = [];
+  private contractIds: number[] = [];
+  private assetIds: number[] = [];
+  private inventoryItemIds: number[] = [];
+  private vendorIds: number[] = [];
   private userIds: number[] = [];
   private roomIds: number[] = [];
+
+  trackContractExpiryReminder(id: number): void {
+    if (id && !this.contractExpiryReminderIds.includes(id)) this.contractExpiryReminderIds.push(id);
+  }
+  trackStockTransaction(id: number): void {
+    if (id && !this.stockTransactionIds.includes(id)) this.stockTransactionIds.push(id);
+  }
+  trackMaintenanceRun(id: number): void {
+    if (id && !this.maintenanceRunIds.includes(id)) this.maintenanceRunIds.push(id);
+  }
+  trackWorkOrder(id: number): void {
+    if (id && !this.workOrderIds.includes(id)) this.workOrderIds.push(id);
+  }
+  trackMaintenancePlan(id: number): void {
+    if (id && !this.maintenancePlanIds.includes(id)) this.maintenancePlanIds.push(id);
+  }
+  trackContract(id: number): void {
+    if (id && !this.contractIds.includes(id)) this.contractIds.push(id);
+  }
+  trackAsset(id: number): void {
+    if (id && !this.assetIds.includes(id)) this.assetIds.push(id);
+  }
+  trackInventoryItem(id: number): void {
+    if (id && !this.inventoryItemIds.includes(id)) this.inventoryItemIds.push(id);
+  }
+  trackVendor(id: number): void {
+    if (id && !this.vendorIds.includes(id)) this.vendorIds.push(id);
+  }
 
   trackBuildingDocument(id: number): void {
     if (id && !this.buildingDocumentIds.includes(id)) {
@@ -206,6 +243,35 @@ export class ResourceTracker {
     let cleanedNotifications = 0;
     let cleanedUsers = 0;
     let cleanedRooms = 0;
+
+    // -1. Prompt 6 tables (strict reverse FK hierarchy)
+    if (this.contractExpiryReminderIds.length > 0 && typeof prisma.contractExpiryReminder?.deleteMany === 'function') {
+      try { await prisma.contractExpiryReminder.deleteMany({ where: { id: { in: this.contractExpiryReminderIds } } }); } catch (err: any) { failed.push({ type: 'ContractExpiryReminder', id: 'batch', error: err.message }); }
+    }
+    if (this.stockTransactionIds.length > 0 && typeof prisma.stockTransaction?.deleteMany === 'function') {
+      try { await prisma.stockTransaction.deleteMany({ where: { id: { in: this.stockTransactionIds } } }); } catch (err: any) { failed.push({ type: 'StockTransaction', id: 'batch', error: err.message }); }
+    }
+    if (this.maintenanceRunIds.length > 0 && typeof prisma.preventiveMaintenanceRun?.deleteMany === 'function') {
+      try { await prisma.preventiveMaintenanceRun.deleteMany({ where: { id: { in: this.maintenanceRunIds } } }); } catch (err: any) { failed.push({ type: 'PreventiveMaintenanceRun', id: 'batch', error: err.message }); }
+    }
+    if (this.workOrderIds.length > 0 && typeof prisma.workOrder?.deleteMany === 'function') {
+      try { await prisma.workOrder.deleteMany({ where: { id: { in: this.workOrderIds } } }); } catch (err: any) { failed.push({ type: 'WorkOrder', id: 'batch', error: err.message }); }
+    }
+    if (this.maintenancePlanIds.length > 0 && typeof prisma.preventiveMaintenancePlan?.deleteMany === 'function') {
+      try { await prisma.preventiveMaintenancePlan.deleteMany({ where: { id: { in: this.maintenancePlanIds } } }); } catch (err: any) { failed.push({ type: 'PreventiveMaintenancePlan', id: 'batch', error: err.message }); }
+    }
+    if (this.contractIds.length > 0 && typeof prisma.contract?.deleteMany === 'function') {
+      try { await prisma.contract.deleteMany({ where: { id: { in: this.contractIds } } }); } catch (err: any) { failed.push({ type: 'Contract', id: 'batch', error: err.message }); }
+    }
+    if (this.assetIds.length > 0 && typeof prisma.asset?.deleteMany === 'function') {
+      try { await prisma.asset.deleteMany({ where: { id: { in: this.assetIds } } }); } catch (err: any) { failed.push({ type: 'Asset', id: 'batch', error: err.message }); }
+    }
+    if (this.inventoryItemIds.length > 0 && typeof prisma.inventoryItem?.deleteMany === 'function') {
+      try { await prisma.inventoryItem.deleteMany({ where: { id: { in: this.inventoryItemIds } } }); } catch (err: any) { failed.push({ type: 'InventoryItem', id: 'batch', error: err.message }); }
+    }
+    if (this.vendorIds.length > 0 && typeof prisma.vendor?.deleteMany === 'function') {
+      try { await prisma.vendor.deleteMany({ where: { id: { in: this.vendorIds } } }); } catch (err: any) { failed.push({ type: 'Vendor', id: 'batch', error: err.message }); }
+    }
 
     // 0. Prompt 5 tables referencing MediaAsset / HouseholdMember / Room / User
     if (this.buildingDocumentIds.length > 0 && typeof prisma.buildingDocument?.deleteMany === 'function') {

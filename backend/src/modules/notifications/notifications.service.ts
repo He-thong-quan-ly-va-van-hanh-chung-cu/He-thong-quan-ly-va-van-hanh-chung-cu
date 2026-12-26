@@ -13,6 +13,7 @@ import { sanitizeForLog } from '../../common/middleware/error-handler';
 import { emitNewNotification, NotificationPayload } from './notifications.socket';
 
 export const TECHNICIAN_NOTIFICATION_TARGET = 'TECHNICIAN';
+export const INTERNAL_CONTRACTS_NOTIFICATION_TARGET = 'INTERNAL_CONTRACTS';
 
 export interface CreateNotificationParams {
   title: string;
@@ -38,10 +39,11 @@ export class NotificationService {
   ) {
     const { title, content, targetRoom, authorId } = params;
 
-    // 1. Nếu có chỉ định targetRoom (khác mã đặc biệt TECHNICIAN), kiểm tra tính tồn tại của căn hộ trong CSDL để lấy targetRoomId bất biến
+    // 1. Nếu có chỉ định targetRoom (khác mã đặc biệt TECHNICIAN / INTERNAL_CONTRACTS), kiểm tra tính tồn tại của căn hộ trong CSDL để lấy targetRoomId bất biến
     const isTechnicianTarget = targetRoom === TECHNICIAN_NOTIFICATION_TARGET;
+    const isInternalContractsTarget = targetRoom === INTERNAL_CONTRACTS_NOTIFICATION_TARGET;
     let resolvedRoomId: number | null = null;
-    if (targetRoom && !isTechnicianTarget) {
+    if (targetRoom && !isTechnicianTarget && !isInternalContractsTarget) {
       const roomExists = await prisma.room.findUnique({
         where: { roomNumber: targetRoom },
         select: { id: true, roomNumber: true },
@@ -163,9 +165,21 @@ export class NotificationService {
       where.targetRoom = TECHNICIAN_NOTIFICATION_TARGET;
       where.targetRoomId = null;
     } else if (user.role === Role.STAFF) {
-      // Các phòng ban khác (SECURITY/ACCOUNTING/OTHER/UNASSIGNED): Xem thông báo chung toàn tòa nhà
-      where.targetRoom = null;
-      where.targetRoomId = null;
+      // Kế toán / Vận hành / nhân sự có quyền contracts.view được xem thêm cảnh báo hợp đồng nội bộ
+      if (
+        user.department === StaffDepartment.ACCOUNTING ||
+        user.department === StaffDepartment.OPERATIONS ||
+        hasRequestPermission(user, 'contracts.view')
+      ) {
+        where.OR = [
+          { targetRoom: null, targetRoomId: null },
+          { targetRoom: INTERNAL_CONTRACTS_NOTIFICATION_TARGET, targetRoomId: null },
+        ];
+      } else {
+        // Các phòng ban khác (SECURITY/OTHER/UNASSIGNED): chỉ xem thông báo chung toàn tòa nhà
+        where.targetRoom = null;
+        where.targetRoomId = null;
+      }
     } else {
       const error: any = new Error('Vai trò người dùng không được phép xem thông báo.');
       error.statusCode = 403;

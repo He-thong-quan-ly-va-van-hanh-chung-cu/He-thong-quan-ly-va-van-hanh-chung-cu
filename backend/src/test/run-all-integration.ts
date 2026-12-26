@@ -119,6 +119,16 @@ async function main() {
 
     totalPassed += aptResult.passed;
     totalFailed += aptResult.failed;
+
+    // BƯỚC 2M: DYNAMIC IMPORT VÀ CHẠY ASSETS, PM MAINTENANCE, INVENTORY, VENDORS & CONTRACTS (PROMPT 6/10)
+    console.log('📦 BƯỚC 2M: Nạp và chạy phân hệ Assets, Maintenance, Inventory, Vendors & Contracts Integration Tests...');
+    const { runOperationsP6IntegrationTests } = await import(
+      '../modules/operations-p6/operations-p6.integration.test'
+    );
+    const opsResult = await runOperationsP6IntegrationTests(prisma, tracker);
+
+    totalPassed += opsResult.passed;
+    totalFailed += opsResult.failed;
   } catch (testError: any) {
     console.error('❌ Ngoại lệ nghiêm trọng trong quá trình chạy test:', testError);
     totalFailed++;
