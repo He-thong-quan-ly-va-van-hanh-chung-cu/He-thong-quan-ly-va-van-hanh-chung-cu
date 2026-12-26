@@ -493,6 +493,40 @@ enum SecurityLogSeverity {
 }
 
 // ==========================================
+// ENUMS THÔNG BÁO & DỌN DẸP MEDIA (PROMPT 8/10)
+// ==========================================
+enum NotificationTargetScope {
+  BUILDING
+  ROOM
+  DEPARTMENT
+  ROLE
+  USER
+  MULTI
+  UNRESOLVED_LEGACY
+}
+
+enum NotificationAudienceType {
+  ROLE
+  DEPARTMENT
+  ROOM
+  USER
+}
+
+enum NotificationPriority {
+  LOW
+  NORMAL
+  HIGH
+  URGENT
+}
+
+enum MediaCleanupStatus {
+  AVAILABLE
+  CLAIMED
+  DELETE_FAILED
+  PURGED
+}
+
+// ==========================================
 // 1. BẢNG CĂN HỘ / PHÒNG
 // ==========================================
 model Room {
@@ -515,6 +549,7 @@ model Room {
   feedbacks        Feedback[]
   tickets          Ticket[]
   notifications    Notification[]
+  notificationAudiences NotificationAudience[] @relation("RoomNotificationAudiences")
   emergencyAlerts  EmergencyAlert[]
   utilityMeters    UtilityMeter[]
   householdMembers HouseholdMember[]
@@ -569,6 +604,9 @@ model User {
   feedbacks                Feedback[] // Danh sách góp ý do cư dân này gửi
   repliedFeedbacks    Feedback[]               @relation("RepliedFeedbacks") // Danh sách phản ánh đã phản hồi
   notifications       Notification[]           @relation("AuthorNotifications") // Thông báo đã tạo
+  targetedNotifications Notification[]         @relation("TargetedNotifications") // Thông báo gửi đích danh user
+  notificationAudiences NotificationAudience[] @relation("UserNotificationAudiences")
+  notificationReads   NotificationRead[]       @relation("UserNotificationReads")
   mediaAssets         MediaAsset[]             @relation("UserMediaAssets") // Danh sách tài nguyên đa phương tiện đã xác minh
 
   // Quan hệ Tài chính / Biểu phí / Chỉ số / Chi phí / Ngân sách / Kỳ kế toán (Prompt 4/10)
@@ -799,27 +837,87 @@ model Feedback {
   @@index([residentId])
   @@index([roomId])
   @@index([isResolved])
+  @@index([repliedById])
 }
 
 // ==========================================
 // 7. BẢNG THÔNG BÁO TÒA NHÀ
 // ==========================================
 model Notification {
-  id           Int      @id @default(autoincrement())
-  title        String // Tiêu đề thông báo
-  content      String // Nội dung thông báo
-  targetRoom   String? // null = gửi toàn chung cư, hoặc tên phòng cụ thể (ví dụ: "101")
-  targetRoomId Int? // Khóa ngoại bền vững tới Room khi thông báo gửi đích danh phòng
-  room         Room?    @relation(fields: [targetRoomId], references: [id], onDelete: SetNull)
-  authorId     Int? // Người tạo thông báo (BQL/Admin)
-  author       User?    @relation("AuthorNotifications", fields: [authorId], references: [id])
-  createdAt    DateTime @default(now())
+  id               Int                     @id @default(autoincrement())
+  title            String // Tiêu đề thông báo
+  content          String // Nội dung thông báo
+  targetScope      NotificationTargetScope @default(BUILDING)
+  targetRoom       String? // Legacy compatibility only — KHÔNG dùng magic string mới
+  targetRoomId     Int? // Khóa ngoại bền vững tới Room khi targetScope = ROOM
+  room             Room?                   @relation(fields: [targetRoomId], references: [id], onDelete: SetNull)
+  targetDepartment StaffDepartment? // Bắt buộc khi targetScope = DEPARTMENT
+  targetRole       Role? // Bắt buộc khi targetScope = ROLE
+  targetUserId     Int? // Bắt buộc khi targetScope = USER
+  targetUser       User?                   @relation("TargetedNotifications", fields: [targetUserId], references: [id], onDelete: SetNull)
+  priority         NotificationPriority    @default(NORMAL)
+  entityType       String? // Ví dụ: Contract, Ticket, Invoice, Announcement
+  entityId         String? // ID bản ghi liên quan (chuỗi để hỗ trợ nhiều khóa)
+  targetPath       String? // Đường dẫn nội bộ đã kiểm duyệt allowlist
+  authorId         Int? // Người tạo thông báo (BQL/Admin hoặc null cho System Job)
+  author           User?                   @relation("AuthorNotifications", fields: [authorId], references: [id])
+  createdAt        DateTime                @default(now())
 
+  audiences               NotificationAudience[]
+  reads                   NotificationRead[]
   contractExpiryReminders ContractExpiryReminder[]
 
   @@index([targetRoom])
   @@index([targetRoom, createdAt])
   @@index([targetRoomId, createdAt])
+  @@index([targetScope, targetDepartment, createdAt])
+  @@index([targetScope, targetRole, createdAt])
+  @@index([targetUserId, createdAt])
+  @@index([priority, createdAt])
+}
+
+// ==========================================
+// 7B. ĐỐI TƯỢNG NHẬN THÔNG BÁO ĐA NHÓM (MULTI AUDIENCE)
+// ==========================================
+model NotificationAudience {
+  id               Int                      @id @default(autoincrement())
+  notificationId   Int
+  notification     Notification             @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+  audienceKey      String // Khóa chuẩn hóa: ROLE:ADMIN | DEPT:ACCOUNTING | ROOM:12 | USER:5
+  targetType       NotificationAudienceType
+  targetRole       Role?
+  targetDepartment StaffDepartment?
+  targetRoomId     Int?
+  targetRoom       Room?                    @relation("RoomNotificationAudiences", fields: [targetRoomId], references: [id], onDelete: Cascade)
+  targetUserId     Int?
+  targetUser       User?                    @relation("UserNotificationAudiences", fields: [targetUserId], references: [id], onDelete: Cascade)
+  createdAt        DateTime                 @default(now())
+
+  @@unique([notificationId, audienceKey])
+  @@index([notificationId])
+  @@index([targetType, targetRole])
+  @@index([targetType, targetDepartment])
+  @@index([targetType, targetRoomId])
+  @@index([targetType, targetUserId])
+}
+
+// ==========================================
+// 7C. TRẠNG THÁI ĐÃ ĐỌC THÔNG BÁO / ACTIVITY TRÊN POSTGRESQL
+// ==========================================
+model NotificationRead {
+  id             Int           @id @default(autoincrement())
+  userId         Int
+  user           User          @relation("UserNotificationReads", fields: [userId], references: [id], onDelete: Cascade)
+  notificationId Int?
+  notification   Notification? @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+  activityKey    String? // Dùng cho activity tổng hợp (stable deterministic key)
+  readAt         DateTime      @default(now())
+  createdAt      DateTime      @default(now())
+
+  @@unique([userId, notificationId])
+  @@unique([userId, activityKey])
+  @@index([userId, readAt])
+  @@index([notificationId])
 }
 
 // ==========================================
@@ -846,10 +944,16 @@ model MediaAsset {
   assetId      Int?     // Liên kết với tài sản tòa nhà (purpose = "assets", Prompt 6/10)
   asset        Asset?   @relation("AssetMediaAssets", fields: [assetId], references: [id], onDelete: Restrict)
 
-  isConfirmed  Boolean   @default(false) // Mặc định false (Fail-Closed) cho tới khi xác minh thành công
-  confirmedAt  DateTime? // Thời điểm xác minh thành công (null khi chưa xác minh)
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
+  isConfirmed       Boolean            @default(false) // Mặc định false (Fail-Closed) cho tới khi xác minh thành công
+  confirmedAt       DateTime? // Thời điểm xác minh thành công (null khi chưa xác minh)
+  cleanupStatus     MediaCleanupStatus @default(AVAILABLE)
+  cleanupClaimedAt  DateTime?
+  cleanupClaimToken String?
+  cleanupAttempts   Int                @default(0)
+  cleanupRetryAfter DateTime?
+  cleanupLastError  String?
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
 
   utilityReadingPhotos UtilityReading[]   @relation("UtilityReadingPhoto")
   buildingDocuments    BuildingDocument[] @relation("DocumentMediaAsset")
@@ -860,6 +964,8 @@ model MediaAsset {
   @@index([purpose, ticketId])
   @@index([purpose, assetId])
   @@index([url])
+  @@index([cleanupStatus, createdAt])
+  @@index([cleanupStatus, cleanupRetryAfter])
 }
 
 // ==========================================
@@ -880,6 +986,7 @@ model IdempotencyRecord {
 
   @@unique([userId, endpoint, idempotencyKey])
   @@index([expiresAt])
+  @@index([state, expiresAt])
 }
 
 // ==========================================
@@ -985,6 +1092,7 @@ model UserSession {
 
   @@index([userId, revokedAt])
   @@index([expiresAt])
+  @@index([revokedAt])
 }
 
 // ==========================================
@@ -1256,6 +1364,7 @@ model UtilityReading {
   @@unique([meterId, period])
   @@index([period, status])
   @@index([recordedById])
+  @@index([photoMediaAssetId])
 }
 
 // ==========================================
@@ -2045,4 +2154,5 @@ model SecurityLog {
   @@index([relatedLogId])
   @@index([recordedById])
   @@index([checkpointCode, occurredAt])
+  @@index([mediaAssetId])
 }

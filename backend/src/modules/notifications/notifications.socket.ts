@@ -11,11 +11,23 @@ import crypto from 'crypto';
 import { Server as HttpServer } from 'http';
 import { Server as SocketIOServer, Socket } from 'socket.io';
 import jwt from 'jsonwebtoken';
-import { Role, StaffDepartment } from '@prisma/client';
+import {
+  NotificationAudienceType,
+  NotificationPriority,
+  NotificationTargetScope,
+  Role,
+  StaffDepartment,
+} from '@prisma/client';
 import { getJwtSecret } from '../../common/middleware/auth';
 import { createSocketAllowRequest, createSocketCorsOptions } from '../../common/config/cors';
 import { sanitizeForLog } from '../../common/middleware/error-handler';
 import prisma from '../../database/prisma';
+import {
+  getSocketRoomsForPrincipal,
+  NotificationAudienceEntry,
+  resolveNotificationTargetRoomLabel,
+  resolveSocketRoomsForNotification,
+} from './notification-audience.policy';
 
 export interface AuthenticatedSocketUser {
   id: number;
@@ -32,16 +44,40 @@ export interface NotificationPayload {
   id: number;
   title: string;
   content: string;
+  targetScope?: NotificationTargetScope | string;
   targetRoom: string | null;
   targetRoomId?: number | null;
+  targetDepartment?: StaffDepartment | string | null;
+  targetRole?: Role | string | null;
+  targetUserId?: number | null;
+  priority?: NotificationPriority | string;
+  entityType?: string | null;
+  entityId?: string | null;
+  targetPath?: string | null;
+  audiences?: NotificationAudienceEntry[] | null;
   authorId: number | null;
   author?: {
     id: number;
     fullName: string;
     role: Role;
+    department?: StaffDepartment | null;
     username: string;
   } | null;
   createdAt: Date | string;
+}
+
+export interface NotificationReadSyncPayload {
+  userId: number;
+  notificationId?: number | null;
+  activityKey?: string | null;
+  readAt: string;
+}
+
+export interface NotificationReadAllSyncPayload {
+  userId: number;
+  cutoff: string;
+  markedCount: number;
+  scope: 'notifications' | 'activity' | 'all';
 }
 
 export interface ActivityEventPayload {
@@ -228,40 +264,21 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
     }
     activeSet.add(socket.id);
 
-    // A. Mọi người dùng đã xác thực đều tham gia Room cá nhân, Room phiên và Room toàn chung cư
-    socket.join(`user:${user.id}`);
-    if (user.sessionId) {
-      socket.join(`session:${user.sessionId}`);
+    // Phân bổ Socket.IO rooms qua chính sách dùng chung (đồng nhất 100% với REST API)
+    const joinRooms = getSocketRoomsForPrincipal({
+      id: user.id,
+      role: user.role,
+      department: user.department,
+      roomId: user.roomId,
+      isActive: true,
+      isApproved: true,
+      sessionId: user.sessionId,
+    });
+    for (const roomName of joinRooms) {
+      socket.join(roomName);
     }
-    socket.join('building:all');
-
-    // B. Phân bổ Room theo vai trò, phòng ban và căn hộ thực tế từ CSDL:
-    if (user.role === Role.ADMIN) {
-      socket.join('staff:all');
-      socket.join('role:ADMIN');
-    } else if (user.role === Role.BQT) {
-      socket.join('role:BQT');
-    } else if (user.role === Role.STAFF) {
-      if (user.department && user.department !== StaffDepartment.UNASSIGNED) {
-        socket.join(`dept:${user.department}`);
-      }
-      if (
-        user.department === StaffDepartment.RECEPTION ||
-        user.department === StaffDepartment.OPERATIONS ||
-        user.department === StaffDepartment.ACCOUNTING
-      ) {
-        socket.join('staff:all');
-      }
-      if (user.department === StaffDepartment.TECHNICAL) {
-        socket.join('technician:all');
-      }
-    } else if (user.role === Role.RESIDENT) {
-      if (user.roomId) {
-        socket.join(`room:id:${user.roomId}`);
-      }
-      if (user.roomNumber) {
-        socket.join(`room:${user.roomNumber}`);
-      }
+    if (user.role === Role.RESIDENT && user.roomNumber) {
+      socket.join(`room:${user.roomNumber}`);
     }
 
     socket.on('disconnect', () => {
@@ -395,20 +412,15 @@ export async function syncUserSocketDepartment(
       ioInstance.in(userRoom).socketsLeave(oldRoom);
     }
 
-    if (role === Role.STAFF) {
-      if (newDepartment && newDepartment !== StaffDepartment.UNASSIGNED) {
-        ioInstance.in(userRoom).socketsJoin(`dept:${newDepartment}`);
-      }
-      if (
-        newDepartment === StaffDepartment.RECEPTION ||
-        newDepartment === StaffDepartment.OPERATIONS ||
-        newDepartment === StaffDepartment.ACCOUNTING
-      ) {
-        ioInstance.in(userRoom).socketsJoin('staff:all');
-      }
-      if (newDepartment === StaffDepartment.TECHNICAL) {
-        ioInstance.in(userRoom).socketsJoin('technician:all');
-      }
+    const nextRooms = getSocketRoomsForPrincipal({
+      id: userId,
+      role,
+      department: newDepartment,
+      isActive: true,
+      isApproved: true,
+    }).filter((r) => !r.startsWith('user:') && !r.startsWith('session:') && r !== 'building:all' && !r.startsWith('role:'));
+    for (const roomName of nextRooms) {
+      ioInstance.in(userRoom).socketsJoin(roomName);
     }
 
     for (const socket of sockets) {
@@ -687,80 +699,139 @@ export function emitActivityEvent(
 }
 
 /**
- * Phát sự kiện thông báo mới (notification:new) tới đúng phạm vi được phép.
- * Ưu tiên room:id:<targetRoomId> (bất biến theo ID phòng), giữ tương thích room:<targetRoom> khi không có targetRoomId.
+ * Đồng bộ trạng thái đã đọc giữa nhiều tab/trình duyệt của CÙNG một user.
+ * TUYỆT ĐỐI chỉ phát tới room cá nhân user:<userId>.
+ */
+export function emitNotificationReadSync(payload: NotificationReadSyncPayload): void {
+  if (!ioInstance || !payload.userId) return;
+  ioInstance.to(`user:${payload.userId}`).emit('notification:read', payload);
+}
+
+/**
+ * Đồng bộ thao tác đánh dấu tất cả đã đọc giữa nhiều tab/trình duyệt của CÙNG một user.
+ */
+export function emitNotificationReadAllSync(payload: NotificationReadAllSyncPayload): void {
+  if (!ioInstance || !payload.userId) return;
+  ioInstance.to(`user:${payload.userId}`).emit('notification:read-all', payload);
+}
+
+/**
+ * Phát sự kiện thông báo mới (notification:new) qua resolver dùng chung.
+ * - KHÔNG gửi DEPARTMENT:TECHNICAL tới staff:all.
+ * - KHÔNG gửi thông báo riêng tư (ROOM/DEPARTMENT/ROLE/USER/MULTI) tới building:all.
+ * - UNRESOLVED_LEGACY fail-closed (không phát tới bất kỳ ai).
  */
 export function emitNewNotification(notification: NotificationPayload): void {
   if (!ioInstance) {
     return;
   }
 
-  const eventName = 'notification:new';
-  const isTechTarget = notification.targetRoom === 'TECHNICIAN' && !notification.targetRoomId;
-  const isInternalContractsTarget =
-    notification.targetRoom === 'INTERNAL_CONTRACTS' && !notification.targetRoomId;
+  // Suy luận targetScope nếu caller legacy chỉ truyền targetRoom / targetRoomId
+  let effectiveScope: NotificationTargetScope | string =
+    notification.targetScope || '';
+  let effectiveDept = notification.targetDepartment ?? null;
+  let effectiveAudiences = notification.audiences ?? null;
+  let effectiveRoomId = notification.targetRoomId ?? null;
 
-  if (isInternalContractsTarget) {
-    // Tuyệt đối KHÔNG phát nội dung hợp đồng nội bộ tới cư dân / building:all
-    ioInstance
-      .to('role:ADMIN')
-      .to('role:BQT')
-      .to('dept:ACCOUNTING')
-      .to('dept:OPERATIONS')
-      .emit(eventName, notification);
+  if (!effectiveScope) {
+    if (effectiveRoomId) {
+      effectiveScope = NotificationTargetScope.ROOM;
+    } else if (notification.targetRoom === 'TECHNICIAN') {
+      effectiveScope = NotificationTargetScope.DEPARTMENT;
+      effectiveDept = StaffDepartment.TECHNICAL;
+    } else if (notification.targetRoom === 'INTERNAL_CONTRACTS') {
+      effectiveScope = NotificationTargetScope.MULTI;
+      effectiveAudiences = [
+        { targetType: NotificationAudienceType.ROLE, targetRole: Role.ADMIN },
+        { targetType: NotificationAudienceType.ROLE, targetRole: Role.BQT },
+        { targetType: NotificationAudienceType.DEPARTMENT, targetDepartment: StaffDepartment.ACCOUNTING },
+        { targetType: NotificationAudienceType.DEPARTMENT, targetDepartment: StaffDepartment.OPERATIONS },
+      ];
+    } else if (notification.targetRoom) {
+      // Legacy roomNumber string without targetRoomId -> fail-closed against building:all
+      effectiveScope = NotificationTargetScope.UNRESOLVED_LEGACY;
+    } else {
+      effectiveScope = NotificationTargetScope.BUILDING;
+    }
+  }
+
+  const targetRooms = resolveSocketRoomsForNotification({
+    targetScope: effectiveScope,
+    targetRoomId: effectiveRoomId,
+    targetDepartment: effectiveDept,
+    targetRole: notification.targetRole ?? null,
+    targetUserId: notification.targetUserId ?? null,
+    audiences: effectiveAudiences,
+  });
+
+  if (effectiveScope === NotificationTargetScope.UNRESOLVED_LEGACY && notification.targetRoom) {
+    // Tương thích hiếm khi roomId chưa được truyền từ unit test legacy
+    targetRooms.push(`room:${notification.targetRoom}`);
+  }
+
+  if (targetRooms.length === 0) {
     return;
   }
 
-  if (isTechTarget) {
-    ioInstance
-      .to('technician:all')
-      .to('staff:all')
-      .emit(eventName, notification);
-  } else if (notification.targetRoomId) {
-    ioInstance
-      .to(`room:id:${notification.targetRoomId}`)
-      .to('staff:all')
-      .emit(eventName, notification);
-  } else if (notification.targetRoom) {
-    ioInstance
-      .to(`room:${notification.targetRoom}`)
-      .to('staff:all')
-      .emit(eventName, notification);
-  } else {
-    ioInstance.to('building:all').emit(eventName, notification);
+  const normalizedPayload: NotificationPayload = {
+    ...notification,
+    targetScope: effectiveScope,
+    targetDepartment: effectiveDept,
+    targetRoomId: effectiveRoomId,
+    priority: notification.priority || NotificationPriority.NORMAL,
+  };
+
+  let broadcaster: any = ioInstance;
+  for (const roomName of targetRooms) {
+    broadcaster = broadcaster.to(roomName);
   }
+  broadcaster.emit('notification:new', normalizedPayload);
 
   const createdIso =
     notification.createdAt instanceof Date
       ? notification.createdAt.toISOString()
       : String(notification.createdAt || new Date().toISOString());
+  const contentPreview = String(notification.content || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+  const scopeLabel = resolveNotificationTargetRoomLabel({
+    targetScope: effectiveScope,
+    targetRoom: notification.targetRoom,
+    targetDepartment: effectiveDept,
+    targetRole: notification.targetRole ?? null,
+    targetUserId: notification.targetUserId ?? null,
+  });
 
-  emitActivityEvent(
-    isTechTarget
-      ? { technicianAll: true, staffAll: true }
-      : notification.targetRoomId
-      ? { roomId: notification.targetRoomId, staffAll: true }
-      : notification.targetRoom
-      ? { roomNumber: notification.targetRoom, staffAll: true }
-      : { buildingAll: true },
-    {
-      id: `notif-${notification.id}`,
-      type: 'NOTIFICATION_POSTED',
-      title: `Thông báo: ${String(notification.title || '').slice(0, 60)}`,
-      description: isTechTarget
-        ? `Gửi Ban Kỹ Thuật · ${String(notification.content || '').replace(/\s+/g, ' ').trim().slice(0, 60)}`
-        : notification.targetRoom
-        ? `Gửi phòng ${notification.targetRoom} · ${String(notification.content || '').replace(/\s+/g, ' ').trim().slice(0, 60)}`
-        : String(notification.content || '').replace(/\s+/g, ' ').trim().slice(0, 80),
-      detail: String(notification.content || '').trim(),
-      createdAt: createdIso,
-      actorUserId: notification.authorId ?? null,
-      targetPathByRole: {
-        ADMIN: '/dashboard',
-        STAFF: isTechTarget ? '/technician/notifications' : '/announcements',
-        RESIDENT: '/resident/notifications',
-        BQT: '/notifications',
-      },
-    }
-  );
+  const activityTargetPath =
+    notification.targetPath ||
+    (effectiveScope === NotificationTargetScope.DEPARTMENT && effectiveDept === StaffDepartment.TECHNICAL
+      ? '/technician/notifications'
+      : effectiveScope === NotificationTargetScope.MULTI && notification.entityType === 'Contract'
+        ? '/contracts'
+        : '/notifications');
+
+  // Phát activity:new tới ĐÚNG tập rooms của notification:new (KHÔNG rò sang staff:all hay building:all)
+  let actBroadcaster: any = ioInstance;
+  for (const roomName of targetRooms) {
+    actBroadcaster = actBroadcaster.to(roomName);
+  }
+  actBroadcaster.emit('activity:new', {
+    id: `notif-${notification.id}`,
+    type: 'NOTIFICATION_POSTED',
+    title: `Thông báo: ${String(notification.title || '').slice(0, 60)}`,
+    description:
+      effectiveScope === NotificationTargetScope.BUILDING
+        ? contentPreview
+        : `${scopeLabel} · ${contentPreview}`.slice(0, 120),
+    detail: String(notification.content || '').trim(),
+    createdAt: createdIso,
+    actorUserId: notification.authorId ?? null,
+    notificationId: notification.id,
+    priority: normalizedPayload.priority,
+    entityType: notification.entityType || 'Notification',
+    targetPathByRole: {
+      ADMIN: notification.targetPath || '/notifications',
+      STAFF: activityTargetPath,
+      RESIDENT: '/resident/notifications',
+      BQT: notification.targetPath || '/notifications',
+    },
+  });
 }

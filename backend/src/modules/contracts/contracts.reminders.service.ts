@@ -7,9 +7,16 @@
 //   - Tái sử dụng Notification với targetRoom = 'INTERNAL_CONTRACTS' (Cư dân KHÔNG bao giờ thấy)
 // =========================================================================
 
-import { AuditSeverity, ContractReminderType, ContractStatus } from '@prisma/client';
+import {
+  AuditSeverity,
+  ContractReminderType,
+  ContractStatus,
+  NotificationPriority,
+  NotificationTargetScope,
+} from '@prisma/client';
 import { writeAuditLog } from '../audit/audit.service';
 import { emitNewNotification } from '../notifications/notifications.socket';
+import { INTERNAL_CONTRACTS_AUDIENCES } from '../notifications/notification-audience.policy';
 
 export const INTERNAL_CONTRACTS_NOTIFICATION_TARGET = 'INTERNAL_CONTRACTS';
 
@@ -125,12 +132,24 @@ export async function dispatchContractExpiryReminders(
           data: {
             title: `[Nội bộ] Hợp đồng ${live.contractNumber} ${label}`,
             content: `Hợp đồng "${live.name}" (${live.contractNumber}) với nhà cung cấp ${contract.vendor?.legalName || `#${live.vendorId}`} ${label} (ngày kết thúc: ${live.endDate.toISOString().slice(0, 10)}). Vui lòng bộ phận Kế toán/Vận hành/BQT rà soát gia hạn hoặc nghiệm thu.`,
-            targetRoom: INTERNAL_CONTRACTS_NOTIFICATION_TARGET,
+            targetScope: NotificationTargetScope.MULTI,
+            targetRoom: null,
             targetRoomId: null,
+            priority:
+              decision.reminderType === ContractReminderType.EXPIRED
+                ? NotificationPriority.URGENT
+                : NotificationPriority.HIGH,
+            entityType: 'Contract',
+            entityId: String(live.id),
+            targetPath: '/contracts',
             authorId: options.actorUserId ?? null,
+            audiences: {
+              create: INTERNAL_CONTRACTS_AUDIENCES,
+            },
           },
           include: {
             author: { select: { id: true, fullName: true, role: true, department: true, username: true } },
+            audiences: true,
           },
         });
 
@@ -184,8 +203,17 @@ export async function dispatchContractExpiryReminders(
           id: outcome.notification.id,
           title: outcome.notification.title,
           content: outcome.notification.content,
+          targetScope: outcome.notification.targetScope,
           targetRoom: outcome.notification.targetRoom,
           targetRoomId: null,
+          targetDepartment: null,
+          targetRole: null,
+          targetUserId: null,
+          priority: outcome.notification.priority,
+          entityType: outcome.notification.entityType,
+          entityId: outcome.notification.entityId,
+          targetPath: outcome.notification.targetPath,
+          audiences: outcome.notification.audiences,
           authorId: outcome.notification.authorId,
           author: outcome.notification.author,
           createdAt: outcome.notification.createdAt,

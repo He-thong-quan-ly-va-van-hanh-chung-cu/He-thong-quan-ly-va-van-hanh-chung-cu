@@ -195,6 +195,8 @@ export function validateCreateRoomInput(body: any): ValidationResult<CreateRoomI
       errors.push('Số phòng (roomNumber) không được vượt quá 50 ký tự.');
     } else if (trimmed.includes(':')) {
       errors.push('Số phòng (roomNumber) không được chứa dấu hai chấm (:).');
+    } else if (trimmed.toUpperCase() === 'TECHNICIAN' || trimmed.toUpperCase() === 'INTERNAL_CONTRACTS') {
+      errors.push('Số phòng (roomNumber) không được trùng từ khóa hệ thống dành riêng (TECHNICIAN, INTERNAL_CONTRACTS).');
     }
   }
 
@@ -301,6 +303,8 @@ export function validateUpdateRoomInput(body: any): ValidationResult<UpdateRoomI
         errors.push('Số phòng (roomNumber) không được vượt quá 50 ký tự.');
       } else if (trimmed.includes(':')) {
         errors.push('Số phòng (roomNumber) không được chứa dấu hai chấm (:).');
+      } else if (trimmed.toUpperCase() === 'TECHNICIAN' || trimmed.toUpperCase() === 'INTERNAL_CONTRACTS') {
+        errors.push('Số phòng (roomNumber) không được trùng từ khóa hệ thống dành riêng (TECHNICIAN, INTERNAL_CONTRACTS).');
       } else {
         parsed.roomNumber = trimmed;
       }
