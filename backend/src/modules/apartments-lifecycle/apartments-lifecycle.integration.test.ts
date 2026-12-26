@@ -291,6 +291,12 @@ export async function runApartmentsLifecycleIntegrationTests(
     const roomAAfterReact = await prisma.room.findUnique({ where: { id: roomAId } });
     assert(roomAAfterReact?.status === RoomStatus.OCCUPIED, 'P5-DEF12-3: Reactivating approved resA restores roomA to OCCUPIED');
 
+    // Old token issued before deactivation MUST remain revoked (401); issue a fresh session for subsequent Room A tests
+    const oldTokenCheck = await callApi({ method: 'GET', path: '/auth/me', token: resA.token });
+    assert(oldTokenCheck.statusCode === 401, 'P5-DEF12-4: Deactivated user old JWT remains revoked (401) after reactivation');
+    const refreshedResA = await prisma.user.findUnique({ where: { id: resA.user.id } });
+    resA.token = await createTestSessionToken(prisma, refreshedResA, getJwtSecret());
+
     // Concurrency #2: Approve vs Deactivate simultaneously on fresh user
     const resRace = await mkUser('race1', Role.RESIDENT, null, roomAId, false);
     const [raceApp, raceDeact] = await Promise.all([
