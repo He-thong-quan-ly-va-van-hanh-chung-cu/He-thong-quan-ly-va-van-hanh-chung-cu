@@ -34,6 +34,10 @@ import {
   validateCreateDocumentInput,
   validateUpdateDocumentInput,
 } from './documents.validator';
+import {
+  buildResidentEffectiveDocumentWhere,
+  isDocumentAccessibleToResident,
+} from './documents.policy';
 
 const router = Router();
 router.use(extractUser);
@@ -73,8 +77,7 @@ router.get('/', requirePermissions('documents.view'), async (req: Request, res: 
     const currentUser = req.user!;
 
     if (currentUser.role === Role.RESIDENT) {
-      where.visibility = DocumentVisibility.RESIDENTS;
-      where.status = DocumentStatus.PUBLISHED;
+      Object.assign(where, buildResidentEffectiveDocumentWhere(new Date()));
     } else {
       if (req.query.visibility !== undefined && req.query.visibility !== '') {
         const v = String(req.query.visibility).trim().toUpperCase();
@@ -145,14 +148,11 @@ router.get('/:id', requirePermissions('documents.view'), async (req: Request, re
     const doc = await prisma.buildingDocument.findUnique({ where: { id }, include: DOC_INCLUDE });
     if (!doc) return res.status(404).json({ success: false, data: null, message: 'Không tìm thấy tài liệu.' });
 
-    if (
-      req.user!.role === Role.RESIDENT &&
-      (doc.visibility !== DocumentVisibility.RESIDENTS || doc.status !== DocumentStatus.PUBLISHED)
-    ) {
+    if (req.user!.role === Role.RESIDENT && !isDocumentAccessibleToResident(doc, new Date())) {
       return res.status(403).json({
         success: false,
         data: null,
-        message: 'Bạn không có quyền truy cập tài liệu nội bộ hoặc chưa phát hành.',
+        message: 'Bạn không có quyền truy cập tài liệu nội bộ, chưa phát hành hoặc ngoài thời gian hiệu lực.',
       });
     }
 
@@ -175,14 +175,11 @@ router.get('/:id/download', requirePermissions('documents.view'), async (req: Re
     });
     if (!doc) return res.status(404).json({ success: false, data: null, message: 'Không tìm thấy tài liệu.' });
 
-    if (
-      req.user!.role === Role.RESIDENT &&
-      (doc.visibility !== DocumentVisibility.RESIDENTS || doc.status !== DocumentStatus.PUBLISHED)
-    ) {
+    if (req.user!.role === Role.RESIDENT && !isDocumentAccessibleToResident(doc, new Date())) {
       return res.status(403).json({
         success: false,
         data: null,
-        message: 'Bạn không có quyền tải tài liệu nội bộ hoặc chưa phát hành.',
+        message: 'Bạn không có quyền tải tài liệu nội bộ, chưa phát hành hoặc ngoài thời gian hiệu lực.',
       });
     }
 

@@ -263,9 +263,16 @@ router.put('/:id', requirePermissions('vehicles.update'), async (req: Request, r
     const auditCtx = buildAuditContextFromRequest(req);
 
     const updated = await prisma.$transaction(async (tx) => {
+      // Lock order chuẩn toàn hệ thống: Room -> Vehicle (tránh deadlock với batch monthly billing)
+      const pre = await tx.vehicle.findUnique({ where: { id }, select: { id: true, roomId: true } });
+      if (!pre) throw new Error('NOT_FOUND');
+
+      await lockRoomsInOrderTx(tx, [pre.roomId]);
       await tx.$queryRaw`SELECT id FROM "Vehicle" WHERE id = ${id} FOR UPDATE`;
+
       const existing = await tx.vehicle.findUnique({ where: { id } });
       if (!existing) throw new Error('NOT_FOUND');
+      if (existing.roomId !== pre.roomId) throw new Error('ROOM_CHANGED_RETRY');
 
       if (currentUser.role === Role.RESIDENT && existing.roomId !== currentUser.roomId) {
         throw new Error('FORBIDDEN_ROOM');
@@ -273,6 +280,9 @@ router.put('/:id', requirePermissions('vehicles.update'), async (req: Request, r
       if (existing.status !== VehicleStatus.PENDING_APPROVAL) {
         throw new Error('INVALID_STATUS');
       }
+      const room = await tx.room.findUnique({ where: { id: existing.roomId } });
+      if (!room || room.isArchived) throw new Error('ROOM_ARCHIVED');
+
       if (input.householdMemberId) {
         const hm = await tx.householdMember.findUnique({
           where: { id: input.householdMemberId },
@@ -306,6 +316,8 @@ router.put('/:id', requirePermissions('vehicles.update'), async (req: Request, r
   } catch (error: any) {
     if (error?.message === 'NOT_FOUND') return res.status(404).json({ success: false, data: null, message: 'Không tìm thấy phương tiện.' });
     if (error?.message === 'FORBIDDEN_ROOM') return res.status(403).json({ success: false, data: null, message: 'Bạn không có quyền sửa phương tiện của căn hộ khác.' });
+    if (error?.message === 'ROOM_ARCHIVED') return res.status(409).json({ success: false, data: null, message: 'Căn hộ đã lưu trữ, không thể cập nhật phương tiện.' });
+    if (error?.message === 'ROOM_CHANGED_RETRY') return res.status(409).json({ success: false, data: null, message: 'Dữ liệu căn hộ vừa thay đổi, vui lòng thử lại.' });
     if (error?.message === 'INVALID_STATUS') return res.status(409).json({ success: false, data: null, message: 'Chỉ được chỉnh sửa phương tiện đang chờ phê duyệt.' });
     if (error?.message === 'HOUSEHOLD_MEMBER_ROOM_MISMATCH') return res.status(403).json({ success: false, data: null, message: 'Thành viên hộ không thuộc căn hộ này.' });
     if (error?.code === 'P2002') return res.status(409).json({ success: false, data: null, message: 'Biển số xe đã tồn tại trên một đăng ký đang hoạt động.' });
@@ -327,13 +339,22 @@ router.post('/:id/approve', requirePermissions('vehicles.approve'), async (req: 
     const auditCtx = buildAuditContextFromRequest(req);
 
     const updated = await prisma.$transaction(async (tx) => {
+      // Lock order chuẩn toàn hệ thống: Room -> Vehicle (khắc phục deadlock với batch monthly billing)
+      const pre = await tx.vehicle.findUnique({ where: { id }, select: { id: true, roomId: true } });
+      if (!pre) throw new Error('NOT_FOUND');
+
+      await lockRoomsInOrderTx(tx, [pre.roomId]);
       await tx.$queryRaw`SELECT id FROM "Vehicle" WHERE id = ${id} FOR UPDATE`;
+
       const existing = await tx.vehicle.findUnique({ where: { id } });
       if (!existing) throw new Error('NOT_FOUND');
+      if (existing.roomId !== pre.roomId) throw new Error('ROOM_CHANGED_RETRY');
       if (existing.status === VehicleStatus.APPROVED) return existing;
       if (existing.status !== VehicleStatus.PENDING_APPROVAL) throw new Error('INVALID_STATUS');
+      if (!existing.activeNormalizedPlate || existing.activeNormalizedPlate !== existing.normalizedPlate) {
+        throw new Error('INVALID_PLATE_STATE');
+      }
 
-      await lockRoomsInOrderTx(tx, [existing.roomId]);
       const room = await tx.room.findUnique({ where: { id: existing.roomId } });
       if (!room || room.isArchived) throw new Error('ROOM_ARCHIVED');
 
@@ -368,6 +389,8 @@ router.post('/:id/approve', requirePermissions('vehicles.approve'), async (req: 
     return res.status(200).json({ success: true, data: updated, message: 'Phê duyệt phương tiện thành công.' });
   } catch (error: any) {
     if (error?.message === 'NOT_FOUND') return res.status(404).json({ success: false, data: null, message: 'Không tìm thấy phương tiện.' });
+    if (error?.message === 'ROOM_CHANGED_RETRY') return res.status(409).json({ success: false, data: null, message: 'Dữ liệu căn hộ vừa thay đổi, vui lòng thử lại.' });
+    if (error?.message === 'INVALID_PLATE_STATE') return res.status(409).json({ success: false, data: null, message: 'Trạng thái khóa biển số không hợp lệ, vui lòng kiểm tra lại.' });
     if (error?.message === 'INVALID_STATUS') return res.status(409).json({ success: false, data: null, message: 'Chỉ được duyệt phương tiện đang chờ phê duyệt.' });
     if (error?.message === 'ROOM_ARCHIVED') return res.status(409).json({ success: false, data: null, message: 'Căn hộ đã lưu trữ, không thể duyệt xe.' });
     if (error?.code === 'P2002') return res.status(409).json({ success: false, data: null, message: 'Biển số xe đang hoạt động trên một đăng ký khác.' });
@@ -388,9 +411,16 @@ router.post('/:id/reject', requirePermissions('vehicles.approve'), async (req: R
     const auditCtx = buildAuditContextFromRequest(req);
 
     const updated = await prisma.$transaction(async (tx) => {
+      // Lock order chuẩn toàn hệ thống: Room -> Vehicle
+      const pre = await tx.vehicle.findUnique({ where: { id }, select: { id: true, roomId: true } });
+      if (!pre) throw new Error('NOT_FOUND');
+
+      await lockRoomsInOrderTx(tx, [pre.roomId]);
       await tx.$queryRaw`SELECT id FROM "Vehicle" WHERE id = ${id} FOR UPDATE`;
+
       const existing = await tx.vehicle.findUnique({ where: { id } });
       if (!existing) throw new Error('NOT_FOUND');
+      if (existing.roomId !== pre.roomId) throw new Error('ROOM_CHANGED_RETRY');
       if (existing.status !== VehicleStatus.PENDING_APPROVAL) throw new Error('INVALID_STATUS');
 
       const saved = await tx.vehicle.update({
@@ -422,6 +452,7 @@ router.post('/:id/reject', requirePermissions('vehicles.approve'), async (req: R
     return res.status(200).json({ success: true, data: updated, message: 'Từ chối đăng ký phương tiện thành công.' });
   } catch (error: any) {
     if (error?.message === 'NOT_FOUND') return res.status(404).json({ success: false, data: null, message: 'Không tìm thấy phương tiện.' });
+    if (error?.message === 'ROOM_CHANGED_RETRY') return res.status(409).json({ success: false, data: null, message: 'Dữ liệu căn hộ vừa thay đổi, vui lòng thử lại.' });
     if (error?.message === 'INVALID_STATUS') return res.status(409).json({ success: false, data: null, message: 'Chỉ được từ chối phương tiện đang chờ phê duyệt.' });
     console.error('[Vehicles Error - POST /:id/reject]:', sanitizeForLog(String(error?.message || error)));
     return res.status(500).json({ success: false, data: null, message: 'Lỗi máy chủ.' });
@@ -444,9 +475,16 @@ router.post('/:id/revoke', requirePermissions('vehicles.revoke'), async (req: Re
     const auditCtx = buildAuditContextFromRequest(req);
 
     const updated = await prisma.$transaction(async (tx) => {
+      // Lock order chuẩn toàn hệ thống: Room -> Vehicle (khớp với batch monthly billing)
+      const pre = await tx.vehicle.findUnique({ where: { id }, select: { id: true, roomId: true } });
+      if (!pre) throw new Error('NOT_FOUND');
+
+      await lockRoomsInOrderTx(tx, [pre.roomId]);
       await tx.$queryRaw`SELECT id FROM "Vehicle" WHERE id = ${id} FOR UPDATE`;
+
       const existing = await tx.vehicle.findUnique({ where: { id } });
       if (!existing) throw new Error('NOT_FOUND');
+      if (existing.roomId !== pre.roomId) throw new Error('ROOM_CHANGED_RETRY');
       if (existing.status !== VehicleStatus.APPROVED) throw new Error('INVALID_STATUS');
 
       const effectiveRevokedAt =
@@ -485,6 +523,7 @@ router.post('/:id/revoke', requirePermissions('vehicles.revoke'), async (req: Re
     return res.status(200).json({ success: true, data: updated, message: 'Thu hồi đăng ký phương tiện thành công.' });
   } catch (error: any) {
     if (error?.message === 'NOT_FOUND') return res.status(404).json({ success: false, data: null, message: 'Không tìm thấy phương tiện.' });
+    if (error?.message === 'ROOM_CHANGED_RETRY') return res.status(409).json({ success: false, data: null, message: 'Dữ liệu căn hộ vừa thay đổi, vui lòng thử lại.' });
     if (error?.message === 'INVALID_STATUS') return res.status(409).json({ success: false, data: null, message: 'Chỉ được thu hồi phương tiện đang ở trạng thái APPROVED.' });
     console.error('[Vehicles Error - POST /:id/revoke]:', sanitizeForLog(String(error?.message || error)));
     return res.status(500).json({ success: false, data: null, message: 'Lỗi máy chủ.' });

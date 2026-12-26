@@ -19,6 +19,10 @@ import {
 } from '../rooms/rooms.validator';
 import { validateCreateResidentInput, validateResidentsQuery } from '../users/users.validator';
 import {
+  isDocumentAccessibleToResident,
+  isDocumentEffectiveAt,
+} from '../documents/documents.policy';
+import {
   validateCreateHouseholdMemberInput,
   validateUpdateHouseholdMemberInput,
 } from '../households/households.validator';
@@ -187,6 +191,46 @@ const planArchived = buildRoomBatchPlan({
   roomVehicles: sampleVehicles,
 });
 assert(!planArchived.eligible && planArchived.reason === 'ROOM_ARCHIVED', 'PRK-U3: Phòng archived luôn bị bỏ qua dù allowBillingNonOccupiedRooms=true');
+
+// 5. Phase 0B: BuildingDocument Effective Date Policy (UTC inclusive)
+const docNow = new Date('2026-12-27T00:00:00.000Z');
+const futureDate = new Date('2026-12-28T00:00:00.000Z');
+const pastDate = new Date('2026-12-26T23:59:59.000Z');
+const earlierDate = new Date('2026-12-01T00:00:00.000Z');
+
+assert(
+  !isDocumentAccessibleToResident({ visibility: 'RESIDENTS', status: 'PUBLISHED', effectiveFrom: futureDate, effectiveTo: null }, docNow),
+  'DOC-P0-1: Chưa đến effectiveFrom bị từ chối với RESIDENT'
+);
+assert(
+  isDocumentAccessibleToResident({ visibility: 'RESIDENTS', status: 'PUBLISHED', effectiveFrom: earlierDate, effectiveTo: futureDate }, docNow),
+  'DOC-P0-2: Trong khoảng effectiveFrom..effectiveTo được phép với RESIDENT'
+);
+assert(
+  !isDocumentAccessibleToResident({ visibility: 'RESIDENTS', status: 'PUBLISHED', effectiveFrom: earlierDate, effectiveTo: pastDate }, docNow),
+  'DOC-P0-3: Quá effectiveTo bị từ chối với RESIDENT'
+);
+assert(
+  isDocumentAccessibleToResident({ visibility: 'RESIDENTS', status: 'PUBLISHED', effectiveFrom: null, effectiveTo: futureDate }, docNow),
+  'DOC-P0-4: effectiveFrom=null không giới hạn ngày bắt đầu'
+);
+assert(
+  isDocumentAccessibleToResident({ visibility: 'RESIDENTS', status: 'PUBLISHED', effectiveFrom: earlierDate, effectiveTo: null }, docNow),
+  'DOC-P0-5: effectiveTo=null không giới hạn ngày kết thúc'
+);
+assert(
+  !isDocumentAccessibleToResident({ visibility: 'STAFF_ONLY', status: 'PUBLISHED', effectiveFrom: null, effectiveTo: null }, docNow),
+  'DOC-P0-6: STAFF_ONLY luôn bị chặn với RESIDENT'
+);
+assert(
+  !isDocumentAccessibleToResident({ visibility: 'RESIDENTS', status: 'DRAFT', effectiveFrom: null, effectiveTo: null }, docNow) &&
+    !isDocumentAccessibleToResident({ visibility: 'RESIDENTS', status: 'ARCHIVED', effectiveFrom: null, effectiveTo: null }, docNow),
+  'DOC-P0-7: DRAFT và ARCHIVED luôn bị chặn với RESIDENT'
+);
+assert(
+  isDocumentEffectiveAt({ effectiveFrom: docNow, effectiveTo: docNow }, docNow),
+  'DOC-P0-8: Biên UTC inclusive cho phép khi now === effectiveFrom === effectiveTo'
+);
 
 console.log(`\n📊 KẾT QUẢ APARTMENTS LIFECYCLE UNIT: ${passed} ĐẠT | ${failed} THẤT BẠI\n`);
 if (failed > 0) process.exit(1);

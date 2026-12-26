@@ -521,6 +521,182 @@ export async function runApartmentsLifecycleIntegrationTests(
     const bqtDocs = await callApi({ method: 'GET', path: '/documents', token: bqt.token });
     const techVehicles = await callApi({ method: 'GET', path: '/vehicles', token: tech.token });
     assert(bqtDocs.statusCode === 200 && techVehicles.statusCode === 200, 'P5-RBAC-1: BQT can view docs & Technical can view vehicles');
+
+    // ------------------------------------------------------------------
+    // 6. PHASE 0A — REPEATED VEHICLE APPROVAL VS BATCH BILLING (NO DEADLOCK)
+    // ------------------------------------------------------------------
+    console.log('\n6. Phase 0A: Vehicle Approval vs Batch Billing (Room -> Vehicle lock order):');
+    const raceRoom = await prisma.room.create({
+      data: { roomNumber: `P6DL-${RUN.slice(-5)}`, floor: 6, area: 75, status: RoomStatus.OCCUPIED },
+    });
+    tracker.trackRoom(raceRoom.id);
+    const raceRes = await mkUser('p6dl', Role.RESIDENT, null, raceRoom.id, true);
+
+    let dlOk = true;
+    const dlMonths = ['2029-07', '2029-08', '2029-09', '2029-10', '2029-11'];
+    for (let i = 0; i < dlMonths.length; i++) {
+      const m = dlMonths[i];
+      const tRes = await callApi({
+        method: 'POST',
+        path: '/finance/tariffs',
+        token: acct.token,
+        body: {
+          name: `Parking DL ${m} ${RUN}`,
+          category: 'PARKING',
+          rateBasis: 'PER_VEHICLE',
+          unit: 'xe/tháng',
+          unitPrice: 100000,
+          effectiveFrom: `${m}-01T00:00:00.000Z`,
+          effectiveTo: `${m}-28T23:59:59.000Z`,
+        },
+      });
+      const tid = tRes.body?.data?.id;
+      if (tid) {
+        createdTariffIds.push(tid);
+        await callApi({ method: 'POST', path: `/finance/tariffs/${tid}/submit`, token: acct.token });
+        await callApi({ method: 'POST', path: `/finance/tariffs/${tid}/approve`, token: admin.token });
+      }
+      const vReg = await callApi({
+        method: 'POST',
+        path: '/vehicles',
+        token: raceRes.token,
+        body: { licensePlate: `60D${i}-${RUN.slice(-4)}`, vehicleType: VehicleType.MOTORBIKE },
+      });
+      const vid = vReg.body?.data?.id;
+      if (vid) tracker.trackVehicle(vid);
+
+      const [appRes, billRes] = await Promise.all([
+        callApi({ method: 'POST', path: `/vehicles/${vid}/approve`, token: recep.token, body: { effectiveFrom: `${m}-02T00:00:00.000Z` } }),
+        callApi({ method: 'POST', path: '/invoices/batch-monthly/execute', token: acct.token, body: { month: m } }),
+      ]);
+      const dbVeh = await prisma.vehicle.findUnique({ where: { id: vid } });
+      const invs = await prisma.invoice.findMany({ where: { month: m, roomId: raceRoom.id }, include: { lineItems: true } });
+      for (const inv of invs) {
+        createdInvoiceIds.push(inv.id);
+        tracker.trackInvoice(inv.id);
+      }
+      if (
+        appRes.statusCode !== 200 ||
+        billRes.statusCode !== 200 ||
+        dbVeh?.status !== VehicleStatus.APPROVED
+      ) {
+        dlOk = false;
+      }
+      // Also verify invoice parkingFee matches the exact number of billed vehicles in snapshotMeta
+      for (const inv of invs) {
+        const parkLine = inv.lineItems.find((l: any) => l.category === 'PARKING');
+        if (parkLine) {
+          const meta: any = parkLine.snapshotMeta || {};
+          const expectedFee = new Prisma.Decimal(meta.vehicleCount || 0).mul(100000);
+          if (!new Prisma.Decimal(inv.parkingFee).equals(expectedFee)) {
+            dlOk = false;
+          }
+        }
+      }
+    }
+    assert(dlOk, 'P6-P0A-1: 5 concurrent Vehicle Approve vs Batch Billing rounds complete without deadlock & consistent DB snapshot');
+
+    // ------------------------------------------------------------------
+    // 7. PHASE 0B: BUILDING DOCUMENT EFFECTIVE DATES & MEDIA ACCESS GUARD
+    // ------------------------------------------------------------------
+    console.log('\n7. Phase 0B: BuildingDocument Effective Dates & Media Access Non-Bypass:');
+    const mkDoc = async (title: string, extra: Record<string, any>) => {
+      const r = await callApi({
+        method: 'POST',
+        path: '/documents',
+        token: recep.token,
+        body: { title, category: 'REGULATIONS', visibility: DocumentVisibility.RESIDENTS, content: `Nội dung ${title}`, ...extra },
+      });
+      const id = r.body?.data?.id;
+      if (id) tracker.trackBuildingDocument(id);
+      return id;
+    };
+    const futureFrom = new Date(Date.now() + 7 * 86400000).toISOString();
+    const pastFrom = new Date(Date.now() - 30 * 86400000).toISOString();
+    const pastTo = new Date(Date.now() - 2 * 86400000).toISOString();
+    const futureTo = new Date(Date.now() + 30 * 86400000).toISOString();
+
+    const docFutureId = await mkDoc(`Future ${RUN}`, { effectiveFrom: futureFrom, effectiveTo: null });
+    await callApi({ method: 'POST', path: `/documents/${docFutureId}/publish`, token: recep.token });
+    const docActiveId = await mkDoc(`Active ${RUN}`, { effectiveFrom: pastFrom, effectiveTo: futureTo });
+    await callApi({ method: 'POST', path: `/documents/${docActiveId}/publish`, token: recep.token });
+    const docExpiredId = await mkDoc(`Expired ${RUN}`, { effectiveFrom: pastFrom, effectiveTo: pastTo });
+    await callApi({ method: 'POST', path: `/documents/${docExpiredId}/publish`, token: recep.token });
+    const docNullFromId = await mkDoc(`NullFrom ${RUN}`, { effectiveFrom: null, effectiveTo: futureTo });
+    await callApi({ method: 'POST', path: `/documents/${docNullFromId}/publish`, token: recep.token });
+    const docNullToId = await mkDoc(`NullTo ${RUN}`, { effectiveFrom: pastFrom, effectiveTo: null });
+    await callApi({ method: 'POST', path: `/documents/${docNullToId}/publish`, token: recep.token });
+    const docDraftId = await mkDoc(`Draft ${RUN}`, { effectiveFrom: null, effectiveTo: null });
+
+    const listRes = await callApi({ method: 'GET', path: `/documents?limit=50&search=${encodeURIComponent(RUN)}`, token: resA.token });
+    const visibleIds = new Set((listRes.body?.data || []).map((d: any) => d.id));
+    assert(
+      !visibleIds.has(docFutureId) &&
+        !visibleIds.has(docExpiredId) &&
+        !visibleIds.has(docDraftId) &&
+        !visibleIds.has(docStaffId) &&
+        visibleIds.has(docActiveId) &&
+        visibleIds.has(docNullFromId) &&
+        visibleIds.has(docNullToId),
+      'P6-P0B-1: Resident GET /documents filters strictly by status, visibility & UTC effective dates'
+    );
+
+    const getFuture = await callApi({ method: 'GET', path: `/documents/${docFutureId}`, token: resA.token });
+    const getExpired = await callApi({ method: 'GET', path: `/documents/${docExpiredId}`, token: resA.token });
+    const getDraft = await callApi({ method: 'GET', path: `/documents/${docDraftId}`, token: resA.token });
+    const getStaffFuture = await callApi({ method: 'GET', path: `/documents/${docFutureId}`, token: recep.token });
+    assert(
+      getFuture.statusCode === 403 &&
+        getExpired.statusCode === 403 &&
+        getDraft.statusCode === 403 &&
+        getStaffFuture.statusCode === 200,
+      'P6-P0B-2: Resident blocked (403) from future/expired/draft docs while STAFF keeps access (200)'
+    );
+
+    // Media Access endpoint must NOT bypass expired/future BuildingDocument policy
+    const expAsset = await prisma.mediaAsset.create({
+      data: {
+        publicId: `apartment/documents/p6_exp_${RUN}`,
+        url: `https://res.cloudinary.com/demo/raw/authenticated/v1/apartment/documents/p6_exp_${RUN}.pdf`,
+        resourceType: 'raw',
+        deliveryType: 'authenticated',
+        purpose: 'documents',
+        bytes: 1024,
+        format: 'pdf',
+        uploaderId: recep.user.id,
+        isConfirmed: true,
+        confirmedAt: new Date(),
+      },
+    });
+    tracker.trackMediaAsset(expAsset.id);
+    const expDocWithMedia = await prisma.buildingDocument.create({
+      data: {
+        title: `Expired Media ${RUN}`,
+        category: 'REGULATIONS',
+        visibility: DocumentVisibility.RESIDENTS,
+        status: DocumentStatus.PUBLISHED,
+        publishedAt: new Date(),
+        effectiveFrom: new Date(pastFrom),
+        effectiveTo: new Date(pastTo),
+        mediaAssetId: expAsset.id,
+        createdById: recep.user.id,
+      },
+    });
+    tracker.trackBuildingDocument(expDocWithMedia.id);
+    const mediaBypassRes = await callApi({
+      method: 'GET',
+      path: `/media/access/${encodeURIComponent(expAsset.publicId)}`,
+      token: resA.token,
+    });
+    const docDownloadBypass = await callApi({
+      method: 'GET',
+      path: `/documents/${expDocWithMedia.id}/download`,
+      token: resA.token,
+    });
+    assert(
+      mediaBypassRes.statusCode === 403 && docDownloadBypass.statusCode === 403,
+      'P6-P0B-3: Both /media/access and /documents/:id/download block expired document for RESIDENT (403)'
+    );
   } finally {
     server.close();
     try {
