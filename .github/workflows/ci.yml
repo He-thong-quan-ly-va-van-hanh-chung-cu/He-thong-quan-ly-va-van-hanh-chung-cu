@@ -390,8 +390,8 @@ jobs:
 
             -- 7. Application Tables catalog & privilege checks
             SELECT COUNT(*) INTO table_count FROM pg_tables WHERE schemaname = 'public' AND tablename = ANY(expected_tables);
-            IF table_count <> 21 THEN
-              RAISE EXCEPTION 'ACL CHECK FAILED: expected 21 application tables, found %', table_count;
+            IF table_count <> 30 THEN
+              RAISE EXCEPTION 'ACL CHECK FAILED: expected 30 application tables, found %', table_count;
             END IF;
 
             SELECT COUNT(*) INTO extra_tables
@@ -467,8 +467,8 @@ jobs:
 
             -- 8. Application Sequences catalog & privilege checks
             SELECT COUNT(*) INTO seq_count FROM pg_sequences WHERE schemaname = 'public' AND sequencename = ANY(expected_seqs);
-            IF seq_count <> 20 THEN
-              RAISE EXCEPTION 'ACL CHECK FAILED: expected 20 application sequences, found %', seq_count;
+            IF seq_count <> 29 THEN
+              RAISE EXCEPTION 'ACL CHECK FAILED: expected 29 application sequences, found %', seq_count;
             END IF;
 
             SELECT COUNT(*) INTO extra_seqs FROM pg_sequences WHERE schemaname = 'public' AND NOT (sequencename = ANY(expected_seqs));
