@@ -88,8 +88,11 @@ export function validateSignaturePayloadForPurpose(params: {
   resourceType: string;
   ticketId?: number;
 }): { isValid: boolean; error?: string } {
-  if (!['tickets', 'materials', 'announcements'].includes(params.purpose)) {
+  if (!['tickets', 'materials', 'announcements', 'utility_readings'].includes(params.purpose)) {
     return { isValid: false, error: 'Mục đích tải lên (purpose) không hợp lệ.' };
+  }
+  if (params.purpose === 'utility_readings' && params.resourceType !== 'image') {
+    return { isValid: false, error: 'Minh chứng chỉ số điện/nước chỉ chấp nhận tệp ảnh (image).' };
   }
   if (!['image', 'video'].includes(params.resourceType)) {
     return { isValid: false, error: 'Loại tệp (resourceType) chỉ hỗ trợ image hoặc video.' };

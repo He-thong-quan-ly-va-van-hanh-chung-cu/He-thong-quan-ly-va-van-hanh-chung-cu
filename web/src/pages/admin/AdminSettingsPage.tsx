@@ -28,6 +28,8 @@ interface BuildingConfigPayload {
   hotlines?: Array<{ label: string; phone: string }> | null;
   defaultSlaHours?: Record<string, number> | null;
   approvalThresholds?: Record<string, number> | null;
+  allowPartialPayment?: boolean;
+  allowBillingNonOccupiedRooms?: boolean;
 }
 
 export const AdminSettingsPage: React.FC = () => {
@@ -54,6 +56,11 @@ export const AdminSettingsPage: React.FC = () => {
   const [slaLow, setSlaLow] = useState('72');
   const [expenseAdminMax, setExpenseAdminMax] = useState('5000000');
   const [requireBqtAbove, setRequireBqtAbove] = useState('20000000');
+  const [invoiceBqtAbove, setInvoiceBqtAbove] = useState('20000000');
+  const [adjustmentBqtAbove, setAdjustmentBqtAbove] = useState('5000000');
+  const [reversalBqtAbove, setReversalBqtAbove] = useState('5000000');
+  const [allowPartialPayment, setAllowPartialPayment] = useState(false);
+  const [allowBillingNonOccupiedRooms, setAllowBillingNonOccupiedRooms] = useState(false);
 
   const loadConfig = useCallback(async () => {
     setLoading(true);
@@ -79,6 +86,11 @@ export const AdminSettingsPage: React.FC = () => {
         setSlaLow(String(cfg.defaultSlaHours?.LOW ?? 72));
         setExpenseAdminMax(String(cfg.approvalThresholds?.expenseAdminMax ?? 5000000));
         setRequireBqtAbove(String(cfg.approvalThresholds?.requireBqtAbove ?? 20000000));
+        setInvoiceBqtAbove(String(cfg.approvalThresholds?.invoiceBqtAbove ?? 20000000));
+        setAdjustmentBqtAbove(String(cfg.approvalThresholds?.adjustmentBqtAbove ?? 5000000));
+        setReversalBqtAbove(String(cfg.approvalThresholds?.reversalBqtAbove ?? 5000000));
+        setAllowPartialPayment(Boolean(cfg.allowPartialPayment));
+        setAllowBillingNonOccupiedRooms(Boolean(cfg.allowBillingNonOccupiedRooms));
       }
     } catch (err: unknown) {
       setError((err as { message?: string })?.message || 'Không thể tải cấu hình tòa nhà.');
@@ -117,7 +129,12 @@ export const AdminSettingsPage: React.FC = () => {
         approvalThresholds: {
           expenseAdminMax: Number(expenseAdminMax),
           requireBqtAbove: Number(requireBqtAbove),
+          invoiceBqtAbove: Number(invoiceBqtAbove),
+          adjustmentBqtAbove: Number(adjustmentBqtAbove),
+          reversalBqtAbove: Number(reversalBqtAbove),
         },
+        allowPartialPayment,
+        allowBillingNonOccupiedRooms,
       });
       setNotice('Đã lưu cấu hình tòa nhà và ghi nhận vào Audit Log.');
       await loadConfig();
@@ -266,6 +283,67 @@ export const AdminSettingsPage: React.FC = () => {
                 onChange={(e) => setRequireBqtAbove(e.target.value)}
                 className="w-full min-h-[42px] border border-slate-300 rounded-lg px-3 text-sm disabled:bg-slate-100"
               />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Ngưỡng hóa đơn cần BQT (VNĐ)</label>
+              <input
+                type="number"
+                min={0}
+                disabled={!canEdit}
+                value={invoiceBqtAbove}
+                onChange={(e) => setInvoiceBqtAbove(e.target.value)}
+                className="w-full min-h-[42px] border border-slate-300 rounded-lg px-3 text-sm disabled:bg-slate-100"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Ngưỡng điều chỉnh HĐ cần BQT (VNĐ)</label>
+              <input
+                type="number"
+                min={0}
+                disabled={!canEdit}
+                value={adjustmentBqtAbove}
+                onChange={(e) => setAdjustmentBqtAbove(e.target.value)}
+                className="w-full min-h-[42px] border border-slate-300 rounded-lg px-3 text-sm disabled:bg-slate-100"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Ngưỡng đảo thanh toán cần BQT (VNĐ)</label>
+              <input
+                type="number"
+                min={0}
+                disabled={!canEdit}
+                value={reversalBqtAbove}
+                onChange={(e) => setReversalBqtAbove(e.target.value)}
+                className="w-full min-h-[42px] border border-slate-300 rounded-lg px-3 text-sm disabled:bg-slate-100"
+              />
+            </div>
+            <div className="md:col-span-3 pt-2 border-t border-slate-200 grid grid-cols-1 md:grid-cols-2 gap-4">
+              <label className="flex items-start gap-2.5 cursor-pointer text-sm">
+                <input
+                  type="checkbox"
+                  disabled={!canEdit}
+                  checked={allowPartialPayment}
+                  onChange={(e) => setAllowPartialPayment(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 accent-emerald-600"
+                />
+                <span>
+                  <span className="font-semibold text-slate-800 block">Cho phép thanh toán một phần</span>
+                  <span className="text-xs text-slate-500">Khi tắt, hóa đơn bắt buộc thu đủ 100% số tiền còn lại trong một lần.</span>
+                </span>
+              </label>
+              <label className="flex items-start gap-2.5 cursor-pointer text-sm">
+                <input
+                  type="checkbox"
+                  disabled={!canEdit}
+                  checked={allowBillingNonOccupiedRooms}
+                  onChange={(e) => setAllowBillingNonOccupiedRooms(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 accent-emerald-600"
+                />
+                <span>
+                  <span className="font-semibold text-slate-800 block">Cho phép lập hóa đơn hàng loạt cho phòng chưa có người ở</span>
+                  <span className="text-xs text-slate-500">Mặc định chỉ lập hóa đơn định kỳ cho phòng OCCUPIED.</span>
+                </span>
+              </label>
             </div>
           </CardContent>
         </Card>

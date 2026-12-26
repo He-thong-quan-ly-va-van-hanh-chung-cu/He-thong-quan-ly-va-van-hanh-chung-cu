@@ -7,6 +7,7 @@ import { parsePositiveInt } from '../../../common/utils/validation';
 import { validateRatingInput } from '../tickets.validator';
 import { emitActivityEvent } from '../../notifications/notifications.socket';
 import { buildAuditContextFromRequest, writeAuditLog } from '../../audit/audit.service';
+import { createRepairInvoiceFromAcceptedQuoteTx } from '../../invoices/invoices.repair.service';
 import { recordTicketHistory } from '../tickets.history';
 import { attachSlaInfo } from '../tickets.sla';
 import { hasAcceptedQuoteForTicket } from '../tickets.quotes.service';
@@ -252,7 +253,20 @@ export async function rateTicketHandler(req: Request, res: Response) {
         isInternal: false,
       });
 
-      return ratedTicket;
+      // Prompt 4 Phase 3.3: Tự động lập hóa đơn sửa chữa PENDING_APPROVAL từ báo giá ACCEPTED khi đóng phiếu PAID_REPAIR
+      let repairInvoiceId: number | null = null;
+      if (ticket.ticketType === TicketType.PAID_REPAIR) {
+        const repairRes = await createRepairInvoiceFromAcceptedQuoteTx(tx, {
+          ticketId,
+          actorUserId: currentUser.id,
+          auditCtx: buildAuditContextFromRequest(req),
+        });
+        if (repairRes.invoice) {
+          repairInvoiceId = repairRes.invoice.id;
+        }
+      }
+
+      return { ...ratedTicket, repairInvoiceId };
     });
 
     try {

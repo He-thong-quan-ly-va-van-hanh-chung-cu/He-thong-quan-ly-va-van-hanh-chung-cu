@@ -1,9 +1,50 @@
 // =========================================================================
 // KIỂU DỮ LIỆU MODULE HÓA ĐƠN & THANH TOÁN (BILLING TYPES)
+// Prompt 4/10: Tách riêng electricFee/repairFee/otherFee/adjustmentTotal,
+//              InvoiceLineItem, InvoiceAdjustment, PaymentReversal, workflowStatus.
 // =========================================================================
 
 export type InvoiceStatusType = 'UNPAID' | 'PARTIALLY_PAID' | 'PAID';
+export type InvoiceKindType = 'MONTHLY' | 'REPAIR';
+export type InvoiceWorkflowStatusType = 'DRAFT' | 'PENDING_APPROVAL' | 'ISSUED' | 'VOIDED';
 export type PaymentMethodType = 'VIETQR' | 'BANK_TRANSFER' | 'CASH';
+
+export interface InvoiceLineItemRecord {
+  id: number;
+  category: string;
+  description: string;
+  quantity: number | string;
+  unit: string;
+  unitPrice: number | string;
+  lineTotal: number | string;
+  sourceType: string;
+}
+
+export interface InvoiceAdjustmentRecord {
+  id: number;
+  adjustmentType: 'DEBIT' | 'CREDIT';
+  amount: number | string;
+  reason: string;
+  rejectionReason?: string | null;
+  status: 'PENDING_APPROVAL' | 'APPROVED' | 'REJECTED' | 'POSTED';
+  createdById: number;
+  approvedById?: number | null;
+  createdAt: string;
+  postedAt?: string | null;
+}
+
+export interface PaymentReversalRecord {
+  id: number;
+  paymentId: number;
+  amount: number | string;
+  reason: string;
+  rejectionReason?: string | null;
+  status: 'PENDING_APPROVAL' | 'APPROVED' | 'REJECTED' | 'POSTED';
+  createdById: number;
+  approvedById?: number | null;
+  createdAt: string;
+  postedAt?: string | null;
+}
 
 export interface PaymentRecord {
   id: number;
@@ -13,19 +54,31 @@ export interface PaymentRecord {
   transactionCode?: string | null;
   note?: string | null;
   paidAt: string;
+  recordedById?: number | null;
+  reversals?: PaymentReversalRecord[] | null;
 }
 
 export interface InvoiceItem {
   id: number;
   roomId: number;
   month: string; // YYYY-MM
+  invoiceKind?: InvoiceKindType;
+  workflowStatus?: InvoiceWorkflowStatusType;
+  billingCycleKey?: string | null;
+  sourceQuoteId?: number | null;
+  createdById?: number | null;
+  approvedById?: number | null;
   managementFee: number | string;
   parkingFee: number | string;
   waterFee: number | string;
+  electricFee?: number | string;
+  repairFee?: number | string;
   otherFee: number | string;
+  adjustmentTotal?: number | string;
   totalAmount: number | string;
   paidAmount: number | string;
   dueDate?: string | null;
+  voidReason?: string | null;
   status: InvoiceStatusType;
   createdAt: string;
   updatedAt: string;
@@ -36,6 +89,8 @@ export interface InvoiceItem {
     area?: number;
   } | null;
   payments?: PaymentRecord[] | null;
+  lineItems?: InvoiceLineItemRecord[] | null;
+  adjustments?: InvoiceAdjustmentRecord[] | null;
 }
 
 export interface VietQrData {
@@ -82,6 +137,8 @@ export interface CreateInvoiceFormData {
   managementFee: string;
   parkingFee: string;
   waterFee: string;
+  electricFee: string;
+  repairFee: string;
   otherFee: string;
 }
 

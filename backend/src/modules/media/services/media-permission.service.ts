@@ -233,3 +233,51 @@ export async function verifyTicketMediaOwnership(options: {
     error: 'Tệp đính kèm Cloudinary chưa được xác minh qua hệ thống (/api/media/confirm) hoặc không tồn tại.',
   };
 }
+
+/**
+ * 5. XÁC MINH ẢNH MINH CHỨNG CHỈ SỐ ĐIỆN / NƯỚC (purpose = 'utility_readings')
+ * Bắt buộc: tồn tại trong PostgreSQL MediaAsset, isConfirmed=true, resourceType='image', đúng người tải.
+ */
+export async function verifyUtilityReadingMediaOwnership(options: {
+  mediaAssetId: number;
+  userId: number;
+  dbClient?: any;
+}): Promise<{ isValid: boolean; error?: string; assetId?: number }> {
+  const client = options.dbClient ?? prisma;
+  if (!Number.isInteger(options.mediaAssetId) || options.mediaAssetId <= 0) {
+    return { isValid: false, error: 'Mã ảnh minh chứng đồng hồ (photoMediaAssetId) không hợp lệ.' };
+  }
+
+  const asset = await client.mediaAsset.findUnique({
+    where: { id: options.mediaAssetId },
+    select: {
+      id: true,
+      uploaderId: true,
+      purpose: true,
+      resourceType: true,
+      isConfirmed: true,
+      ticketId: true,
+    },
+  });
+
+  if (!asset) {
+    return { isValid: false, error: 'Không tìm thấy ảnh minh chứng đồng hồ đã xác minh trên hệ thống.' };
+  }
+  if (!asset.isConfirmed) {
+    return { isValid: false, error: 'Ảnh minh chứng đồng hồ chưa hoàn tất xác nhận (/api/media/confirm).' };
+  }
+  if (asset.purpose !== 'utility_readings') {
+    return { isValid: false, error: 'Tệp đính kèm không thuộc mục đích minh chứng chỉ số điện/nước (utility_readings).' };
+  }
+  if (asset.resourceType !== 'image') {
+    return { isValid: false, error: 'Minh chứng chỉ số điện/nước chỉ chấp nhận tệp ảnh (image).' };
+  }
+  if (asset.uploaderId !== options.userId) {
+    return { isValid: false, error: 'Bạn không được phép dùng ảnh minh chứng do người dùng khác tải lên.' };
+  }
+  if (asset.ticketId !== null) {
+    return { isValid: false, error: 'Tệp đính kèm này đang liên kết với phiếu sự cố, không thể dùng làm ảnh chỉ số đồng hồ.' };
+  }
+
+  return { isValid: true, assetId: asset.id };
+}

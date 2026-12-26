@@ -132,18 +132,24 @@ runTest('2.4 Có các trường hợp thanh toán nhiều lần trên cùng mộ
 // =========================================================================
 console.log('--- 3. Kiểm thử Tính nhất quán Tài chính ---');
 
-runTest('3.1 Tổng 4 khoản phí bằng chính xác totalAmount bằng Prisma.Decimal', () => {
+runTest('3.1 Tổng 6 khoản phí + điều chỉnh bằng chính xác totalAmount bằng Prisma.Decimal', () => {
   for (const inv of invoices) {
     const expectedTotal = inv.managementFee
       .plus(inv.parkingFee)
       .plus(inv.waterFee)
+      .plus(inv.electricFee)
+      .plus(inv.repairFee)
       .plus(inv.otherFee)
+      .plus(inv.adjustmentTotal)
       .toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
 
     assert.ok(
       inv.totalAmount.equals(expectedTotal),
-      `Invoice ${inv.id} có totalAmount (${inv.totalAmount}) không bằng tổng 4 phí (${expectedTotal})`
+      `Invoice ${inv.id} có totalAmount (${inv.totalAmount}) không bằng tổng 6 phí + điều chỉnh (${expectedTotal})`
     );
+    assert.ok(inv.electricFee.gt(0), `Invoice ${inv.id} phải có electricFee > 0`);
+    assert.ok(inv.otherFee.eq(0), `Invoice ${inv.id} không được lưu tiền điện vào otherFee`);
+    assert.strictEqual(inv.billingCycleKey, `room_${inv.roomId}_${inv.month}`);
   }
 });
 

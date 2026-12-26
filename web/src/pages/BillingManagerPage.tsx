@@ -1,20 +1,15 @@
 // =========================================================================
 // TRANG QUẢN LÝ HÓA ĐƠN & ĐỐI SOÁT THANH TOÁN (BILLING MANAGER PAGE)
-// Phụ trách: Thành viên Đức (Senior React + TypeScript Frontend Developer)
-// Phạm vi: web/src/pages/BillingManagerPage.tsx
-// Chuẩn hóa: Civic Clarity + Warm Modern Design System (WCAG 2.2 AA)
-// Đặc tả an toàn:
-//   1. Decimal Precision: Tính toán tiền tệ chính xác qua cents (chặn sai số float).
-//   2. Anti-Race Condition: Request Sequence Counters độc lập.
-//   3. Chống nộp thừa (Overpayment Guard) & Kiểm soát chuyển trạng thái.
-//   4. Chống trùng lặp: Bắt lỗi 409 chuẩn: "Căn hộ này đã được lập hóa đơn tháng này rồi".
-//   5. Đối soát thanh toán minh bạch: Không tự động chuyển PAID chỉ vì có mã QR.
+// Prompt 4/10: DRAFT -> PENDING_APPROVAL -> ISSUED -> VOIDED, Maker-Checker,
+//              Batch monthly billing, InvoiceAdjustment, PaymentReversal,
+//              dynamic allowPartialPayment, electricFee/repairFee/otherFee tách biệt.
 // =========================================================================
 
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import axiosClient from '../api/axiosClient';
 import { API_ENDPOINTS } from '../api/endpoints';
 import { ApiEnvelope, getStoredUser } from '../utils/auth';
+import { useAuth } from '../contexts/AuthContext';
 import {
   clearPaymentIdempotencyKey,
   getOrCreatePaymentIdempotencyKey,
@@ -22,14 +17,7 @@ import {
 import { fetchAllPaginatedItems, formatPaginationWarning } from '../utils/apiPagination';
 import {
   Button,
-  Card,
-  CardHeader,
-  CardTitle,
-  StatCard,
-  Badge,
-  Pagination,
-  LoadingSpinner,
-  EmptyState,
+  Modal,
   AlertBanner,
   FeatureHeader,
 } from '../components/common';
@@ -37,7 +25,6 @@ import {
   ApiErrorShape,
   CreateInvoiceFormData,
   InvoiceItem,
-  InvoiceStatusType,
   PaginationMeta,
   PayFormData,
   PaymentMethodType,
@@ -52,7 +39,6 @@ import {
   subtractMoney,
   centsToApiNumber,
   formatCents,
-  formatCurrency,
 } from './billing/money';
 import { CreateInvoiceModal } from './billing/CreateInvoiceModal';
 import { PaymentReconciliationModal } from './billing/PaymentReconciliationModal';
@@ -64,11 +50,34 @@ import { BillingInvoiceTable } from './billing/BillingInvoiceTable';
 export * from './billing/types';
 export * from './billing/money';
 
-// -------------------------------------------------------------------------
-// COMPONENT CHÍNH: BillingManagerPage
-// -------------------------------------------------------------------------
+interface BatchPreviewResult {
+  month: string;
+  roomsScanned: number;
+  eligibleCount: number;
+  skippedCount: number;
+  preview: Array<{
+    roomId: number;
+    roomNumber: string;
+    totalAmount: string;
+    action: string;
+    reason?: string;
+    linesCount: number;
+  }>;
+}
 
 export const BillingManagerPage: React.FC = () => {
+  const { hasPermission } = useAuth();
+  const currentUserId = getStoredUser()?.id ?? null;
+
+  const canCreate = hasPermission('invoices.create');
+  const canSubmit = hasPermission('invoices.create') || hasPermission('invoices.update');
+  const canApprove = hasPermission('invoices.approve');
+  const canReconcile = hasPermission('invoices.reconcile');
+  const canVoid = hasPermission('invoices.void');
+  const canAdjust = hasPermission('invoices.adjust');
+  const canRequestReversal = hasPermission('payments.reverse');
+  const canApproveReversal = hasPermission('payment_reversals.approve');
+
   const isMountedRef = useRef<boolean>(true);
   useEffect(() => {
     isMountedRef.current = true;
@@ -79,7 +88,6 @@ export const BillingManagerPage: React.FC = () => {
     };
   }, []);
 
-  // Request Sequence Counters & modal auto-close timer refs độc lập
   const invoicesListSeqRef = useRef<number>(0);
   const invoicesStatsSeqRef = useRef<number>(0);
   const roomsOptionsSeqRef = useRef<number>(0);
@@ -99,7 +107,7 @@ export const BillingManagerPage: React.FC = () => {
     }
   };
 
-  // STATE: Danh sách & phân trang
+  const [allowPartialPayment, setAllowPartialPayment] = useState<boolean>(false);
   const [invoices, setInvoices] = useState<InvoiceItem[]>([]);
   const [loading, setLoading] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string>('');
@@ -110,14 +118,12 @@ export const BillingManagerPage: React.FC = () => {
     totalPages: 1,
   });
 
-  // STATE: Bộ lọc
   const [monthFilter, setMonthFilter] = useState<string>('');
   const [roomFilter, setRoomFilter] = useState<string>('');
   const [statusFilter, setStatusFilter] = useState<string>('');
   const [availableRooms, setAvailableRooms] = useState<RoomOption[]>([]);
   const [roomsPaginationWarning, setRoomsPaginationWarning] = useState<string>('');
 
-  // STATE: Thống kê hệ thống độc lập
   const [systemStats, setSystemStats] = useState<{
     totalInvoices: number | null;
     unpaidCount: number | null;
@@ -134,7 +140,6 @@ export const BillingManagerPage: React.FC = () => {
   const [systemStatsLoading, setSystemStatsLoading] = useState<boolean>(false);
   const [systemStatsError, setSystemStatsError] = useState<string>('');
 
-  // STATE: Modal Tạo hóa đơn mới
   const [isCreateModalOpen, setIsCreateModalOpen] = useState<boolean>(false);
   const [createFormData, setCreateFormData] = useState<CreateInvoiceFormData>({
     roomId: '',
@@ -143,6 +148,8 @@ export const BillingManagerPage: React.FC = () => {
     managementFee: '0',
     parkingFee: '0',
     waterFee: '0',
+    electricFee: '0',
+    repairFee: '0',
     otherFee: '0',
   });
   const [createSubmitting, setCreateSubmitting] = useState<boolean>(false);
@@ -152,12 +159,11 @@ export const BillingManagerPage: React.FC = () => {
   const createSubmittingRef = useRef<boolean>(false);
   const paySubmittingRef = useRef<boolean>(false);
 
-  // STATE: Modal Đối soát thanh toán
   const [isPayModalOpen, setIsPayModalOpen] = useState<boolean>(false);
   const [payInvoice, setPayInvoice] = useState<InvoiceItem | null>(null);
   const [payFormData, setPayFormData] = useState<PayFormData>({
     paidAmount: '',
-    paymentMethod: 'BANK_TRANSFER' as PaymentMethodType,
+    paymentMethod: 'VIETQR' as PaymentMethodType,
     transactionCode: '',
     note: '',
   });
@@ -165,11 +171,24 @@ export const BillingManagerPage: React.FC = () => {
   const [payError, setPayError] = useState<string>('');
   const [paySuccess, setPaySuccess] = useState<string>('');
 
-  // STATE: Modal Xem lịch sử thanh toán
   const [viewingPaymentsInvoice, setViewingPaymentsInvoice] = useState<InvoiceItem | null>(null);
-
-  // Thông báo toàn trang
   const [actionNotice, setActionNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  // Batch monthly modal
+  const [isBatchModalOpen, setIsBatchModalOpen] = useState(false);
+  const [batchMonth, setBatchMonth] = useState(new Date().toISOString().slice(0, 7));
+  const [batchDueDate, setBatchDueDate] = useState('');
+  const [batchPreview, setBatchPreview] = useState<BatchPreviewResult | null>(null);
+  const [batchBusy, setBatchBusy] = useState(false);
+  const [batchError, setBatchError] = useState('');
+
+  // Adjustment modal
+  const [adjustInvoice, setAdjustInvoice] = useState<InvoiceItem | null>(null);
+  const [adjType, setAdjType] = useState<'DEBIT' | 'CREDIT'>('DEBIT');
+  const [adjAmount, setAdjAmount] = useState('');
+  const [adjReason, setAdjReason] = useState('');
+  const [adjBusy, setAdjBusy] = useState(false);
+  const [adjError, setAdjError] = useState('');
 
   const parseErrorMessage = (err: unknown, fallback: string): string => {
     if (typeof err === 'object' && err !== null) {
@@ -181,12 +200,22 @@ export const BillingManagerPage: React.FC = () => {
     return fallback;
   };
 
-  // Nạp danh sách căn hộ phục vụ dropdown (tuân thủ giới hạn Backend limit <= 100)
+  useEffect(() => {
+    axiosClient
+      .get(API_ENDPOINTS.SETTINGS.BUILDING_PUBLIC)
+      .then((res: unknown) => {
+        const env = res as ApiEnvelope<{ allowPartialPayment?: boolean }>;
+        if (isMountedRef.current && typeof env?.data?.allowPartialPayment === 'boolean') {
+          setAllowPartialPayment(env.data.allowPartialPayment);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
   const fetchRoomsForFilter = useCallback(async () => {
     const seq = ++roomsOptionsSeqRef.current;
     try {
       const roomsRes = await fetchAllPaginatedItems<RoomOption>(API_ENDPOINTS.ROOMS.LIST);
-
       if (seq !== roomsOptionsSeqRef.current || !isMountedRef.current) return;
       setAvailableRooms(roomsRes.items);
       setRoomsPaginationWarning(
@@ -195,16 +224,14 @@ export const BillingManagerPage: React.FC = () => {
           : ''
       );
     } catch {
-      // Giữ danh sách cũ nếu lỗi cục bộ
+      // ignore
     }
   }, []);
 
-  // Nạp thống kê độc lập toàn hệ thống
   const fetchSystemStats = useCallback(async () => {
     const seq = ++invoicesStatsSeqRef.current;
     setSystemStatsLoading(true);
     setSystemStatsError('');
-
     try {
       const [totalRes, unpaidRes, partialRes, paidRes] = await Promise.allSettled([
         axiosClient.get(`${API_ENDPOINTS.INVOICES.LIST}?page=1&limit=1`),
@@ -212,46 +239,29 @@ export const BillingManagerPage: React.FC = () => {
         axiosClient.get(`${API_ENDPOINTS.INVOICES.LIST}?status=PARTIALLY_PAID&page=1&limit=1`),
         axiosClient.get(`${API_ENDPOINTS.INVOICES.LIST}?status=PAID&page=1&limit=1`),
       ]);
-
       if (seq !== invoicesStatsSeqRef.current || !isMountedRef.current) return;
 
       let hasFailures = false;
       const extractTotal = (res: PromiseSettledResult<unknown>): number | null => {
         if (res.status === 'fulfilled') {
           const env = res.value as unknown as ApiEnvelope<unknown[]>;
-          if (
-            typeof env?.pagination?.total === 'number' &&
-            Number.isFinite(env.pagination.total) &&
-            env.pagination.total >= 0
-          ) {
+          if (typeof env?.pagination?.total === 'number' && Number.isFinite(env.pagination.total)) {
             return env.pagination.total;
           }
         }
         hasFailures = true;
         return null;
       };
-
       const total = extractTotal(totalRes);
       const unpaid = extractTotal(unpaidRes);
       const partial = extractTotal(partialRes);
       const paid = extractTotal(paidRes);
-
-      let incomplete: number | null = null;
-      if (unpaid !== null && partial !== null) {
-        incomplete = unpaid + partial;
-      }
-
-      if (hasFailures) {
-        setSystemStatsError('Không thể nạp đầy đủ số liệu thống kê hóa đơn từ máy chủ.');
-      } else {
-        setSystemStatsError('');
-      }
-
+      setSystemStatsError(hasFailures ? 'Không thể nạp đầy đủ số liệu thống kê hóa đơn.' : '');
       setSystemStats({
         totalInvoices: total,
         unpaidCount: unpaid !== null && partial !== null ? unpaid + partial : unpaid,
         partiallyPaidCount: partial,
-        incompleteCount: incomplete,
+        incompleteCount: unpaid !== null && partial !== null ? unpaid + partial : null,
         paidCount: paid,
       });
     } catch (err: unknown) {
@@ -265,52 +275,31 @@ export const BillingManagerPage: React.FC = () => {
     }
   }, []);
 
-  // Nạp danh sách hóa đơn theo trang và bộ lọc
   const fetchInvoices = useCallback(
     async (targetPage = 1) => {
       const currentSeq = ++invoicesListSeqRef.current;
       setLoading(true);
       setErrorMessage('');
-
       try {
         const queryParams = new URLSearchParams();
         queryParams.set('page', String(targetPage));
         queryParams.set('limit', String(pagination.limit));
-
-        if (monthFilter) {
-          queryParams.set('month', monthFilter);
-        }
-        if (roomFilter) {
-          queryParams.set('roomId', roomFilter);
-        }
-        if (statusFilter) {
-          queryParams.set('status', statusFilter);
-        }
+        if (monthFilter) queryParams.set('month', monthFilter);
+        if (roomFilter) queryParams.set('roomId', roomFilter);
+        if (statusFilter) queryParams.set('status', statusFilter);
 
         const res = (await axiosClient.get(
           `${API_ENDPOINTS.INVOICES.LIST}?${queryParams.toString()}`
         )) as unknown as ApiEnvelope<InvoiceItem[]>;
-
         if (currentSeq !== invoicesListSeqRef.current || !isMountedRef.current) return;
 
-        let list: InvoiceItem[] = [];
-        let meta: PaginationMeta = {
-          page: targetPage,
-          limit: pagination.limit,
-          total: 0,
-          totalPages: 1,
-        };
-
-        if (res && typeof res === 'object') {
-          if (Array.isArray(res.data)) list = res.data;
-          if (res.pagination) meta = res.pagination;
-        }
-
-        setInvoices(list);
-        setPagination(meta);
+        setInvoices(Array.isArray(res?.data) ? res.data : []);
+        setPagination(
+          res?.pagination ?? { page: targetPage, limit: pagination.limit, total: 0, totalPages: 1 }
+        );
       } catch (err: unknown) {
         if (currentSeq !== invoicesListSeqRef.current || !isMountedRef.current) return;
-        setErrorMessage(parseErrorMessage(err, 'Không thể nạp danh sách hóa đơn từ máy chủ.'));
+        setErrorMessage(parseErrorMessage(err, 'Không thể nạp danh sách hóa đơn.'));
         setInvoices([]);
       } finally {
         if (currentSeq === invoicesListSeqRef.current && isMountedRef.current) {
@@ -322,41 +311,35 @@ export const BillingManagerPage: React.FC = () => {
   );
 
   useEffect(() => {
-    fetchRoomsForFilter();
-    fetchSystemStats();
+    void fetchRoomsForFilter();
+    void fetchSystemStats();
   }, [fetchRoomsForFilter, fetchSystemStats]);
 
   useEffect(() => {
-    fetchInvoices(1);
+    void fetchInvoices(1);
   }, [fetchInvoices]);
 
-  // Tính tổng tài chính trên trang hiện tại bằng cents
   const pageFinancialSummary = useMemo(() => {
     let sumTotalCents = 0;
     let sumPaidCents = 0;
     let sumRemainingCents = 0;
     let hasInvalidData = false;
-
     for (const inv of invoices) {
       const totalC = toCents(inv.totalAmount, true);
       const paidC = toCents(inv.paidAmount, true);
-
       if (totalC === null || paidC === null) {
         hasInvalidData = true;
         break;
       }
-
       const remC = subtractMoney(totalC, paidC);
       if (remC === null) {
         hasInvalidData = true;
         break;
       }
-
       sumTotalCents += totalC;
       sumPaidCents += paidC;
       sumRemainingCents += remC;
     }
-
     return {
       hasInvalidData,
       totalFormatted: hasInvalidData ? 'N/A' : formatCents(sumTotalCents),
@@ -365,23 +348,20 @@ export const BillingManagerPage: React.FC = () => {
     };
   }, [invoices]);
 
-  // Tính tổng tiền realtime khi tạo hóa đơn
   const calculatedTotalNewInvoiceCents = useMemo(() => {
     const mgmt = toCents(createFormData.managementFee, false, MAX_SAFE_FEE_CENTS);
     const park = toCents(createFormData.parkingFee, false, MAX_SAFE_FEE_CENTS);
     const water = toCents(createFormData.waterFee, false, MAX_SAFE_FEE_CENTS);
+    const elec = toCents(createFormData.electricFee, false, MAX_SAFE_FEE_CENTS);
+    const repair = toCents(createFormData.repairFee, false, MAX_SAFE_FEE_CENTS);
     const other = toCents(createFormData.otherFee, false, MAX_SAFE_FEE_CENTS);
-    if (mgmt === null || park === null || water === null || other === null) return null;
-    const sum = mgmt + park + water + other;
+    if (mgmt === null || park === null || water === null || elec === null || repair === null || other === null) {
+      return null;
+    }
+    const sum = mgmt + park + water + elec + repair + other;
     return Number.isSafeInteger(sum) && sum <= MAX_INVOICE_CENTS ? sum : null;
-  }, [
-    createFormData.managementFee,
-    createFormData.parkingFee,
-    createFormData.waterFee,
-    createFormData.otherFee,
-  ]);
+  }, [createFormData]);
 
-  // Mở modal tạo hóa đơn mới
   const handleOpenCreateModal = () => {
     setCreateFormData({
       roomId: availableRooms.length > 0 ? String(availableRooms[0].id) : '',
@@ -390,6 +370,8 @@ export const BillingManagerPage: React.FC = () => {
       managementFee: '0',
       parkingFee: '0',
       waterFee: '0',
+      electricFee: '0',
+      repairFee: '0',
       otherFee: '0',
     });
     setCreateError('');
@@ -397,7 +379,6 @@ export const BillingManagerPage: React.FC = () => {
     setIsCreateModalOpen(true);
   };
 
-  // Gửi form tạo hóa đơn - Bắt lỗi 409 chuẩn: "Căn hộ này đã được lập hóa đơn tháng này rồi"
   const handleSubmitCreateInvoice = async (e: React.FormEvent) => {
     e.preventDefault();
     if (createSubmittingRef.current || createSubmitting) return;
@@ -409,42 +390,31 @@ export const BillingManagerPage: React.FC = () => {
       setCreateError('Vui lòng chọn căn hộ hợp lệ.');
       return;
     }
-
-    const monthRegex = /^\d{4}-(0[1-9]|1[0-2])$/;
-    if (!monthRegex.test(createFormData.month.trim())) {
-      setCreateError('Định dạng kỳ hóa đơn không hợp lệ. Vui lòng chọn theo dạng YYYY-MM.');
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(createFormData.month.trim())) {
+      setCreateError('Kỳ hóa đơn phải theo dạng YYYY-MM.');
       return;
     }
 
     const mgmtRes = parseDecimalToCents(createFormData.managementFee, 'Phí quản lý', true, MAX_SAFE_FEE_CENTS);
-    if (!mgmtRes.isValid) {
-      setCreateError(mgmtRes.error || 'Phí quản lý không hợp lệ.');
-      return;
-    }
     const parkRes = parseDecimalToCents(createFormData.parkingFee, 'Phí gửi xe', true, MAX_SAFE_FEE_CENTS);
-    if (!parkRes.isValid) {
-      setCreateError(parkRes.error || 'Phí gửi xe không hợp lệ.');
-      return;
-    }
     const waterRes = parseDecimalToCents(createFormData.waterFee, 'Tiền nước', true, MAX_SAFE_FEE_CENTS);
-    if (!waterRes.isValid) {
-      setCreateError(waterRes.error || 'Tiền nước không hợp lệ.');
-      return;
-    }
-    const otherRes = parseDecimalToCents(createFormData.otherFee, 'Tiền điện', true, MAX_SAFE_FEE_CENTS);
-    if (!otherRes.isValid) {
-      setCreateError(otherRes.error || 'Tiền điện không hợp lệ.');
-      return;
+    const elecRes = parseDecimalToCents(createFormData.electricFee, 'Tiền điện', true, MAX_SAFE_FEE_CENTS);
+    const repairRes = parseDecimalToCents(createFormData.repairFee, 'Phí sửa chữa', true, MAX_SAFE_FEE_CENTS);
+    const otherRes = parseDecimalToCents(createFormData.otherFee, 'Phí khác', true, MAX_SAFE_FEE_CENTS);
+    for (const r of [mgmtRes, parkRes, waterRes, elecRes, repairRes, otherRes]) {
+      if (!r.isValid) {
+        setCreateError(r.error || 'Khoản phí không hợp lệ.');
+        return;
+      }
     }
 
-    const totalNewInvoiceCents = mgmtRes.cents + parkRes.cents + waterRes.cents + otherRes.cents;
+    const totalNewInvoiceCents = mgmtRes.cents + parkRes.cents + waterRes.cents + elecRes.cents + repairRes.cents + otherRes.cents;
     if (totalNewInvoiceCents <= 0) {
       setCreateError('Tổng số tiền hóa đơn phải lớn hơn 0 VND.');
       return;
     }
     if (!Number.isSafeInteger(totalNewInvoiceCents) || totalNewInvoiceCents > MAX_INVOICE_CENTS) {
-      const maxVndStr = (MAX_INVOICE_CENTS / 100).toLocaleString('vi-VN');
-      setCreateError(`Tổng hóa đơn vượt quá giới hạn tối đa cho phép (${maxVndStr} VND).`);
+      setCreateError('Tổng hóa đơn vượt quá giới hạn Decimal(12,2).');
       return;
     }
 
@@ -458,14 +428,15 @@ export const BillingManagerPage: React.FC = () => {
         managementFee: centsToApiNumber(mgmtRes.cents),
         parkingFee: centsToApiNumber(parkRes.cents),
         waterFee: centsToApiNumber(waterRes.cents),
+        electricFee: centsToApiNumber(elecRes.cents),
+        repairFee: centsToApiNumber(repairRes.cents),
         otherFee: centsToApiNumber(otherRes.cents),
       });
 
       if (isMountedRef.current) {
-        setCreateSuccess(`Lập hóa đơn tháng [${createFormData.month}] thành công!`);
+        setCreateSuccess(`Đã tạo hóa đơn nháp (DRAFT) kỳ ${createFormData.month}!`);
         await fetchInvoices(1);
-        fetchSystemStats();
-
+        void fetchSystemStats();
         clearCreateCloseTimer();
         createCloseTimerRef.current = setTimeout(() => {
           createCloseTimerRef.current = null;
@@ -478,64 +449,68 @@ export const BillingManagerPage: React.FC = () => {
     } catch (err: unknown) {
       if (isMountedRef.current) {
         const apiErr = err as ApiErrorShape;
-        // Bắt lỗi 409 trùng lặp với thông điệp chuẩn xác
-        if (
-          apiErr?.status === 409 ||
-          apiErr?.message?.includes('đã được lập hóa đơn') ||
-          apiErr?.message?.includes('P2002') ||
-          apiErr?.message?.includes('trùng lặp')
-        ) {
+        if (apiErr?.status === 409 && apiErr?.message?.includes('đã được lập hóa đơn')) {
           setCreateError('Căn hộ này đã được lập hóa đơn tháng này rồi');
         } else {
-          setCreateError(parseErrorMessage(err, 'Lỗi khi lập biểu phí định kỳ.'));
+          setCreateError(parseErrorMessage(err, 'Lỗi khi lập hóa đơn nháp.'));
         }
       }
     } finally {
       createSubmittingRef.current = false;
-      if (isMountedRef.current) {
-        setCreateSubmitting(false);
-      }
+      if (isMountedRef.current) setCreateSubmitting(false);
     }
   };
 
-  // Mở modal đối soát thanh toán
+  const handleSubmitForApproval = async (invoice: InvoiceItem) => {
+    try {
+      await axiosClient.post(API_ENDPOINTS.INVOICES.SUBMIT(invoice.id));
+      setActionNotice({ type: 'success', text: `Đã trình duyệt hóa đơn #${invoice.id}.` });
+      await fetchInvoices(pagination.page);
+    } catch (err: unknown) {
+      setActionNotice({ type: 'error', text: parseErrorMessage(err, 'Không thể trình duyệt hóa đơn.') });
+    }
+  };
+
+  const handleApproveInvoice = async (invoice: InvoiceItem) => {
+    try {
+      await axiosClient.post(API_ENDPOINTS.INVOICES.APPROVE(invoice.id));
+      setActionNotice({ type: 'success', text: `Đã phê duyệt phát hành hóa đơn #${invoice.id}.` });
+      await fetchInvoices(pagination.page);
+      void fetchSystemStats();
+    } catch (err: unknown) {
+      setActionNotice({ type: 'error', text: parseErrorMessage(err, 'Không thể phê duyệt hóa đơn.') });
+    }
+  };
+
+  const handleVoidInvoice = async (invoice: InvoiceItem) => {
+    const reason = window.prompt(`Nhập lý do hủy (VOID) hóa đơn #${invoice.id} (tối thiểu 5 ký tự):`);
+    if (!reason || reason.trim().length < 5) return;
+    try {
+      await axiosClient.post(API_ENDPOINTS.INVOICES.VOID(invoice.id), { reason: reason.trim() });
+      setActionNotice({ type: 'success', text: `Đã hủy (VOID) hóa đơn #${invoice.id}.` });
+      await fetchInvoices(pagination.page);
+      void fetchSystemStats();
+    } catch (err: unknown) {
+      setActionNotice({ type: 'error', text: parseErrorMessage(err, 'Không thể hủy hóa đơn.') });
+    }
+  };
+
   const handleOpenPayModal = (invoice: InvoiceItem) => {
     if (invoice.status === 'PAID') {
-      setActionNotice({
-        type: 'error',
-        text: 'Hóa đơn này đã được thanh toán đầy đủ. Không cần đối soát thêm.',
-      });
+      setActionNotice({ type: 'error', text: 'Hóa đơn này đã thanh toán đầy đủ.' });
       return;
     }
-
     const totalCents = toCents(invoice.totalAmount, true);
     const paidCents = toCents(invoice.paidAmount, true);
-
-    if (totalCents === null || paidCents === null) {
-      setActionNotice({
-        type: 'error',
-        text: 'Hóa đơn này chứa dữ liệu tài chính không hợp lệ từ máy chủ. Không thể mở đối soát.',
-      });
-      return;
-    }
-
+    if (totalCents === null || paidCents === null) return;
     const remainingCents = subtractMoney(totalCents, paidCents);
-    if (remainingCents === null) {
-      setActionNotice({
-        type: 'error',
-        text: 'Không thể tính toán số tiền còn thiếu do dữ liệu không hợp lệ.',
-      });
-      return;
-    }
+    if (remainingCents === null) return;
     const remainingAmountStr =
-      remainingCents % 100 === 0
-        ? String(remainingCents / 100)
-        : (remainingCents / 100).toFixed(2);
-
+      remainingCents % 100 === 0 ? String(remainingCents / 100) : (remainingCents / 100).toFixed(2);
     setPayInvoice(invoice);
     setPayFormData({
       paidAmount: remainingAmountStr,
-      paymentMethod: 'BANK_TRANSFER',
+      paymentMethod: 'VIETQR',
       transactionCode: '',
       note: '',
     });
@@ -544,102 +519,51 @@ export const BillingManagerPage: React.FC = () => {
     setIsPayModalOpen(true);
   };
 
-  // Gửi xác nhận đối soát thanh toán (Chống nộp thừa & Idempotency-Key bền vững)
   const handleSubmitPayment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!payInvoice || paySubmittingRef.current || paySubmitting) return;
-
     setPayError('');
     setPaySuccess('');
 
     const totalCents = toCents(payInvoice.totalAmount, true);
     const currentPaidCents = toCents(payInvoice.paidAmount, true);
-
-    if (totalCents === null || currentPaidCents === null) {
-      setPayError('Dữ liệu hóa đơn từ máy chủ không hợp lệ. Không thể xác nhận thanh toán.');
-      return;
-    }
-
+    if (totalCents === null || currentPaidCents === null) return;
     const remainingCents = subtractMoney(totalCents, currentPaidCents);
-    if (remainingCents === null) {
-      setPayError('Không thể xác định số tiền còn thiếu của hóa đơn.');
-      return;
-    }
+    if (remainingCents === null) return;
 
     const payRes = parseDecimalToCents(payFormData.paidAmount, 'Số tiền thanh toán', true, MAX_PAYMENT_CENTS);
-    if (!payRes.isValid) {
-      setPayError(payRes.error || 'Số tiền thanh toán không hợp lệ.');
+    if (!payRes.isValid || payRes.cents <= 0) {
+      setPayError(payRes.error || 'Số tiền thanh toán phải lớn hơn 0.');
       return;
     }
-
-    const inputCents = payRes.cents;
-    if (inputCents <= 0) {
-      setPayError('Số tiền thanh toán phải lớn hơn 0.');
-      return;
-    }
-
-    // Chặn nộp thừa
-    if (inputCents > remainingCents) {
+    if (payRes.cents > remainingCents) {
       setPayError('Số tiền thanh toán vượt quá số tiền còn thiếu. Vui lòng kiểm tra lại.');
       return;
     }
-
-    // Bắt buộc đóng đủ toàn bộ trong 1 lần (không cho phép đóng một phần)
-    if (inputCents < remainingCents) {
+    if (!allowPartialPayment && payRes.cents < remainingCents) {
       setPayError('Không hỗ trợ thanh toán một phần. Vui lòng thanh toán đủ toàn bộ số tiền còn lại trong 1 lần.');
       return;
     }
 
     paySubmittingRef.current = true;
     setPaySubmitting(true);
-    const currentUserId = getStoredUser()?.id ?? 0;
-    const payload: {
-      paidAmount: number;
-      paymentMethod: PaymentMethodType;
-      transactionCode?: string;
-      note?: string;
-    } = {
-      paidAmount: centsToApiNumber(inputCents),
+    const uid = currentUserId ?? 0;
+    const payload = {
+      paidAmount: centsToApiNumber(payRes.cents),
       paymentMethod: payFormData.paymentMethod,
       transactionCode: payFormData.transactionCode.trim() || undefined,
       note: payFormData.note.trim() || undefined,
     };
-    const idempotencyKey = getOrCreatePaymentIdempotencyKey(currentUserId, {
-      invoiceId: payInvoice.id,
-      ...payload,
-    });
-
+    const idempotencyKey = getOrCreatePaymentIdempotencyKey(uid, { invoiceId: payInvoice.id, ...payload });
     try {
-      const res = (await axiosClient.put(
-        API_ENDPOINTS.INVOICES.UPDATE_STATUS(payInvoice.id),
-        payload,
-        {
-          headers: {
-            'Idempotency-Key': idempotencyKey,
-          },
-        }
-      )) as unknown as ApiEnvelope<InvoiceItem>;
-
-      clearPaymentIdempotencyKey(currentUserId, payInvoice.id);
-      const updated = res?.data;
-
+      await axiosClient.put(API_ENDPOINTS.INVOICES.UPDATE_STATUS(payInvoice.id), payload, {
+        headers: { 'Idempotency-Key': idempotencyKey },
+      });
+      clearPaymentIdempotencyKey(uid, payInvoice.id);
       if (isMountedRef.current) {
-        setInvoices((prev) =>
-          prev.map((inv) =>
-            inv.id === payInvoice.id
-              ? updated || {
-                  ...inv,
-                  paidAmount: (currentPaidCents + inputCents) / 100,
-                  status: 'PAID',
-                }
-              : inv
-          )
-        );
-
-        setPaySuccess('Xác nhận thanh toán và ghi nhận giao dịch thành công!');
-        fetchInvoices(pagination.page);
-        fetchSystemStats();
-
+        setPaySuccess('Xác nhận thanh toán thành công!');
+        await fetchInvoices(pagination.page);
+        void fetchSystemStats();
         clearPayCloseTimer();
         payCloseTimerRef.current = setTimeout(() => {
           payCloseTimerRef.current = null;
@@ -653,32 +577,76 @@ export const BillingManagerPage: React.FC = () => {
     } catch (err: unknown) {
       if (isMountedRef.current) {
         const apiErr = err as ApiErrorShape;
-        const status = apiErr?.status;
-        const backendMessage = parseErrorMessage(err, 'Lỗi khi cập nhật thanh toán cho hóa đơn.');
-
-        // Giữ nguyên Idempotency-Key khi mất kết nối / 5xx / 429 / 409 đang xử lý (Retry-After) để retry an toàn
-        if (!status || status >= 500 || status === 429 || (status === 409 && Boolean(apiErr.retryAfter))) {
-          const retryHint = apiErr.retryAfter
-            ? ` Vui lòng thử lại sau ${apiErr.retryAfter} giây.`
-            : ' Có thể máy chủ đã tiếp nhận giao dịch trước khi phản hồi bị ngắt; giữ nguyên thông tin và bấm thử lại để hệ thống chống ghi trùng tự động.';
-          setPayError(`${backendMessage}${retryHint}`);
-        } else if (status === 409) {
-          if (backendMessage.toLowerCase().includes('idempotency-key')) {
-            clearPaymentIdempotencyKey(currentUserId, payInvoice.id);
-          }
-          setPayError(backendMessage);
-          fetchInvoices(pagination.page);
-        } else {
-          // 400 / 401 / 403 / 404: backend không giữ khóa idempotency
-          clearPaymentIdempotencyKey(currentUserId, payInvoice.id);
-          setPayError(backendMessage);
+        if (apiErr?.status && apiErr.status < 500 && apiErr.status !== 429 && !(apiErr.status === 409 && apiErr.retryAfter)) {
+          clearPaymentIdempotencyKey(uid, payInvoice.id);
         }
+        setPayError(parseErrorMessage(err, 'Lỗi cập nhật thanh toán.'));
       }
     } finally {
       paySubmittingRef.current = false;
-      if (isMountedRef.current) {
-        setPaySubmitting(false);
-      }
+      if (isMountedRef.current) setPaySubmitting(false);
+    }
+  };
+
+  const handleBatchPreview = async () => {
+    setBatchBusy(true);
+    setBatchError('');
+    try {
+      const res = (await axiosClient.post(API_ENDPOINTS.INVOICES.BATCH_PREVIEW, {
+        month: batchMonth,
+        dueDate: batchDueDate ? new Date(batchDueDate).toISOString() : undefined,
+      })) as unknown as ApiEnvelope<BatchPreviewResult>;
+      setBatchPreview(res?.data ?? null);
+    } catch (err: unknown) {
+      setBatchError(parseErrorMessage(err, 'Không thể xem trước hóa đơn hàng loạt.'));
+    } finally {
+      setBatchBusy(false);
+    }
+  };
+
+  const handleBatchExecute = async () => {
+    setBatchBusy(true);
+    setBatchError('');
+    try {
+      const res = (await axiosClient.post(API_ENDPOINTS.INVOICES.BATCH_EXECUTE, {
+        month: batchMonth,
+        dueDate: batchDueDate ? new Date(batchDueDate).toISOString() : undefined,
+      })) as unknown as ApiEnvelope<{ createdCount: number; skippedCount: number }>;
+      setActionNotice({
+        type: 'success',
+        text: `Đã tạo ${res?.data?.createdCount ?? 0} hóa đơn nháp kỳ ${batchMonth} (bỏ qua ${res?.data?.skippedCount ?? 0} phòng).`,
+      });
+      setIsBatchModalOpen(false);
+      setBatchPreview(null);
+      await fetchInvoices(1);
+      void fetchSystemStats();
+    } catch (err: unknown) {
+      setBatchError(parseErrorMessage(err, 'Lỗi khi chạy lập hóa đơn hàng loạt.'));
+    } finally {
+      setBatchBusy(false);
+    }
+  };
+
+  const handleSubmitAdjustment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!adjustInvoice) return;
+    setAdjBusy(true);
+    setAdjError('');
+    try {
+      await axiosClient.post(API_ENDPOINTS.INVOICES.ADJUSTMENTS(adjustInvoice.id), {
+        adjustmentType: adjType,
+        amount: Number(adjAmount),
+        reason: adjReason.trim(),
+      });
+      setActionNotice({ type: 'success', text: `Đã lập đề xuất điều chỉnh hóa đơn #${adjustInvoice.id}.` });
+      setAdjustInvoice(null);
+      setAdjAmount('');
+      setAdjReason('');
+      await fetchInvoices(pagination.page);
+    } catch (err: unknown) {
+      setAdjError(parseErrorMessage(err, 'Không thể tạo điều chỉnh hóa đơn.'));
+    } finally {
+      setAdjBusy(false);
     }
   };
 
@@ -689,17 +657,23 @@ export const BillingManagerPage: React.FC = () => {
   };
 
   return (
-    <div style={{ width: '100%', maxWidth: '1280px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
-      {/* HEADER TRANG & NÚT TẠO MỚI */}
+    <div className="w-full max-w-7xl mx-auto space-y-6">
       <FeatureHeader
         accent="emerald"
         eyebrow="Tài chính & Kế toán"
         title="Quản Lý Hóa Đơn & Đối Soát Thanh Toán"
-        description="Lập biểu phí định kỳ và đối soát sổ sách thu phí chung cư"
+        description="Quy trình DRAFT → PENDING_APPROVAL → ISSUED → VOIDED, Maker-Checker, điều chỉnh & đảo giao dịch"
         actions={
-          <Button variant="primary" onClick={handleOpenCreateModal}>
-            Lập hóa đơn mới
-          </Button>
+          canCreate ? (
+            <div className="flex gap-2 flex-wrap">
+              <Button variant="secondary" onClick={() => setIsBatchModalOpen(true)}>
+                Lập hàng loạt theo tháng
+              </Button>
+              <Button variant="primary" onClick={handleOpenCreateModal}>
+                Lập hóa đơn mới
+              </Button>
+            </div>
+          ) : undefined
         }
       />
 
@@ -711,7 +685,6 @@ export const BillingManagerPage: React.FC = () => {
         />
       )}
 
-      {/* THỐNG KÊ TỔNG QUAN 6 CHỈ SỐ BẰNG STATCARD */}
       <BillingOverviewStats
         systemStats={systemStats}
         systemStatsLoading={systemStatsLoading}
@@ -721,7 +694,6 @@ export const BillingManagerPage: React.FC = () => {
       {systemStatsError && <AlertBanner type="warning" message={systemStatsError} />}
       {roomsPaginationWarning && <AlertBanner type="warning" message={roomsPaginationWarning} />}
 
-      {/* BỘ LỌC TÌM KIẾM */}
       <BillingFilterBar
         monthFilter={monthFilter}
         setMonthFilter={setMonthFilter}
@@ -733,7 +705,6 @@ export const BillingManagerPage: React.FC = () => {
         onResetFilters={resetBillingFilters}
       />
 
-      {/* DANH SÁCH HÓA ĐƠN */}
       <BillingInvoiceTable
         invoices={invoices}
         loading={loading}
@@ -744,7 +715,20 @@ export const BillingManagerPage: React.FC = () => {
         onOpenCreateModal={handleOpenCreateModal}
         onOpenPayModal={handleOpenPayModal}
         onViewPayments={setViewingPaymentsInvoice}
-        onPageChange={(p) => fetchInvoices(p)}
+        onPageChange={(p) => void fetchInvoices(p)}
+        currentUserId={currentUserId}
+        canSubmit={canSubmit}
+        canApprove={canApprove}
+        canReconcile={canReconcile}
+        canVoid={canVoid}
+        canAdjust={canAdjust}
+        onSubmitForApproval={(inv) => void handleSubmitForApproval(inv)}
+        onApproveInvoice={(inv) => void handleApproveInvoice(inv)}
+        onVoidInvoice={(inv) => void handleVoidInvoice(inv)}
+        onOpenAdjustModal={(inv) => {
+          setAdjustInvoice(inv);
+          setAdjError('');
+        }}
       />
 
       <CreateInvoiceModal
@@ -753,7 +737,7 @@ export const BillingManagerPage: React.FC = () => {
           clearCreateCloseTimer();
           setIsCreateModalOpen(false);
         }}
-        onSubmit={handleSubmitCreateInvoice}
+        onSubmit={(e) => void handleSubmitCreateInvoice(e)}
         formData={createFormData}
         setFormData={setCreateFormData}
         availableRooms={availableRooms}
@@ -769,19 +753,153 @@ export const BillingManagerPage: React.FC = () => {
           clearPayCloseTimer();
           setIsPayModalOpen(false);
         }}
-        onSubmit={handleSubmitPayment}
+        onSubmit={(e) => void handleSubmitPayment(e)}
         invoice={payInvoice}
         formData={payFormData}
         setFormData={setPayFormData}
         submitting={paySubmitting}
         error={payError}
         success={paySuccess}
+        allowPartialPayment={allowPartialPayment}
       />
 
       <PaymentHistoryModal
         invoice={viewingPaymentsInvoice}
         onClose={() => setViewingPaymentsInvoice(null)}
+        canRequestReversal={canRequestReversal}
+        canApproveReversal={canApproveReversal}
+        currentUserId={currentUserId}
+        onRequestReversal={async (invoiceId, paymentId, amount, reason) => {
+          await axiosClient.post(API_ENDPOINTS.INVOICES.PAYMENT_REVERSALS(invoiceId, paymentId), {
+            amount: Number(amount),
+            reason,
+          });
+          setActionNotice({ type: 'success', text: 'Đã gửi đề xuất đảo giao dịch (chờ duyệt).' });
+          await fetchInvoices(pagination.page);
+          setViewingPaymentsInvoice(null);
+        }}
+        onApproveReversal={async (invoiceId, paymentId, revId) => {
+          await axiosClient.post(API_ENDPOINTS.INVOICES.PAYMENT_REVERSAL_APPROVE(invoiceId, paymentId, revId));
+          setActionNotice({ type: 'success', text: 'Đã duyệt đảo giao dịch và cập nhật công nợ.' });
+          await fetchInvoices(pagination.page);
+          setViewingPaymentsInvoice(null);
+        }}
+        onRejectReversal={async (invoiceId, paymentId, revId, reason) => {
+          await axiosClient.post(API_ENDPOINTS.INVOICES.PAYMENT_REVERSAL_REJECT(invoiceId, paymentId, revId), {
+            rejectionReason: reason,
+          });
+          setActionNotice({ type: 'success', text: 'Đã từ chối đề xuất đảo giao dịch.' });
+          await fetchInvoices(pagination.page);
+          setViewingPaymentsInvoice(null);
+        }}
       />
+
+      <Modal
+        isOpen={isBatchModalOpen}
+        onClose={() => setIsBatchModalOpen(false)}
+        title="Lập Hóa Đơn Định Kỳ Hàng Loạt"
+        maxWidth="lg"
+      >
+        <div className="space-y-4">
+          {batchError && <AlertBanner type="error" message={batchError} />}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Kỳ hóa đơn (YYYY-MM)</label>
+              <input
+                type="month"
+                value={batchMonth}
+                onChange={(e) => setBatchMonth(e.target.value)}
+                className="w-full min-h-[40px] border border-slate-300 rounded-lg px-3 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Hạn thanh toán</label>
+              <input
+                type="date"
+                value={batchDueDate}
+                onChange={(e) => setBatchDueDate(e.target.value)}
+                className="w-full min-h-[40px] border border-slate-300 rounded-lg px-3 text-sm"
+              />
+            </div>
+          </div>
+          <div className="flex gap-2">
+            <Button variant="secondary" isLoading={batchBusy} onClick={() => void handleBatchPreview()}>
+              Xem trước (Preview)
+            </Button>
+            <Button
+              variant="primary"
+              isLoading={batchBusy}
+              disabled={!batchPreview || batchPreview.eligibleCount === 0}
+              onClick={() => void handleBatchExecute()}
+            >
+              Thực thi tạo hóa đơn nháp ({batchPreview?.eligibleCount ?? 0})
+            </Button>
+          </div>
+          {batchPreview && (
+            <div className="text-xs space-y-2 max-h-64 overflow-y-auto border rounded-lg p-3 bg-slate-50">
+              <div className="font-semibold">
+                Quét {batchPreview.roomsScanned} phòng · Đủ điều kiện: {batchPreview.eligibleCount} · Bỏ qua: {batchPreview.skippedCount}
+              </div>
+              {batchPreview.preview.map((row) => (
+                <div key={row.roomId} className="flex justify-between gap-2 border-b py-1 last:border-b-0">
+                  <span>Phòng {row.roomNumber}</span>
+                  <span>{row.action === 'CREATE' ? `${Number(row.totalAmount).toLocaleString('vi-VN')} ₫ (${row.linesCount} dòng)` : `Bỏ qua: ${row.reason || ''}`}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </Modal>
+
+      <Modal
+        isOpen={adjustInvoice !== null}
+        onClose={() => setAdjustInvoice(null)}
+        title={adjustInvoice ? `Đề xuất điều chỉnh Hóa đơn #${adjustInvoice.id}` : ''}
+      >
+        <form onSubmit={(e) => void handleSubmitAdjustment(e)} className="space-y-3">
+          {adjError && <AlertBanner type="error" message={adjError} />}
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">Loại điều chỉnh</label>
+            <select
+              value={adjType}
+              onChange={(e) => setAdjType(e.target.value as 'DEBIT' | 'CREDIT')}
+              className="w-full min-h-[40px] border border-slate-300 rounded-lg px-3 text-sm"
+            >
+              <option value="DEBIT">Ghi tăng (DEBIT)</option>
+              <option value="CREDIT">Giảm trừ (CREDIT)</option>
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">Số tiền (VND)</label>
+            <input
+              type="number"
+              required
+              min="1"
+              value={adjAmount}
+              onChange={(e) => setAdjAmount(e.target.value)}
+              className="w-full min-h-[40px] border border-slate-300 rounded-lg px-3 text-sm"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">Lý do điều chỉnh</label>
+            <textarea
+              required
+              rows={2}
+              value={adjReason}
+              onChange={(e) => setAdjReason(e.target.value)}
+              className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="secondary" onClick={() => setAdjustInvoice(null)}>
+              Hủy
+            </Button>
+            <Button type="submit" variant="primary" isLoading={adjBusy}>
+              Gửi đề xuất
+            </Button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 };

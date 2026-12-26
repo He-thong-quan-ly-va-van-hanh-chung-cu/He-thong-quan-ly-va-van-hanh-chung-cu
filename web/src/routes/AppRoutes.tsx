@@ -66,6 +66,27 @@ const ResidentEmergencyPage = React.lazy(() =>
 const EmergencyCenterPage = React.lazy(() =>
   import('../pages/EmergencyCenterPage').then((m) => ({ default: m.EmergencyCenterPage }))
 );
+const FinanceOverviewPage = React.lazy(() =>
+  import('../pages/finance/FinanceOverviewPage').then((m) => ({ default: m.FinanceOverviewPage }))
+);
+const FeeTariffsPage = React.lazy(() =>
+  import('../pages/finance/FeeTariffsPage').then((m) => ({ default: m.FeeTariffsPage }))
+);
+const DebtAgingPage = React.lazy(() =>
+  import('../pages/finance/DebtAgingPage').then((m) => ({ default: m.DebtAgingPage }))
+);
+const ExpensesPage = React.lazy(() =>
+  import('../pages/finance/ExpensesPage').then((m) => ({ default: m.ExpensesPage }))
+);
+const BudgetsPage = React.lazy(() =>
+  import('../pages/finance/BudgetsPage').then((m) => ({ default: m.BudgetsPage }))
+);
+const AccountingPeriodsPage = React.lazy(() =>
+  import('../pages/finance/AccountingPeriodsPage').then((m) => ({ default: m.AccountingPeriodsPage }))
+);
+const UtilityMetersPage = React.lazy(() =>
+  import('../pages/finance/UtilityMetersPage').then((m) => ({ default: m.UtilityMetersPage }))
+);
 
 export const AppRoutes: React.FC = () => {
   return (
@@ -188,6 +209,84 @@ export const AppRoutes: React.FC = () => {
             }
           >
             <Route path="/billing" element={<BillingManagerPage />} />
+            <Route path="/finance/invoices" element={<BillingManagerPage />} />
+          </Route>
+
+          <Route
+            element={
+              <RequirePermission
+                allowedRoles={['STAFF', 'ADMIN', 'BQT']}
+                requiredAnyPermissions={['invoices.view_all', 'finance.approve']}
+              />
+            }
+          >
+            <Route path="/finance" element={<FinanceOverviewPage />} />
+          </Route>
+
+          <Route
+            element={
+              <RequirePermission
+                allowedRoles={['STAFF', 'ADMIN', 'BQT']}
+                requiredAnyPermissions={['tariffs.view', 'tariffs.create', 'tariffs.approve']}
+              />
+            }
+          >
+            <Route path="/finance/tariffs" element={<FeeTariffsPage />} />
+          </Route>
+
+          <Route
+            element={
+              <RequirePermission
+                allowedRoles={['STAFF', 'ADMIN', 'BQT']}
+                requiredAnyPermissions={['invoices.view_all']}
+              />
+            }
+          >
+            <Route path="/finance/debt" element={<DebtAgingPage />} />
+          </Route>
+
+          <Route
+            element={
+              <RequirePermission
+                allowedRoles={['STAFF', 'ADMIN', 'BQT']}
+                requiredAnyPermissions={['expenses.view', 'expenses.create', 'expenses.approve']}
+              />
+            }
+          >
+            <Route path="/finance/expenses" element={<ExpensesPage />} />
+          </Route>
+
+          <Route
+            element={
+              <RequirePermission
+                allowedRoles={['STAFF', 'ADMIN', 'BQT']}
+                requiredAnyPermissions={['budgets.view', 'budgets.manage', 'budgets.approve']}
+              />
+            }
+          >
+            <Route path="/finance/budgets" element={<BudgetsPage />} />
+          </Route>
+
+          <Route
+            element={
+              <RequirePermission
+                allowedRoles={['STAFF', 'ADMIN', 'BQT']}
+                requiredAnyPermissions={['accounting_periods.view', 'accounting_periods.manage', 'accounting_periods.reopen']}
+              />
+            }
+          >
+            <Route path="/finance/periods" element={<AccountingPeriodsPage />} />
+          </Route>
+
+          <Route
+            element={
+              <RequirePermission
+                allowedRoles={['STAFF', 'ADMIN', 'BQT']}
+                requiredAnyPermissions={['meters.view', 'meters.read', 'meters.approve']}
+              />
+            }
+          >
+            <Route path="/meters" element={<UtilityMetersPage />} />
           </Route>
 
           <Route

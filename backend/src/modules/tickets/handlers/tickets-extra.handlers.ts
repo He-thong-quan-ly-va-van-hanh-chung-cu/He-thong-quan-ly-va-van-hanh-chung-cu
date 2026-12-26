@@ -11,6 +11,7 @@ import {
   AuditSeverity,
   Role,
   TicketPriority,
+  TicketQuoteStatus,
   TicketStatus,
   TicketType,
 } from '@prisma/client';
@@ -235,6 +236,38 @@ export async function updateTicketClassificationHandler(req: Request, res: Respo
         return { ticket: existing, changed: false };
       }
 
+      const typeChanged = nextType !== existing.ticketType;
+      if (typeChanged && reason.length < 5) {
+        throw new Error('REASON_REQUIRED: Thay đổi loại phiếu (ticketType) bắt buộc nhập lý do tối thiểu 5 ký tự.');
+      }
+
+      // Prompt 4 Phase 0.2: Chặn đổi PAID_REPAIR -> BUILDING_MAINTENANCE để né khoản thu
+      const lockedForDowngrade: ReadonlySet<string> = new Set([
+        TicketStatus.IN_PROGRESS,
+        TicketStatus.COMPLETED,
+        TicketStatus.CLOSED,
+        TicketStatus.CANCELLED,
+      ]);
+      if (existing.ticketType === TicketType.PAID_REPAIR && nextType === TicketType.BUILDING_MAINTENANCE) {
+        if (lockedForDowngrade.has(existing.status)) {
+          throw new Error(
+            `CLASSIFICATION_LOCKED: Không thể chuyển PAID_REPAIR sang BUILDING_MAINTENANCE khi phiếu đang ở trạng thái [${existing.status}].`
+          );
+        }
+        const committedQuote = await tx.ticketQuote.findFirst({
+          where: {
+            ticketId,
+            status: { in: [TicketQuoteStatus.SENT, TicketQuoteStatus.ACCEPTED] },
+          },
+          select: { id: true, version: true, status: true },
+        });
+        if (committedQuote) {
+          throw new Error(
+            `CLASSIFICATION_LOCKED: Không thể chuyển PAID_REPAIR sang BUILDING_MAINTENANCE vì đã có báo giá v${committedQuote.version} ở trạng thái [${committedQuote.status}].`
+          );
+        }
+      }
+
       const updateData: any = {
         ticketType: nextType,
         priority: nextPriority,
@@ -274,7 +307,7 @@ export async function updateTicketClassificationHandler(req: Request, res: Respo
           action: 'TICKET_CLASSIFIED',
           entityType: 'Ticket',
           entityId: ticketId,
-          severity: AuditSeverity.INFO,
+          severity: typeChanged ? AuditSeverity.WARNING : AuditSeverity.INFO,
           beforeData: { ticketType: existing.ticketType, priority: existing.priority },
           afterData: { ticketType: nextTicket.ticketType, priority: nextTicket.priority },
           reason: reason || null,
@@ -294,7 +327,10 @@ export async function updateTicketClassificationHandler(req: Request, res: Respo
     if (error.message?.startsWith('NOT_FOUND:')) {
       return res.status(404).json({ success: false, data: null, message: error.message.replace(/^[A-Z0-9_]+:\s*/, '') });
     }
-    if (error.message?.startsWith('INVALID_STATUS:')) {
+    if (error.message?.startsWith('CLASSIFICATION_LOCKED:')) {
+      return res.status(409).json({ success: false, data: null, code: 'CLASSIFICATION_LOCKED', message: error.message.replace(/^[A-Z0-9_]+:\s*/, '') });
+    }
+    if (error.message?.startsWith('INVALID_STATUS:') || error.message?.startsWith('REASON_REQUIRED:')) {
       return res.status(400).json({ success: false, data: null, message: error.message.replace(/^[A-Z0-9_]+:\s*/, '') });
     }
     console.error('[Tickets Extra - PATCH /:id/classification]:', sanitizeForLog(String(error?.message || error)));

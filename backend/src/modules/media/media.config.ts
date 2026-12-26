@@ -15,7 +15,7 @@ if (!process.env.CLOUDINARY_CLOUD_NAME) {
 /**
  * Danh sách mục đích tải lên được whitelist toàn hệ thống
  */
-export const WHITELISTED_PURPOSES = ['tickets', 'materials', 'announcements'] as const;
+export const WHITELISTED_PURPOSES = ['tickets', 'materials', 'announcements', 'utility_readings'] as const;
 export type MediaPurpose = typeof WHITELISTED_PURPOSES[number];
 
 /**
@@ -25,6 +25,7 @@ export const PURPOSE_REQUIRED_PERMISSIONS: Record<MediaPurpose, string> = {
   tickets: 'media.upload_tickets',
   materials: 'media.upload_materials',
   announcements: 'media.upload_announcements',
+  utility_readings: 'media.upload_utility_readings',
 };
 
 /**
@@ -34,17 +35,19 @@ export const PURPOSE_ROLE_PERMISSIONS: Record<MediaPurpose, Role[]> = {
   tickets: [Role.RESIDENT, Role.STAFF, Role.ADMIN],
   materials: [Role.STAFF, Role.ADMIN],
   announcements: [Role.STAFF, Role.ADMIN],
+  utility_readings: [Role.STAFF, Role.ADMIN],
 };
 
 /**
  * Chính sách Delivery Type theo mục đích:
  * - announcements: 'upload' (Công khai qua CDN cho toàn cư dân)
- * - tickets & materials: 'authenticated' (Riêng tư, chống xem trực tiếp nếu không có Signed URL)
+ * - tickets, materials, utility_readings: 'authenticated' (Riêng tư, chống xem trực tiếp nếu không có Signed URL)
  */
 export const DELIVERY_TYPE_BY_PURPOSE: Record<MediaPurpose, 'upload' | 'authenticated'> = {
   announcements: 'upload',
   tickets: 'authenticated',
   materials: 'authenticated',
+  utility_readings: 'authenticated',
 };
 
 /**

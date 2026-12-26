@@ -194,11 +194,21 @@ export function validateFinancialIntegrity(snapshot: DatasetSnapshot): CheckResu
   for (const inv of snapshot.invoices) {
     const ctx = `Hóa đơn #${inv.id}`;
 
-    // Kiểm định 6 trường Decimal của Invoice
+    // Kiểm định các trường Decimal của Invoice (tương thích snapshot cũ nếu thiếu electricFee/repairFee/adjustmentTotal)
     const mgmtRes = auditDecimalField(inv.managementFee, 'managementFee', ctx, errors);
     const parkRes = auditDecimalField(inv.parkingFee, 'parkingFee', ctx, errors);
     const waterRes = auditDecimalField(inv.waterFee, 'waterFee', ctx, errors);
+    const electricRes = auditDecimalField(inv.electricFee ?? '0.00', 'electricFee', ctx, errors);
+    const repairRes = auditDecimalField(inv.repairFee ?? '0.00', 'repairFee', ctx, errors);
     const otherRes = auditDecimalField(inv.otherFee, 'otherFee', ctx, errors);
+    const adjustmentRes = (() => {
+      try {
+        const dec = new Prisma.Decimal((inv.adjustmentTotal ?? '0.00').toString());
+        return { val: dec.isFinite() && !dec.isNaN() ? dec : null };
+      } catch {
+        return { val: null };
+      }
+    })();
     const totalRes = auditDecimalField(inv.totalAmount, 'totalAmount', ctx, errors);
     const paidRes = auditDecimalField(inv.paidAmount, 'paidAmount', ctx, errors);
 
@@ -206,22 +216,36 @@ export function validateFinancialIntegrity(snapshot: DatasetSnapshot): CheckResu
       (mgmtRes.val && mgmtRes.val.isNegative()) ||
       (parkRes.val && parkRes.val.isNegative()) ||
       (waterRes.val && waterRes.val.isNegative()) ||
+      (electricRes.val && electricRes.val.isNegative()) ||
+      (repairRes.val && repairRes.val.isNegative()) ||
       (otherRes.val && otherRes.val.isNegative())
     ) {
       negativeFeeCount++;
     }
 
-    // Kiểm tra totalAmount = tổng 4 khoản phí (chỉ so sánh khi các trường hợp lệ)
-    if (mgmtRes.val && parkRes.val && waterRes.val && otherRes.val && totalRes.val) {
+    // Kiểm tra totalAmount = tổng 6 khoản phí + adjustmentTotal
+    if (
+      mgmtRes.val &&
+      parkRes.val &&
+      waterRes.val &&
+      electricRes.val &&
+      repairRes.val &&
+      otherRes.val &&
+      adjustmentRes.val &&
+      totalRes.val
+    ) {
       const expectedTotal = mgmtRes.val
         .plus(parkRes.val)
         .plus(waterRes.val)
-        .plus(otherRes.val);
+        .plus(electricRes.val)
+        .plus(repairRes.val)
+        .plus(otherRes.val)
+        .plus(adjustmentRes.val);
 
       if (!totalRes.val.equals(expectedTotal)) {
         mismatchedTotalAmounts++;
         errors.push(
-          `${ctx} có totalAmount (${totalRes.val.toString()}) không khớp tổng 4 khoản phí (${expectedTotal.toString()} = ${mgmtRes.val.toString()} + ${parkRes.val.toString()} + ${waterRes.val.toString()} + ${otherRes.val.toString()}).`
+          `${ctx} có totalAmount (${totalRes.val.toString()}) không khớp tổng 6 khoản phí + điều chỉnh (${expectedTotal.toString()} = ${mgmtRes.val.toString()} + ${parkRes.val.toString()} + ${waterRes.val.toString()} + ${electricRes.val.toString()} + ${repairRes.val.toString()} + ${otherRes.val.toString()} + ${adjustmentRes.val.toString()}).`
         );
       }
     }

@@ -1016,14 +1016,14 @@ async function runAllTests() {
     };
     assert.throws(() => validateDatasetBeforeWrite(badPaidDataset), /paidAmount.*không khớp tổng Payment/);
 
-    // 2. Sai lệch totalAmount so với tổng 4 khoản phí
+    // 2. Sai lệch totalAmount so với tổng 6 khoản phí + điều chỉnh
     const badTotalDataset: EntireDataset = {
       ...validDataset,
       invoices: validDataset.invoices.map((i) =>
         i.id === paidInv.id ? { ...i, totalAmount: i.totalAmount.plus(new Prisma.Decimal('0.01')) } : i
       ),
     };
-    assert.throws(() => validateDatasetBeforeWrite(badTotalDataset), /totalAmount.*không khớp tổng 4 khoản phí/);
+    assert.throws(() => validateDatasetBeforeWrite(badTotalDataset), /totalAmount.*không khớp tổng 6 khoản phí/);
 
     // 3. Resident tạo ticket cho phòng khác
     const roomTicket = validDataset.tickets.find((t) => t.roomId !== null)!;

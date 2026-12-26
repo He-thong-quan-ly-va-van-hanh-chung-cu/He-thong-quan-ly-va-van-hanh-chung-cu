@@ -570,7 +570,7 @@ async function runAllTests() {
 
     const result = validateFinancialIntegrity(snapshot);
     assert.strictEqual(result.passed, false);
-    assert.ok(result.message.includes('không khớp tổng 4 khoản phí'));
+    assert.ok(result.message.includes('không khớp tổng 6 khoản phí'));
   });
 
   await runTest('2.8 PaidAmount sai lệch so với tổng Payment phải FAIL', () => {

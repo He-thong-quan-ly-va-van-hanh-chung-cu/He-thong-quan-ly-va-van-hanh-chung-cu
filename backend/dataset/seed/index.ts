@@ -6,7 +6,7 @@
 
 import path from 'path';
 import dotenv from 'dotenv';
-import { Role, StaffDepartment, RoomStatus, Prisma } from '@prisma/client';
+import { Role, StaffDepartment, RoomStatus, InvoiceKind, InvoiceWorkflowStatus, Prisma } from '@prisma/client';
 
 function isManagementStaff(u: { role: Role; department?: StaffDepartment | null }): boolean {
   return (
@@ -521,10 +521,15 @@ export function validateDatasetBeforeWrite(dataset: EntireDataset): void {
   const MAX_DEC = new Prisma.Decimal('9999999999.99');
   for (const inv of dataset.invoices) {
     const invPayments = paymentsByInvoice.get(inv.id) ?? [];
+    const electricFee = inv.electricFee ?? new Prisma.Decimal('0.00');
+    const repairFee = inv.repairFee ?? new Prisma.Decimal('0.00');
+    const adjustmentTotal = inv.adjustmentTotal ?? new Prisma.Decimal('0.00');
     const feeFields = [
       inv.managementFee,
       inv.parkingFee,
       inv.waterFee,
+      electricFee,
+      repairFee,
       inv.otherFee,
       inv.totalAmount,
       inv.paidAmount,
@@ -538,10 +543,13 @@ export function validateDatasetBeforeWrite(dataset: EntireDataset): void {
     const expectedTotal = inv.managementFee
       .plus(inv.parkingFee)
       .plus(inv.waterFee)
-      .plus(inv.otherFee);
+      .plus(electricFee)
+      .plus(repairFee)
+      .plus(inv.otherFee)
+      .plus(adjustmentTotal);
     if (!inv.totalAmount.equals(expectedTotal)) {
       throw new Error(
-        `[Pre-write Validation Failed] Hóa đơn #${inv.id} có totalAmount (${inv.totalAmount.toString()}) không khớp tổng 4 khoản phí (${expectedTotal.toString()}).`
+        `[Pre-write Validation Failed] Hóa đơn #${inv.id} có totalAmount (${inv.totalAmount.toString()}) không khớp tổng 6 khoản phí + điều chỉnh (${expectedTotal.toString()}).`
       );
     }
 
@@ -813,14 +821,21 @@ export async function executeSeed(options: SeedOrchestrationOptions = {}): Promi
 
         for (const inv of dataset.invoices) {
           const mappedRoomId = roomIdMap.get(inv.roomId)!;
+          const billingCycleKey = `room_${mappedRoomId}_${inv.month}`;
           const dbInvoice = await tx.invoice.create({
             data: {
               roomId: mappedRoomId,
               month: inv.month,
+              invoiceKind: inv.invoiceKind ?? InvoiceKind.MONTHLY,
+              workflowStatus: inv.workflowStatus ?? InvoiceWorkflowStatus.ISSUED,
+              billingCycleKey,
               managementFee: inv.managementFee,
               parkingFee: inv.parkingFee,
               waterFee: inv.waterFee,
+              electricFee: inv.electricFee ?? new Prisma.Decimal('0.00'),
+              repairFee: inv.repairFee ?? new Prisma.Decimal('0.00'),
               otherFee: inv.otherFee,
+              adjustmentTotal: inv.adjustmentTotal ?? new Prisma.Decimal('0.00'),
               totalAmount: inv.totalAmount,
               paidAmount: inv.paidAmount,
               dueDate: inv.dueDate,

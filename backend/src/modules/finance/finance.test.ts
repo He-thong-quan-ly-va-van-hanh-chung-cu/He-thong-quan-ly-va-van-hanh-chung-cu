@@ -1,0 +1,199 @@
+// =========================================================================
+// KIỂM THỬ ĐƠN VỊ FINANCE POLICY (ROUNDING, PERIOD LOCK, MAKER-CHECKER, SUMMARY)
+// Prompt 4/10
+// =========================================================================
+
+import {
+  AccountingPeriodStatus,
+  InvoiceLineCategory,
+  InvoiceStatus,
+  Prisma,
+  Role,
+  StaffDepartment,
+} from '@prisma/client';
+import {
+  assertMakerChecker,
+  assertPeriodOpen,
+  deriveInvoicePaymentStatus,
+  isValidPeriod,
+  parseStrictDecimal,
+  roundVndHalfUp,
+  summarizeInvoiceLineItems,
+} from './finance.policy';
+import { verifyUtilityReadingMediaOwnership } from '../media/services/media-permission.service';
+
+let passCount = 0;
+let failCount = 0;
+
+function assert(condition: boolean, testName: string, detail?: string) {
+  if (condition) {
+    console.log(`  ✅ [PASS] ${testName}`);
+    passCount++;
+  } else {
+    console.error(`  ❌ [FAIL] ${testName}${detail ? ` -> ${detail}` : ''}`);
+    failCount++;
+  }
+}
+
+async function runTests() {
+  console.log('\n======================================================');
+  console.log('🧪 BẮT ĐẦU KIỂM THỬ ĐƠN VỊ FINANCE POLICY & MEDIA');
+  console.log('======================================================\n');
+
+  // 1. Rounding & Decimal parsing
+  assert(roundVndHalfUp('1234.50').toFixed(2) === '1235.00', 'roundVndHalfUp: 1234.50 -> 1235.00');
+  assert(roundVndHalfUp('1234.49').toFixed(2) === '1234.00', 'roundVndHalfUp: 1234.49 -> 1234.00');
+  assert(parseStrictDecimal('1000.25')?.toFixed(2) === '1000.25', 'parseStrictDecimal: accepts decimal string');
+  assert(parseStrictDecimal('NaN') === null, 'parseStrictDecimal: rejects NaN');
+  assert(parseStrictDecimal(true) === null, 'parseStrictDecimal: rejects boolean');
+  assert(isValidPeriod('2026-12') === true, 'isValidPeriod: accepts 2026-12');
+  assert(isValidPeriod('2026-13') === false, 'isValidPeriod: rejects 2026-13');
+  assert(isValidPeriod('2026-1') === false, 'isValidPeriod: rejects 2026-1');
+
+  // 2. Line item summary separates electricFee vs otherFee vs repairFee vs adjustmentTotal
+  const summary = summarizeInvoiceLineItems([
+    { category: InvoiceLineCategory.MANAGEMENT, lineTotal: '500000.00' },
+    { category: InvoiceLineCategory.PARKING, lineTotal: '100000.00' },
+    { category: InvoiceLineCategory.WATER, lineTotal: '80000.00' },
+    { category: InvoiceLineCategory.ELECTRIC, lineTotal: '320000.00' },
+    { category: InvoiceLineCategory.REPAIR, lineTotal: '250000.00' },
+    { category: InvoiceLineCategory.OTHER, lineTotal: '50000.00' },
+    { category: InvoiceLineCategory.ADJUSTMENT, lineTotal: '-20000.00' },
+  ]);
+  assert(summary.managementFee.toFixed(2) === '500000.00', 'summary.managementFee = 500000.00');
+  assert(summary.electricFee.toFixed(2) === '320000.00', 'summary.electricFee = 320000.00 (isolated from otherFee)');
+  assert(summary.repairFee.toFixed(2) === '250000.00', 'summary.repairFee = 250000.00');
+  assert(summary.otherFee.toFixed(2) === '50000.00', 'summary.otherFee = 50000.00');
+  assert(summary.adjustmentTotal.toFixed(2) === '-20000.00', 'summary.adjustmentTotal = -20000.00');
+  assert(summary.totalAmount.toFixed(2) === '1280000.00', 'summary.totalAmount = 1280000.00');
+
+  // 3. Payment status derivation
+  assert(
+    deriveInvoicePaymentStatus(new Prisma.Decimal('0'), new Prisma.Decimal('500000')) === InvoiceStatus.UNPAID,
+    'deriveInvoicePaymentStatus: 0/500k -> UNPAID'
+  );
+  assert(
+    deriveInvoicePaymentStatus(new Prisma.Decimal('100000'), new Prisma.Decimal('500000')) === InvoiceStatus.PARTIALLY_PAID,
+    'deriveInvoicePaymentStatus: 100k/500k -> PARTIALLY_PAID'
+  );
+  assert(
+    deriveInvoicePaymentStatus(new Prisma.Decimal('500000'), new Prisma.Decimal('500000')) === InvoiceStatus.PAID,
+    'deriveInvoicePaymentStatus: 500k/500k -> PAID'
+  );
+
+  // 4. Period lock guard
+  const lockedDb = {
+    accountingPeriod: {
+      findUnique: async () => ({ period: '2026-10', status: AccountingPeriodStatus.LOCKED }),
+    },
+  };
+  let periodRejected = false;
+  try {
+    await assertPeriodOpen('2026-10', lockedDb);
+  } catch (err: any) {
+    periodRejected = String(err.message).startsWith('PERIOD_LOCKED:');
+  }
+  assert(periodRejected, 'assertPeriodOpen rejects LOCKED period');
+
+  const openDb = {
+    accountingPeriod: {
+      findUnique: async () => ({ period: '2026-11', status: AccountingPeriodStatus.OPEN }),
+    },
+  };
+  await assertPeriodOpen('2026-11', openDb);
+  assert(true, 'assertPeriodOpen allows OPEN period');
+
+  // 5. Maker-Checker & threshold approval
+  const mockDb = {
+    buildingConfig: {
+      findUnique: async () => ({
+        id: 1,
+        approvalThresholds: { expenseAdminMax: 5000000, requireBqtAbove: 20000000 },
+      }),
+    },
+  };
+  let selfApprovedRejected = false;
+  try {
+    await assertMakerChecker({
+      createdById: 10,
+      approverUser: { id: 10, role: Role.ADMIN, permissions: ['expenses.approve', 'finance.approve'] } as any,
+      entityLabel: 'phiếu chi TEST',
+      dbClient: mockDb,
+    });
+  } catch (err: any) {
+    selfApprovedRejected = String(err.message).startsWith('MAKER_CHECKER_VIOLATION:');
+  }
+  assert(selfApprovedRejected, 'assertMakerChecker blocks self-approval');
+
+  let thresholdRejected = false;
+  try {
+    await assertMakerChecker({
+      createdById: 10,
+      approverUser: { id: 20, role: Role.ADMIN, permissions: ['expenses.approve'] } as any,
+      amount: new Prisma.Decimal('6000000'),
+      thresholdKey: 'expenseAdminMax',
+      entityLabel: 'phiếu chi TEST',
+      dbClient: mockDb,
+    });
+  } catch (err: any) {
+    thresholdRejected = String(err.message).startsWith('THRESHOLD_APPROVAL_REQUIRED:');
+  }
+  assert(thresholdRejected, 'assertMakerChecker blocks approval over expenseAdminMax without finance.approve');
+
+  await assertMakerChecker({
+    createdById: 10,
+    approverUser: { id: 30, role: Role.BQT, permissions: ['expenses.approve', 'finance.approve'] } as any,
+    amount: new Prisma.Decimal('6000000'),
+    thresholdKey: 'expenseAdminMax',
+    entityLabel: 'phiếu chi TEST',
+    dbClient: mockDb,
+  });
+  assert(true, 'assertMakerChecker allows approval over expenseAdminMax WITH finance.approve');
+
+  // 6. verifyUtilityReadingMediaOwnership
+  const okMediaDb = {
+    mediaAsset: {
+      findUnique: async () => ({
+        id: 77,
+        uploaderId: 5,
+        purpose: 'utility_readings',
+        resourceType: 'image',
+        isConfirmed: true,
+        ticketId: null,
+      }),
+    },
+  };
+  const okRes = await verifyUtilityReadingMediaOwnership({ mediaAssetId: 77, userId: 5, dbClient: okMediaDb });
+  assert(okRes.isValid && okRes.assetId === 77, 'verifyUtilityReadingMediaOwnership accepts confirmed own image');
+
+  const wrongUserRes = await verifyUtilityReadingMediaOwnership({ mediaAssetId: 77, userId: 9, dbClient: okMediaDb });
+  assert(!wrongUserRes.isValid, 'verifyUtilityReadingMediaOwnership rejects foreign uploader');
+
+  const videoMediaDb = {
+    mediaAsset: {
+      findUnique: async () => ({
+        id: 78,
+        uploaderId: 5,
+        purpose: 'utility_readings',
+        resourceType: 'video',
+        isConfirmed: true,
+        ticketId: null,
+      }),
+    },
+  };
+  const videoRes = await verifyUtilityReadingMediaOwnership({ mediaAssetId: 78, userId: 5, dbClient: videoMediaDb });
+  assert(!videoRes.isValid, 'verifyUtilityReadingMediaOwnership rejects video resourceType');
+
+  // Quick check of unused enum import
+  assert(Boolean(StaffDepartment.ACCOUNTING), 'StaffDepartment.ACCOUNTING enum available');
+
+  console.log(`\n======================================================`);
+  console.log(`📊 TỔNG KẾT FINANCE UNIT TEST: ${passCount} ĐẠT | ${failCount} THẤT BẠI`);
+  console.log(`======================================================\n`);
+  if (failCount > 0) process.exit(1);
+}
+
+runTests().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

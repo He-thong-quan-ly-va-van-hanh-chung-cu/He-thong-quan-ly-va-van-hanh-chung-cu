@@ -55,7 +55,7 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
       onClose={() => {
         if (!submitting) onClose();
       }}
-      title="Lập Biểu Phí Định Kỳ Cho Căn Hộ"
+      title="Lập Hóa Đơn Nháp Hàng Tháng (DRAFT)"
     >
       <form onSubmit={onSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
         {error && <AlertBanner type="error" message={error} />}
@@ -154,6 +154,32 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
               type="number"
               min="0"
               step="any"
+              value={formData.electricFee}
+              onChange={(e) => setFormData({ ...formData, electricFee: e.target.value })}
+              disabled={submitting}
+              style={inputStyle}
+            />
+          </div>
+
+          <div>
+            <label style={labelStyle}>Phí sửa chữa (VND)</label>
+            <input
+              type="number"
+              min="0"
+              step="any"
+              value={formData.repairFee}
+              onChange={(e) => setFormData({ ...formData, repairFee: e.target.value })}
+              disabled={submitting}
+              style={inputStyle}
+            />
+          </div>
+
+          <div>
+            <label style={labelStyle}>Phí khác (VND)</label>
+            <input
+              type="number"
+              min="0"
+              step="any"
               value={formData.otherFee}
               onChange={(e) => setFormData({ ...formData, otherFee: e.target.value })}
               disabled={submitting}
@@ -161,6 +187,10 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
             />
           </div>
         </div>
+
+        <p style={{ margin: 0, fontSize: '0.75rem', color: 'var(--text-secondary, #64748b)' }}>
+          Hóa đơn mới được tạo ở trạng thái DRAFT, cần trình duyệt và người khác phê duyệt (Maker-Checker) để phát hành (ISSUED).
+        </p>
 
         <div
           style={{
@@ -194,7 +224,7 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
             Hủy bỏ
           </Button>
           <Button variant="primary" isLoading={submitting} type="submit">
-            Xác nhận tạo hóa đơn
+            Tạo hóa đơn nháp
           </Button>
         </div>
       </form>

@@ -139,8 +139,8 @@ describe('2. DASHBOARD BQL CALCULATIONS & STATE MANAGEMENT', () => {
 });
 
 describe('3. PRODUCTION MENU & RBAC CONTRACT VERIFICATION', () => {
-  it('MN-01: MENU_ITEMS có đúng 18 danh mục chức năng phân quyền (13 quản trị/vận hành/BQT + 5 cư dân)', () => {
-    assert.strictEqual(MENU_ITEMS.length, 18);
+  it('MN-01: MENU_ITEMS có đúng 25 danh mục chức năng phân quyền (20 quản trị/vận hành/BQT + 5 cư dân)', () => {
+    assert.strictEqual(MENU_ITEMS.length, 25);
   });
 
   it('MN-01B: activityNotifications đếm đúng chưa đọc, bỏ qua thao tác của chính mình và format thời gian', () => {

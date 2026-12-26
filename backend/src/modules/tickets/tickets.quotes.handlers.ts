@@ -39,7 +39,7 @@ const DEFAULT_QUOTE_VALIDITY_MS = 7 * 24 * 60 * 60 * 1000;
 
 function canAccessTicketQuotes(
   currentUser: NonNullable<Request['user']>,
-  ticket: { residentId: number; technicianId: number | null; ticketType: TicketType }
+  ticket: { residentId: number; technicianId: number | null; ticketType: TicketType; status?: TicketStatus }
 ): boolean {
   if (!hasRequestPermission(currentUser, 'quotes.view')) return false;
   if (currentUser.role === Role.RESIDENT) {
@@ -49,7 +49,14 @@ function canAccessTicketQuotes(
     return true;
   }
   if (hasRequestPermission(currentUser, 'quotes.estimate')) {
-    return ticket.technicianId === currentUser.id || ticket.ticketType === TicketType.PAID_REPAIR;
+    if (ticket.technicianId === currentUser.id) {
+      return true;
+    }
+    return (
+      ticket.ticketType === TicketType.PAID_REPAIR &&
+      ticket.status === TicketStatus.PENDING &&
+      ticket.technicianId === null
+    );
   }
   return false;
 }
@@ -66,7 +73,7 @@ export async function listTicketQuotesHandler(req: Request, res: Response) {
 
     const ticket = await prisma.ticket.findUnique({
       where: { id: ticketId },
-      select: { id: true, residentId: true, technicianId: true, ticketType: true },
+      select: { id: true, residentId: true, technicianId: true, ticketType: true, status: true },
     });
     if (!ticket) {
       return res.status(404).json({ success: false, data: null, message: 'Không tìm thấy phiếu sự cố.' });
@@ -153,7 +160,14 @@ export async function createTicketQuoteHandler(req: Request, res: Response) {
     }
 
     const auditCtx = buildAuditContextFromRequest(req);
-    const created = await prisma.$transaction(async (tx) => {
+    const revisionReason =
+      typeof req.body?.revisionReason === 'string'
+        ? req.body.revisionReason.trim().slice(0, 500)
+        : typeof req.body?.reason === 'string'
+        ? req.body.reason.trim().slice(0, 500)
+        : '';
+
+    const result = await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT "id" FROM "Ticket" WHERE "id" = ${ticketId} FOR UPDATE`;
 
       const ticket = await tx.ticket.findUnique({ where: { id: ticketId } });
@@ -163,8 +177,31 @@ export async function createTicketQuoteHandler(req: Request, res: Response) {
       if (ticket.ticketType !== TicketType.PAID_REPAIR) {
         throw new Error('INVALID_TICKET_TYPE: Chỉ có thể lập báo giá cho yêu cầu sửa chữa có phí (PAID_REPAIR).');
       }
-      if (ticket.status === TicketStatus.CLOSED || ticket.status === TicketStatus.CANCELLED) {
-        throw new Error(`INVALID_STATUS: Không thể lập báo giá cho phiếu đã kết thúc (${ticket.status}).`);
+      if (ticket.status !== TicketStatus.PENDING) {
+        throw new Error(
+          `INVALID_STATUS: Chỉ có thể lập báo giá khi phiếu đang ở trạng thái PENDING (hiện tại: ${ticket.status}). Không thể lập báo giá mới khi đã phân công, đang thi công hoặc đã kết thúc.`
+        );
+      }
+
+      if (!canCreate) {
+        if (ticket.technicianId !== null && ticket.technicianId !== currentUser.id) {
+          throw new Error(
+            'FORBIDDEN: Kỹ thuật viên không được phép lập/thay thế ước tính cho phiếu đang do nhân sự khác phụ trách.'
+          );
+        }
+        const foreignActiveQuote = await tx.ticketQuote.findFirst({
+          where: {
+            ticketId,
+            status: { in: [TicketQuoteStatus.PENDING_APPROVAL, TicketQuoteStatus.SENT] },
+            createdById: { not: currentUser.id },
+          },
+          select: { id: true, version: true, status: true },
+        });
+        if (foreignActiveQuote) {
+          throw new Error(
+            `FORBIDDEN: Phiếu đã có báo giá v${foreignActiveQuote.version} (${foreignActiveQuote.status}) do nhân sự khác lập. Kỹ thuật viên chỉ có thể ước tính khi chưa có báo giá chính thức chờ duyệt/đã gửi.`
+          );
+        }
       }
 
       const alreadyAccepted = await tx.ticketQuote.findFirst({
@@ -177,7 +214,17 @@ export async function createTicketQuoteHandler(req: Request, res: Response) {
         );
       }
 
-      // Đánh dấu mọi phiên bản cũ chưa chốt thành SUPERSEDED
+      const existingSentQuote = await tx.ticketQuote.findFirst({
+        where: { ticketId, status: TicketQuoteStatus.SENT },
+        orderBy: { version: 'desc' },
+        select: { id: true, version: true, totalAmount: true },
+      });
+      if (existingSentQuote && revisionReason.length < 5) {
+        throw new Error(
+          `REVISION_REASON_REQUIRED: Đang tồn tại báo giá đã gửi v${existingSentQuote.version}. Vui lòng nhập lý do điều chỉnh (revisionReason) tối thiểu 5 ký tự để tạo phiên bản mới.`
+        );
+      }
+
       await tx.ticketQuote.updateMany({
         where: {
           ticketId,
@@ -235,21 +282,33 @@ export async function createTicketQuoteHandler(req: Request, res: Response) {
       await recordTicketHistory(tx, {
         ticketId,
         actorUserId: currentUser.id,
-        eventType: canCreate ? 'QUOTE_CREATED' : 'QUOTE_ESTIMATED',
-        content: canCreate
+        eventType: existingSentQuote ? 'QUOTE_REVISED' : canCreate ? 'QUOTE_CREATED' : 'QUOTE_ESTIMATED',
+        content: existingSentQuote
+          ? `Điều chỉnh báo giá từ v${existingSentQuote.version} sang bản nháp v${nextVersion} (${validation.totalAmount!.toFixed(2)} VND). Lý do: ${revisionReason}`
+          : canCreate
           ? `Lập bản nháp báo giá v${nextVersion} (tổng ${validation.totalAmount!.toFixed(2)} VND).`
           : `Kỹ thuật viên đề xuất ước tính chi phí v${nextVersion} (tổng ${validation.totalAmount!.toFixed(2)} VND).`,
-        metadata: { quoteId: quote.id, version: nextVersion, totalAmount: validation.totalAmount!.toFixed(2) },
-        isInternal: true,
+        metadata: {
+          quoteId: quote.id,
+          version: nextVersion,
+          totalAmount: validation.totalAmount!.toFixed(2),
+          ...(existingSentQuote
+            ? { supersededQuoteId: existingSentQuote.id, supersededVersion: existingSentQuote.version, revisionReason }
+            : {}),
+        },
+        isInternal: !existingSentQuote,
       });
 
       await writeAuditLog(
         {
           ...auditCtx,
-          action: 'TICKET_QUOTE_CREATED',
+          action: existingSentQuote ? 'TICKET_QUOTE_REVISED' : 'TICKET_QUOTE_CREATED',
           entityType: 'TicketQuote',
           entityId: quote.id,
-          severity: AuditSeverity.INFO,
+          severity: existingSentQuote ? AuditSeverity.WARNING : AuditSeverity.INFO,
+          beforeData: existingSentQuote
+            ? { quoteId: existingSentQuote.id, version: existingSentQuote.version, totalAmount: existingSentQuote.totalAmount.toString() }
+            : undefined,
           afterData: {
             ticketId,
             version: nextVersion,
@@ -257,26 +316,49 @@ export async function createTicketQuoteHandler(req: Request, res: Response) {
             totalAmount: validation.totalAmount!.toFixed(2),
             lineCount: validation.lines!.length,
           },
+          reason: existingSentQuote ? revisionReason : null,
         },
         tx
       );
 
-      return quote;
+      return { quote, residentId: ticket.residentId, supersededVersion: existingSentQuote?.version ?? null };
     });
+
+    if (result.supersededVersion !== null) {
+      try {
+        emitActivityEvent(
+          { userIds: [result.residentId] },
+          {
+            id: `quote-${result.quote.id}-revised`,
+            type: 'TICKET_UPDATED',
+            title: `Điều chỉnh báo giá phiếu #${ticketId}`,
+            description: `Báo giá v${result.supersededVersion} đã được thay thế bằng bản điều chỉnh v${result.quote.version} chờ duyệt và gửi lại.`,
+            createdAt: new Date().toISOString(),
+            actorUserId: currentUser.id,
+            targetPathByRole: { RESIDENT: '/resident/tickets' },
+          }
+        );
+      } catch {
+        // Non-blocking
+      }
+    }
 
     return res.status(201).json({
       success: true,
-      data: serializeQuote(created),
-      message: `Tạo báo giá phiên bản v${created.version} thành công.`,
+      data: serializeQuote(result.quote),
+      message: `Tạo báo giá phiên bản v${result.quote.version} thành công.`,
     });
   } catch (error: any) {
     if (error.message?.startsWith('NOT_FOUND:')) {
       return res.status(404).json({ success: false, data: null, message: error.message.replace(/^[A-Z0-9_]+:\s*/, '') });
     }
+    if (error.message?.startsWith('FORBIDDEN:')) {
+      return res.status(403).json({ success: false, data: null, message: error.message.replace(/^[A-Z0-9_]+:\s*/, '') });
+    }
     if (error.message?.startsWith('QUOTE_LOCKED:')) {
       return res.status(409).json({ success: false, data: null, message: error.message.replace(/^[A-Z0-9_]+:\s*/, '') });
     }
-    if (error.message?.startsWith('INVALID_')) {
+    if (error.message?.startsWith('INVALID_') || error.message?.startsWith('REVISION_REASON_REQUIRED:')) {
       return res.status(400).json({ success: false, data: null, message: error.message.replace(/^[A-Z0-9_]+:\s*/, '') });
     }
     console.error('[Quotes Error - POST /:id/quotes]:', sanitizeForLog(String(error?.message || error)));
@@ -313,7 +395,14 @@ export async function updateTicketQuoteHandler(req: Request, res: Response) {
 
     const auditCtx = buildAuditContextFromRequest(req);
     const updated = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "Ticket" WHERE "id" = ${ticketId} FOR UPDATE`;
       await tx.$queryRaw`SELECT "id" FROM "TicketQuote" WHERE "id" = ${quoteId} AND "ticketId" = ${ticketId} FOR UPDATE`;
+
+      const ticket = await tx.ticket.findUnique({ where: { id: ticketId } });
+      if (!ticket) throw new Error('NOT_FOUND: Không tìm thấy phiếu sự cố.');
+      if (ticket.status !== TicketStatus.PENDING) {
+        throw new Error(`INVALID_STATUS: Chỉ có thể sửa bản nháp báo giá khi phiếu đang PENDING (hiện tại: ${ticket.status}).`);
+      }
 
       const existing = await tx.ticketQuote.findFirst({ where: { id: quoteId, ticketId } });
       if (!existing) {
@@ -324,8 +413,13 @@ export async function updateTicketQuoteHandler(req: Request, res: Response) {
           `QUOTE_IMMUTABLE: Không thể chỉnh sửa trực tiếp báo giá ở trạng thái [${existing.status}]. Vui lòng tạo phiên bản mới.`
         );
       }
-      if (!canUpdate && existing.createdById !== currentUser.id) {
-        throw new Error('FORBIDDEN: Bạn chỉ có thể sửa bản ước tính do chính mình lập.');
+      if (!canUpdate) {
+        if (existing.createdById !== currentUser.id) {
+          throw new Error('FORBIDDEN: Bạn chỉ có thể sửa bản ước tính do chính mình lập.');
+        }
+        if (ticket.technicianId !== null && ticket.technicianId !== currentUser.id) {
+          throw new Error('FORBIDDEN: Phiếu đang được kỹ thuật viên khác phụ trách.');
+        }
       }
 
       await tx.ticketQuoteLine.deleteMany({ where: { quoteId } });
@@ -380,6 +474,9 @@ export async function updateTicketQuoteHandler(req: Request, res: Response) {
     if (error.message?.startsWith('QUOTE_IMMUTABLE:')) {
       return res.status(409).json({ success: false, data: null, message: error.message.replace(/^[A-Z0-9_]+:\s*/, '') });
     }
+    if (error.message?.startsWith('INVALID_STATUS:')) {
+      return res.status(400).json({ success: false, data: null, message: error.message.replace(/^[A-Z0-9_]+:\s*/, '') });
+    }
     console.error('[Quotes Error - PUT /:id/quotes/:quoteId]:', sanitizeForLog(String(error?.message || error)));
     return res.status(500).json({ success: false, data: null, message: 'Lỗi máy chủ khi cập nhật báo giá.' });
   }
@@ -401,12 +498,27 @@ export async function submitTicketQuoteHandler(req: Request, res: Response) {
       return res.status(403).json({ success: false, data: null, message: 'Bạn không có quyền trình duyệt báo giá.' });
     }
 
+    const canCreateSubmit = hasRequestPermission(currentUser, 'quotes.create');
     const updated = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "Ticket" WHERE "id" = ${ticketId} FOR UPDATE`;
       await tx.$queryRaw`SELECT "id" FROM "TicketQuote" WHERE "id" = ${quoteId} AND "ticketId" = ${ticketId} FOR UPDATE`;
+      const ticket = await tx.ticket.findUnique({ where: { id: ticketId } });
+      if (!ticket) throw new Error('NOT_FOUND: Không tìm thấy phiếu sự cố.');
+      if (ticket.status !== TicketStatus.PENDING) {
+        throw new Error(`INVALID_STATUS: Chỉ có thể trình duyệt báo giá khi phiếu đang PENDING (hiện tại: ${ticket.status}).`);
+      }
       const existing = await tx.ticketQuote.findFirst({ where: { id: quoteId, ticketId } });
       if (!existing) throw new Error('NOT_FOUND: Không tìm thấy báo giá.');
       if (existing.status !== TicketQuoteStatus.DRAFT) {
         throw new Error(`CONFLICT: Chỉ báo giá DRAFT mới được trình duyệt (hiện tại: ${existing.status}).`);
+      }
+      if (!canCreateSubmit) {
+        if (existing.createdById !== currentUser.id) {
+          throw new Error('FORBIDDEN: Bạn chỉ có thể trình duyệt bản ước tính do chính mình lập.');
+        }
+        if (ticket.technicianId !== null && ticket.technicianId !== currentUser.id) {
+          throw new Error('FORBIDDEN: Phiếu đang được kỹ thuật viên khác phụ trách.');
+        }
       }
 
       const next = await tx.ticketQuote.update({
@@ -439,6 +551,12 @@ export async function submitTicketQuoteHandler(req: Request, res: Response) {
     if (error.message?.startsWith('CONFLICT:')) {
       return res.status(409).json({ success: false, data: null, message: error.message.replace(/^[A-Z0-9_]+:\s*/, '') });
     }
+    if (error.message?.startsWith('FORBIDDEN:')) {
+      return res.status(403).json({ success: false, data: null, message: error.message.replace(/^[A-Z0-9_]+:\s*/, '') });
+    }
+    if (error.message?.startsWith('INVALID_STATUS:')) {
+      return res.status(400).json({ success: false, data: null, message: error.message.replace(/^[A-Z0-9_]+:\s*/, '') });
+    }
     console.error('[Quotes Error - POST submit]:', sanitizeForLog(String(error?.message || error)));
     return res.status(500).json({ success: false, data: null, message: 'Lỗi máy chủ khi trình duyệt báo giá.' });
   }
@@ -466,7 +584,13 @@ export async function approveTicketQuoteHandler(req: Request, res: Response) {
 
     const auditCtx = buildAuditContextFromRequest(req);
     const updated = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "Ticket" WHERE "id" = ${ticketId} FOR UPDATE`;
       await tx.$queryRaw`SELECT "id" FROM "TicketQuote" WHERE "id" = ${quoteId} AND "ticketId" = ${ticketId} FOR UPDATE`;
+      const ticket = await tx.ticket.findUnique({ where: { id: ticketId } });
+      if (!ticket) throw new Error('NOT_FOUND: Không tìm thấy phiếu sự cố.');
+      if (ticket.status !== TicketStatus.PENDING) {
+        throw new Error(`INVALID_STATUS: Chỉ có thể phê duyệt báo giá khi phiếu đang PENDING (hiện tại: ${ticket.status}).`);
+      }
       const existing = await tx.ticketQuote.findFirst({ where: { id: quoteId, ticketId } });
       if (!existing) throw new Error('NOT_FOUND: Không tìm thấy báo giá.');
       if (existing.status !== TicketQuoteStatus.PENDING_APPROVAL) {
@@ -525,6 +649,9 @@ export async function approveTicketQuoteHandler(req: Request, res: Response) {
     if (error.message?.startsWith('CONFLICT:')) {
       return res.status(409).json({ success: false, data: null, message: error.message.replace(/^[A-Z0-9_]+:\s*/, '') });
     }
+    if (error.message?.startsWith('INVALID_STATUS:')) {
+      return res.status(400).json({ success: false, data: null, message: error.message.replace(/^[A-Z0-9_]+:\s*/, '') });
+    }
     console.error('[Quotes Error - POST approve]:', sanitizeForLog(String(error?.message || error)));
     return res.status(500).json({ success: false, data: null, message: 'Lỗi máy chủ khi phê duyệt báo giá.' });
   }
@@ -570,6 +697,9 @@ export async function sendTicketQuoteHandler(req: Request, res: Response) {
 
       const ticket = await tx.ticket.findUnique({ where: { id: ticketId } });
       if (!ticket) throw new Error('NOT_FOUND: Không tìm thấy phiếu sự cố.');
+      if (ticket.status !== TicketStatus.PENDING) {
+        throw new Error(`INVALID_STATUS: Chỉ có thể gửi báo giá khi phiếu đang PENDING (hiện tại: ${ticket.status}).`);
+      }
 
       const existing = await tx.ticketQuote.findFirst({ where: { id: quoteId, ticketId } });
       if (!existing) throw new Error('NOT_FOUND: Không tìm thấy báo giá.');
@@ -671,6 +801,9 @@ export async function sendTicketQuoteHandler(req: Request, res: Response) {
     if (error.message?.startsWith('APPROVAL_REQUIRED:') || error.message?.startsWith('CONFLICT:')) {
       return res.status(409).json({ success: false, data: null, message: error.message.replace(/^[A-Z0-9_]+:\s*/, '') });
     }
+    if (error.message?.startsWith('INVALID_STATUS:')) {
+      return res.status(400).json({ success: false, data: null, message: error.message.replace(/^[A-Z0-9_]+:\s*/, '') });
+    }
     console.error('[Quotes Error - POST send]:', sanitizeForLog(String(error?.message || error)));
     return res.status(500).json({ success: false, data: null, message: 'Lỗi máy chủ khi gửi báo giá.' });
   }
@@ -717,6 +850,9 @@ export async function respondTicketQuoteHandler(req: Request, res: Response) {
 
       const ticket = await tx.ticket.findUnique({ where: { id: ticketId } });
       if (!ticket) throw new Error('NOT_FOUND: Không tìm thấy phiếu sự cố.');
+      if (ticket.status !== TicketStatus.PENDING) {
+        throw new Error(`INVALID_STATUS: Chỉ có thể gửi báo giá khi phiếu đang PENDING (hiện tại: ${ticket.status}).`);
+      }
       if (ticket.residentId !== currentUser.id) {
         throw new Error('FORBIDDEN: Bạn không có quyền phản hồi báo giá cho phiếu của cư dân khác.');
       }
@@ -741,7 +877,8 @@ export async function respondTicketQuoteHandler(req: Request, res: Response) {
         );
       }
 
-      if (ticket.status === TicketStatus.CLOSED || ticket.status === TicketStatus.CANCELLED) {
+      const terminalStatuses: ReadonlySet<string> = new Set([TicketStatus.CLOSED, TicketStatus.CANCELLED]);
+      if (terminalStatuses.has(ticket.status)) {
         throw new Error(`CONFLICT: Phiếu đã kết thúc (${ticket.status}), không thể phản hồi báo giá.`);
       }
 

@@ -25,6 +25,14 @@ import auditRoutes from './modules/audit/audit.controller';
 import settingsRoutes from './modules/settings/settings.controller';
 import emergencyRoutes from './modules/emergency/emergency.controller';
 
+// 5. Modules Finance Core, Tariffs, Utility Meters, Expenses, Budgets & Periods (Prompt 4/10)
+import financeReportsRoutes from './modules/finance/finance-reports.controller';
+import tariffsRoutes from './modules/finance/tariffs.controller';
+import metersRoutes from './modules/finance/meters.controller';
+import expensesRoutes from './modules/finance/expenses.controller';
+import budgetsRoutes from './modules/finance/budgets.controller';
+import periodsRoutes from './modules/finance/periods.controller';
+
 const rootRouter = Router();
 
 // Link toàn bộ API theo đúng quy ước:
@@ -43,5 +51,12 @@ rootRouter.use('/tickets', ticketsRoutes);
 rootRouter.use('/technician/tickets', technicianTicketsRouter);
 rootRouter.use('/invoices', invoicesRoutes);
 rootRouter.use('/feedback', feedbackRoutes);
+
+rootRouter.use('/finance/tariffs', tariffsRoutes);
+rootRouter.use('/finance/expenses', expensesRoutes);
+rootRouter.use('/finance/budgets', budgetsRoutes);
+rootRouter.use('/finance/periods', periodsRoutes);
+rootRouter.use('/finance', financeReportsRoutes);
+rootRouter.use('/meters', metersRoutes);
 
 export default rootRouter;

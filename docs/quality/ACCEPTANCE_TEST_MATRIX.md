@@ -1,6 +1,6 @@
 # MA TRẬN KIỂM THỬ NGHIỆM THU (ACCEPTANCE TEST MATRIX)
 
-> **Trạng thái hiện tại:** Đã hoàn tất **Prompt 2/10** và **Prompt 3/10** — đã xác minh trực tiếp trên PostgreSQL 16 cô lập, Socket.IO realtime thật, Dataset và Web build.
+> **Trạng thái hiện tại:** Đã hoàn tất **Prompt 2/10**, **Prompt 3/10** và **Prompt 4/10** — đã xác minh trực tiếp trên PostgreSQL 16 cô lập (`30` bảng, `29` sequences, `31` CHECKs, `90` mã quyền), Shadow DB diff = 0, Zero-Data-Loss upgrade, Dataset (8/8) và Web (13 suites + `tsc` + `vite build`).
 > **Mục tiêu:** Đảm bảo mọi chức năng trong lộ trình Prompts 2–10 được kiểm chứng đầy đủ bằng automated tests ở tầng Unit, PostgreSQL 16 Integration (`test_app_user`), Security/RBAC, Business Workflow, Dataset, Frontend và E2E trước khi phát hành.
 
 ---

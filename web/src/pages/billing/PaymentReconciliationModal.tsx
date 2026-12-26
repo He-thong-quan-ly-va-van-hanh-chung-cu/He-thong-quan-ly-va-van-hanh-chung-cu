@@ -32,6 +32,7 @@ interface PaymentReconciliationModalProps {
   submitting: boolean;
   error: string;
   success: string;
+  allowPartialPayment: boolean;
 }
 
 export const PaymentReconciliationModal: React.FC<PaymentReconciliationModalProps> = ({
@@ -44,6 +45,7 @@ export const PaymentReconciliationModal: React.FC<PaymentReconciliationModalProp
   submitting,
   error,
   success,
+  allowPartialPayment,
 }) => {
   if (!isOpen || !invoice) return null;
 
@@ -82,7 +84,7 @@ export const PaymentReconciliationModal: React.FC<PaymentReconciliationModalProp
             </div>
           )}
           <div>
-            <strong>Số tiền cần thu đủ (1 lần):</strong>{' '}
+            <strong>Số tiền còn phải thu:</strong>{' '}
             <span style={{ fontWeight: 700, color: '#e11d48' }}>
               {formatCents(
                 subtractMoney(
@@ -96,23 +98,30 @@ export const PaymentReconciliationModal: React.FC<PaymentReconciliationModalProp
 
         <div>
           <label style={labelStyle}>
-            Số tiền thực thu toàn bộ (VND) <span style={{ color: '#ef4444' }}>*</span>
+            Số tiền thực thu (VND) <span style={{ color: '#ef4444' }}>*</span>
           </label>
           <input
             type="number"
             required
-            readOnly
+            step="any"
+            min="1"
+            readOnly={!allowPartialPayment}
             value={formData.paidAmount}
+            onChange={(e) => setFormData({ ...formData, paidAmount: e.target.value })}
             disabled={submitting}
             style={{
               ...inputStyle,
-              backgroundColor: 'var(--bg-muted, #f1f5f9)',
+              backgroundColor: allowPartialPayment
+                ? 'var(--bg-surface)'
+                : 'var(--bg-muted, #f1f5f9)',
               fontWeight: 700,
-              cursor: 'not-allowed',
+              cursor: allowPartialPayment ? 'text' : 'not-allowed',
             }}
           />
           <p style={{ margin: '0.35rem 0 0', fontSize: '0.75rem', color: 'var(--text-secondary, #64748b)' }}>
-            Hóa đơn bắt buộc phải thanh toán đủ 100% số tiền còn lại trong 1 lần (không hỗ trợ đóng một phần).
+            {allowPartialPayment
+              ? 'Hệ thống đang bật thanh toán một phần: có thể nhập số tiền <= số còn lại.'
+              : 'Theo cấu hình tòa nhà hiện tại, hóa đơn bắt buộc thanh toán đủ 100% số tiền còn lại trong 1 lần.'}
           </p>
         </div>
 
@@ -131,6 +140,7 @@ export const PaymentReconciliationModal: React.FC<PaymentReconciliationModalProp
             disabled={submitting}
             style={inputStyle}
           >
+            <option value="VIETQR">VietQR (Đối soát thủ công)</option>
             <option value="BANK_TRANSFER">Chuyển khoản trực tiếp</option>
             <option value="CASH">Tiền mặt tại quầy Ban quản lý</option>
           </select>
@@ -175,7 +185,7 @@ export const PaymentReconciliationModal: React.FC<PaymentReconciliationModalProp
             Hủy bỏ
           </Button>
           <Button variant="primary" isLoading={submitting} type="submit">
-            Xác nhận đã thu đủ tiền
+            {allowPartialPayment ? 'Xác nhận ghi nhận thu tiền' : 'Xác nhận đã thu đủ tiền'}
           </Button>
         </div>
       </form>

@@ -47,18 +47,45 @@ export interface ResidentPaymentRecord {
   note?: string | null;
 }
 
+export interface ResidentInvoiceLineItem {
+  id: number;
+  category: string;
+  description: string;
+  quantity: string | number;
+  unit: string;
+  unitPrice: string | number;
+  lineTotal: string | number;
+  sourceType?: string;
+}
+
+export interface ResidentInvoiceAdjustment {
+  id: number;
+  adjustmentType: 'DEBIT' | 'CREDIT';
+  amount: string | number;
+  reason: string;
+  status: string;
+  postedAt?: string | null;
+}
+
 export interface ResidentInvoice {
   id: number;
   month: string;
+  invoiceKind?: 'MONTHLY' | 'REPAIR';
+  workflowStatus?: 'DRAFT' | 'PENDING_APPROVAL' | 'ISSUED' | 'VOIDED';
   managementFee: string | number;
   parkingFee: string | number;
   waterFee: string | number;
+  electricFee?: string | number;
+  repairFee?: string | number;
   otherFee: string | number;
+  adjustmentTotal?: string | number;
   totalAmount: string | number;
   paidAmount: string | number;
   status: 'UNPAID' | 'PARTIALLY_PAID' | 'PAID';
   dueDate: string | null;
   payments?: ResidentPaymentRecord[] | null;
+  lineItems?: ResidentInvoiceLineItem[] | null;
+  adjustments?: ResidentInvoiceAdjustment[] | null;
 }
 
 export interface ResidentVietQr {

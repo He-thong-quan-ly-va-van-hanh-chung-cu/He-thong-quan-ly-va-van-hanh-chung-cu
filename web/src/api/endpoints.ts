@@ -88,13 +88,73 @@ export const API_ENDPOINTS = {
     RESOLVE: (id: string | number) => `/api/emergency-alerts/${id}/resolve`,
   },
 
-  // 3. Phân hệ Hóa đơn & Biểu phí (Phụ trách: Hiếu)
+  // 3. Phân hệ Hóa đơn, Biểu phí, Tài chính & Đồng hồ điện/nước (Prompt 4/10)
   INVOICES: {
     CREATE: '/api/invoices',
     LIST: '/api/invoices',
+    DETAIL: (id: string | number) => `/api/invoices/${id}`,
+    UPDATE: (id: string | number) => `/api/invoices/${id}`,
+    SUBMIT: (id: string | number) => `/api/invoices/${id}/submit`,
+    APPROVE: (id: string | number) => `/api/invoices/${id}/approve`,
+    VOID: (id: string | number) => `/api/invoices/${id}/void`,
+    BATCH_PREVIEW: '/api/invoices/batch-monthly/preview',
+    BATCH_EXECUTE: '/api/invoices/batch-monthly/execute',
     MY_INVOICE: '/api/invoices/my-invoice',
     VIETQR: (id: string | number) => `/api/invoices/${id}/vietqr`,
     UPDATE_STATUS: (id: string | number) => `/api/invoices/${id}/status`,
+    ADJUSTMENTS: (id: string | number) => `/api/invoices/${id}/adjustments`,
+    ADJUSTMENT_APPROVE: (id: string | number, adjId: string | number) =>
+      `/api/invoices/${id}/adjustments/${adjId}/approve`,
+    ADJUSTMENT_REJECT: (id: string | number, adjId: string | number) =>
+      `/api/invoices/${id}/adjustments/${adjId}/reject`,
+    PAYMENT_REVERSALS: (id: string | number, paymentId: string | number) =>
+      `/api/invoices/${id}/payments/${paymentId}/reversals`,
+    PAYMENT_REVERSAL_APPROVE: (
+      id: string | number,
+      paymentId: string | number,
+      revId: string | number
+    ) => `/api/invoices/${id}/payments/${paymentId}/reversals/${revId}/approve`,
+    PAYMENT_REVERSAL_REJECT: (
+      id: string | number,
+      paymentId: string | number,
+      revId: string | number
+    ) => `/api/invoices/${id}/payments/${paymentId}/reversals/${revId}/reject`,
+  },
+
+  FINANCE: {
+    SUMMARY: '/api/finance/summary',
+    DEBT: '/api/finance/debt',
+    TARIFFS: '/api/finance/tariffs',
+    TARIFF_DETAIL: (id: string | number) => `/api/finance/tariffs/${id}`,
+    TARIFF_SUBMIT: (id: string | number) => `/api/finance/tariffs/${id}/submit`,
+    TARIFF_APPROVE: (id: string | number) => `/api/finance/tariffs/${id}/approve`,
+    TARIFF_DEACTIVATE: (id: string | number) => `/api/finance/tariffs/${id}/deactivate`,
+    EXPENSES: '/api/finance/expenses',
+    EXPENSE_DETAIL: (id: string | number) => `/api/finance/expenses/${id}`,
+    EXPENSE_SUBMIT: (id: string | number) => `/api/finance/expenses/${id}/submit`,
+    EXPENSE_APPROVE: (id: string | number) => `/api/finance/expenses/${id}/approve`,
+    EXPENSE_REJECT: (id: string | number) => `/api/finance/expenses/${id}/reject`,
+    EXPENSE_PAY: (id: string | number) => `/api/finance/expenses/${id}/pay`,
+    EXPENSE_VOID: (id: string | number) => `/api/finance/expenses/${id}/void`,
+    BUDGETS: '/api/finance/budgets',
+    BUDGET_DETAIL: (id: string | number) => `/api/finance/budgets/${id}`,
+    BUDGET_SUBMIT: (id: string | number) => `/api/finance/budgets/${id}/submit`,
+    BUDGET_APPROVE: (id: string | number) => `/api/finance/budgets/${id}/approve`,
+    BUDGET_REJECT: (id: string | number) => `/api/finance/budgets/${id}/reject`,
+    PERIODS: '/api/finance/periods',
+    PERIOD_LOCK: (period: string) => `/api/finance/periods/${encodeURIComponent(period)}/lock`,
+    PERIOD_CLOSE: (period: string) => `/api/finance/periods/${encodeURIComponent(period)}/close`,
+    PERIOD_REOPEN: (period: string) => `/api/finance/periods/${encodeURIComponent(period)}/reopen`,
+  },
+
+  METERS: {
+    LIST: '/api/meters',
+    CREATE: '/api/meters',
+    UPDATE: (id: string | number) => `/api/meters/${id}`,
+    READINGS: '/api/meters/readings',
+    READING_CREATE: '/api/meters/readings',
+    READING_APPROVE: (id: string | number) => `/api/meters/readings/${id}/approve`,
+    READING_REJECT: (id: string | number) => `/api/meters/readings/${id}/reject`,
   },
 
   // 4. Phân hệ Hòm thư góp ý (Phụ trách: Hiếu)

@@ -101,6 +101,14 @@ async function main() {
 
     totalPassed += emergencyResult.passed;
     totalFailed += emergencyResult.failed;
+
+    // BƯỚC 2K: DYNAMIC IMPORT VÀ CHẠY BILLING CORE, FINANCE, TARIFFS, METERS & PHASE 0 INTEGRATION TESTS
+    console.log('📦 BƯỚC 2K: Nạp và chạy phân hệ Finance, Billing Core, Utility Meters & Phase 0 Integration Tests...');
+    const { runFinanceIntegrationTests } = await import('../modules/finance/finance.integration.test');
+    const financeResult = await runFinanceIntegrationTests(prisma, tracker);
+
+    totalPassed += financeResult.passed;
+    totalFailed += financeResult.failed;
   } catch (testError: any) {
     console.error('❌ Ngoại lệ nghiêm trọng trong quá trình chạy test:', testError);
     totalFailed++;

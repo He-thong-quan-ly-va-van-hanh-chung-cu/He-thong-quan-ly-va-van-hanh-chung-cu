@@ -294,6 +294,9 @@ export async function runInvoicesIntegrationTests(
         data: {
           roomId: testRoom1.id,
           month: '2026-10',
+          invoiceKind: 'MONTHLY',
+          workflowStatus: 'ISSUED',
+          billingCycleKey: `room_${testRoom1.id}_2026-10`,
           managementFee: new Prisma.Decimal('500000.00'),
           totalAmount: new Prisma.Decimal('500000.00'),
           status: InvoiceStatus.UNPAID,
@@ -320,6 +323,9 @@ export async function runInvoicesIntegrationTests(
       data: {
         roomId: testRoom1.id,
         month: '2026-11',
+        invoiceKind: 'MONTHLY',
+        workflowStatus: 'ISSUED',
+        billingCycleKey: `room_${testRoom1.id}_2026-11`,
         managementFee: new Prisma.Decimal('500000.00'),
         totalAmount: new Prisma.Decimal('500000.00'),
         paidAmount: new Prisma.Decimal('0.00'),
@@ -454,6 +460,9 @@ export async function runInvoicesIntegrationTests(
       data: {
         roomId: testRoom1.id,
         month: '2026-12',
+        invoiceKind: 'MONTHLY',
+        workflowStatus: 'ISSUED',
+        billingCycleKey: `room_${testRoom1.id}_2026-12`,
         managementFee: new Prisma.Decimal('100000.00'),
         totalAmount: new Prisma.Decimal('100000.00'),
         paidAmount: new Prisma.Decimal('50000.00'), // Còn nợ 50,000.00
@@ -565,6 +574,9 @@ export async function runInvoicesIntegrationTests(
       data: {
         roomId: testRoom1.id,
         month: '2027-01',
+        invoiceKind: 'MONTHLY',
+        workflowStatus: 'ISSUED',
+        billingCycleKey: `room_${testRoom1.id}_2027-01`,
         managementFee: new Prisma.Decimal('500000.00'),
         totalAmount: new Prisma.Decimal('500000.00'),
         paidAmount: new Prisma.Decimal('0.00'),
@@ -658,6 +670,9 @@ export async function runInvoicesIntegrationTests(
       data: {
         roomId: testRoom2.id,
         month: '2026-11',
+        invoiceKind: 'MONTHLY',
+        workflowStatus: 'ISSUED',
+        billingCycleKey: `room_${testRoom2.id}_2026-11`,
         managementFee: new Prisma.Decimal('400000.00'),
         parkingFee: new Prisma.Decimal('0.00'),
         waterFee: new Prisma.Decimal('0.00'),
@@ -744,7 +759,16 @@ export async function runInvoicesIntegrationTests(
     const prevAccountName = process.env.BQL_ACCOUNT_NAME;
     const prevNodeEnv = process.env.NODE_ENV;
     const prevJwtSecret = process.env.JWT_SECRET;
+    const prevCfgBank = await prisma.buildingConfig.findUnique({
+      where: { id: 1 },
+      select: { bankId: true, bankAccountNo: true, bankAccountName: true },
+    });
     try {
+      await prisma.buildingConfig.upsert({
+        where: { id: 1 },
+        update: { bankId: null, bankAccountNo: null, bankAccountName: null },
+        create: { id: 1, buildingName: 'Test Building', bankId: null, bankAccountNo: null, bankAccountName: null },
+      });
       process.env.BQL_BANK_ID = 'ICB';
       process.env.BQL_ACCOUNT_NO = '112233445566';
       process.env.BQL_ACCOUNT_NAME = 'BAN QUAN LY TEST';
@@ -779,6 +803,16 @@ export async function runInvoicesIntegrationTests(
         'INV-INT-09B: Production thiếu BQL_BANK_ID/BQL_ACCOUNT_NO phải từ chối 503 (không dùng fallback MB/9999999999)'
       );
     } finally {
+      if (prevCfgBank) {
+        await prisma.buildingConfig.update({
+          where: { id: 1 },
+          data: {
+            bankId: prevCfgBank.bankId,
+            bankAccountNo: prevCfgBank.bankAccountNo,
+            bankAccountName: prevCfgBank.bankAccountName,
+          },
+        });
+      }
       if (prevNodeEnv !== undefined) process.env.NODE_ENV = prevNodeEnv;
       else delete process.env.NODE_ENV;
       if (prevJwtSecret !== undefined) process.env.JWT_SECRET = prevJwtSecret;
@@ -799,6 +833,9 @@ export async function runInvoicesIntegrationTests(
       data: {
         roomId: testRoom2.id,
         month: '2026-12',
+        invoiceKind: 'MONTHLY',
+        workflowStatus: 'ISSUED',
+        billingCycleKey: `room_${testRoom2.id}_2026-12`,
         managementFee: new Prisma.Decimal('250000.00'),
         parkingFee: new Prisma.Decimal('0.00'),
         waterFee: new Prisma.Decimal('0.00'),
@@ -884,8 +921,8 @@ export async function runInvoicesIntegrationTests(
     let checkConstraintErrorDetail = '';
     try {
       const inserted = await prisma.$queryRaw<Array<{ id: number }>>`
-        INSERT INTO "Invoice" ("roomId", "month", "managementFee", "parkingFee", "waterFee", "otherFee", "totalAmount", "paidAmount", "status", "updatedAt")
-        VALUES (${testRoom2.id}, '2028-01', -100.00, 0, 0, 0, -100.00, 0, 'UNPAID', NOW())
+        INSERT INTO "Invoice" ("roomId", "month", "invoiceKind", "workflowStatus", "billingCycleKey", "managementFee", "parkingFee", "waterFee", "otherFee", "totalAmount", "paidAmount", "status", "updatedAt")
+        VALUES (${testRoom2.id}, '2028-01', 'MONTHLY', 'ISSUED', ${`room_${testRoom2.id}_2028-01`}, -100.00, 0, 0, 0, -100.00, 0, 'UNPAID', NOW())
         RETURNING "id"
       `;
       if (Array.isArray(inserted)) {

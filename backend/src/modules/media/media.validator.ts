@@ -58,7 +58,15 @@ export function validateSignatureRequest(body: any): { isValid: boolean; data?: 
     resolvedResourceType = resourceType.trim().toLowerCase() as 'image' | 'video';
   }
 
-  // 4. Kiểm tra ticketId nếu có
+  // 4. Ràng buộc riêng: ảnh đồng hồ điện/nước chỉ chấp nhận image
+  if (normalizedPurpose === 'utility_readings' && resolvedResourceType !== 'image') {
+    return {
+      isValid: false,
+      error: 'Ảnh minh chứng chỉ số điện/nước (utility_readings) chỉ chấp nhận định dạng ảnh (image).',
+    };
+  }
+
+  // 5. Kiểm tra ticketId nếu có
   let resolvedTicketId: number | undefined;
   if (ticketId !== undefined && ticketId !== null) {
     const parsedId = parsePositiveInt(ticketId);

@@ -79,7 +79,9 @@ router.put(
         parsed.bankId !== undefined ||
         parsed.bankAccountNo !== undefined ||
         parsed.bankAccountName !== undefined ||
-        parsed.approvalThresholds !== undefined;
+        parsed.approvalThresholds !== undefined ||
+        parsed.allowPartialPayment !== undefined ||
+        parsed.allowBillingNonOccupiedRooms !== undefined;
 
       const auditCtx = buildAuditContextFromRequest(req);
       const updated = await prisma.$transaction(async (tx) => {
@@ -103,6 +105,10 @@ router.put(
               : {}),
             ...(parsed.approvalThresholds !== undefined
               ? { approvalThresholds: parsed.approvalThresholds === null ? Prisma.DbNull : (parsed.approvalThresholds as Prisma.InputJsonValue) }
+              : {}),
+            ...(parsed.allowPartialPayment !== undefined ? { allowPartialPayment: parsed.allowPartialPayment } : {}),
+            ...(parsed.allowBillingNonOccupiedRooms !== undefined
+              ? { allowBillingNonOccupiedRooms: parsed.allowBillingNonOccupiedRooms }
               : {}),
             updatedById: req.user!.id,
           },

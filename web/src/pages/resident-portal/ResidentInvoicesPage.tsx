@@ -11,6 +11,7 @@ import {
   formatResidentMoney,
   friendlyVietQrError,
   getResidentInvoiceDueInfo,
+  isSafeHttpsQrUrl,
   normalizeResidentMonth,
 } from '../../utils/residentPortal';
 import {
@@ -171,6 +172,7 @@ export const ResidentInvoicesPage: React.FC = () => {
   };
 
   const selectedDueInfo = selectedInvoice ? getResidentInvoiceDueInfo(selectedInvoice) : null;
+  const safeQrUrl = qrData && isSafeHttpsQrUrl(qrData.vietQrUrl) ? qrData.vietQrUrl : null;
 
   return (
     <div className="max-w-5xl mx-auto space-y-6">
@@ -178,7 +180,7 @@ export const ResidentInvoicesPage: React.FC = () => {
         accent="emerald"
         eyebrow="Tài chính căn hộ"
         title="Hóa đơn căn hộ"
-        description="Theo dõi phí sinh hoạt hàng tháng, lịch sử thanh toán và thông tin thanh toán"
+        description="Theo dõi phí định kỳ, hóa đơn sửa chữa có phí, chi tiết dòng phí và mã thanh toán VietQR"
       />
 
       <Card className="border-t-4 border-t-emerald-500">
@@ -216,7 +218,7 @@ export const ResidentInvoicesPage: React.FC = () => {
             </div>
             {filterError && <AlertBanner type="error" message={filterError} />}
             <div className="text-xs text-slate-500">
-              {filterMonth ? `Đang lọc tháng ${filterMonth}` : 'Đang xem tất cả hóa đơn'}
+              {filterMonth ? `Đang lọc tháng ${filterMonth}` : 'Đang xem tất cả hóa đơn đã phát hành'}
             </div>
           </form>
         </CardContent>
@@ -258,8 +260,15 @@ export const ResidentInvoicesPage: React.FC = () => {
                 <CardContent className="h-full">
                   <div className="flex flex-col h-full justify-between gap-4">
                     <div className="space-y-3">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-base font-bold text-slate-900">Tháng {invoice.month}</span>
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <div className="flex items-center gap-2">
+                          <span className="text-base font-bold text-slate-900">
+                            Tháng {invoice.month}
+                          </span>
+                          <Badge variant={invoice.invoiceKind === 'REPAIR' ? 'warning' : 'neutral'}>
+                            {invoice.invoiceKind === 'REPAIR' ? 'Sửa chữa' : 'Hàng tháng'}
+                          </Badge>
+                        </div>
                         <Badge variant={invoiceBadgeVariant(invoice.status, dueInfo.isAlert)} dot>
                           {RESIDENT_INVOICE_STATUS_LABELS[invoice.status] || invoice.status}
                         </Badge>
@@ -331,7 +340,11 @@ export const ResidentInvoicesPage: React.FC = () => {
           setSelectedInvoice(null);
           void fetchInvoices(page, filterMonth);
         }}
-        title={selectedInvoice ? `Chi tiết hóa đơn tháng ${selectedInvoice.month}` : ''}
+        title={
+          selectedInvoice
+            ? `Chi tiết hóa đơn ${selectedInvoice.invoiceKind === 'REPAIR' ? 'sửa chữa' : ''} tháng ${selectedInvoice.month}`
+            : ''
+        }
         maxWidth="lg"
         footer={
           selectedInvoice ? (
@@ -364,6 +377,7 @@ export const ResidentInvoicesPage: React.FC = () => {
                 message={`Cảnh báo: ${selectedDueInfo.label}. Vui lòng thanh toán sớm.`}
               />
             )}
+
             <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2 text-sm">
               <div className="flex justify-between">
                 <span className="text-slate-500">Phí quản lý</span>
@@ -379,8 +393,26 @@ export const ResidentInvoicesPage: React.FC = () => {
               </div>
               <div className="flex justify-between">
                 <span className="text-slate-500">Tiền điện</span>
-                <span className="font-medium">{formatResidentMoney(selectedInvoice.otherFee)}</span>
+                <span className="font-medium">{formatResidentMoney(selectedInvoice.electricFee ?? 0)}</span>
               </div>
+              {Number(selectedInvoice.repairFee ?? 0) > 0 && (
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Phí sửa chữa có phí</span>
+                  <span className="font-medium">{formatResidentMoney(selectedInvoice.repairFee ?? 0)}</span>
+                </div>
+              )}
+              {Number(selectedInvoice.otherFee ?? 0) > 0 && (
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Phí khác</span>
+                  <span className="font-medium">{formatResidentMoney(selectedInvoice.otherFee)}</span>
+                </div>
+              )}
+              {Number(selectedInvoice.adjustmentTotal ?? 0) !== 0 && (
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Điều chỉnh hóa đơn</span>
+                  <span className="font-medium">{formatResidentMoney(selectedInvoice.adjustmentTotal ?? 0)}</span>
+                </div>
+              )}
               <div className="flex justify-between pt-2 border-t border-slate-200 font-bold text-slate-900">
                 <span>Tổng tiền</span>
                 <span>{formatResidentMoney(selectedInvoice.totalAmount)}</span>
@@ -400,27 +432,58 @@ export const ResidentInvoicesPage: React.FC = () => {
                   )}
                 </span>
               </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">Hạn thanh toán</span>
-                <span className={selectedDueInfo?.isAlert ? 'font-semibold text-red-600' : ''}>
-                  {formatResidentDate(selectedInvoice.dueDate)}
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">Thời hạn thanh toán</span>
-                <span
-                  className={
-                    selectedDueInfo?.isAlert
-                      ? 'font-bold text-red-600'
-                      : selectedDueInfo?.state === 'paid'
-                      ? 'font-semibold text-emerald-700'
-                      : 'font-medium text-slate-700'
-                  }
-                >
-                  {selectedDueInfo?.shortLabel}
-                </span>
-              </div>
             </div>
+
+            {selectedInvoice.lineItems && selectedInvoice.lineItems.length > 0 && (
+              <details className="rounded-xl border border-slate-200 p-3 bg-white">
+                <summary className="cursor-pointer text-sm font-bold text-slate-800">
+                  Xem chi tiết {selectedInvoice.lineItems.length} dòng hạng mục
+                </summary>
+                <div className="mt-3 overflow-x-auto">
+                  <table className="w-full text-xs">
+                    <thead>
+                      <tr className="text-left text-slate-500 border-b">
+                        <th className="py-1.5 pr-2">Hạng mục</th>
+                        <th className="py-1.5 pr-2">SL</th>
+                        <th className="py-1.5 pr-2">Đơn giá</th>
+                        <th className="py-1.5 text-right">Thành tiền</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {selectedInvoice.lineItems.map((line) => (
+                        <tr key={line.id}>
+                          <td className="py-1.5 pr-2">{line.description}</td>
+                          <td className="py-1.5 pr-2">
+                            {line.quantity} {line.unit}
+                          </td>
+                          <td className="py-1.5 pr-2">{formatResidentMoney(line.unitPrice)}</td>
+                          <td className="py-1.5 text-right font-semibold">
+                            {formatResidentMoney(line.lineTotal)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </details>
+            )}
+
+            {selectedInvoice.adjustments && selectedInvoice.adjustments.length > 0 && (
+              <div className="p-3 rounded-xl border border-amber-200 bg-amber-50/50 space-y-1.5 text-xs">
+                <div className="font-bold text-amber-900">Phiếu điều chỉnh đã áp dụng</div>
+                {selectedInvoice.adjustments.map((adj) => (
+                  <div key={adj.id} className="flex justify-between gap-2">
+                    <span className="text-slate-700">
+                      {adj.adjustmentType === 'CREDIT' ? 'Giảm trừ' : 'Ghi tăng'}: {adj.reason}
+                    </span>
+                    <span className="font-semibold">
+                      {adj.adjustmentType === 'CREDIT' ? '-' : '+'}
+                      {formatResidentMoney(adj.amount)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
 
             {qrLoading ? (
               <div className="py-6 flex justify-center">
@@ -432,7 +495,7 @@ export const ResidentInvoicesPage: React.FC = () => {
               <div className="p-4 rounded-xl border border-slate-200 space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-bold text-slate-900">
-                    {qrData.isFullyPaid ? 'Đã hoàn thành thanh toán' : 'Thông tin thanh toán'}
+                    {qrData.isFullyPaid ? 'Đã hoàn thành thanh toán' : 'Thông tin thanh toán VietQR'}
                   </span>
                   <span className="text-sm font-bold text-rose-600">
                     Còn thiếu: {formatResidentMoney(qrData.remainingAmount)}
@@ -441,10 +504,10 @@ export const ResidentInvoicesPage: React.FC = () => {
 
                 {!qrData.isFullyPaid && (
                   <>
-                    {!qrImageError ? (
+                    {safeQrUrl && !qrImageError ? (
                       <div className="flex justify-center p-3 bg-white rounded-xl border border-slate-200">
                         <img
-                          src="/vietqr-bql.png"
+                          src={safeQrUrl}
                           alt="Mã QR thanh toán hóa đơn"
                           onError={() => setQrImageError(true)}
                           className="w-64 h-64 object-contain"
@@ -453,18 +516,28 @@ export const ResidentInvoicesPage: React.FC = () => {
                     ) : (
                       <AlertBanner
                         type="warning"
-                        message="Chưa tải được ảnh mã QR."
+                        message="Chưa thể hiển thị ảnh mã VietQR động. Vui lòng chuyển khoản theo thông tin ngân hàng bên dưới hoặc liên hệ Ban quản lý."
                       />
                     )}
 
                     <dl className="space-y-1.5 text-sm bg-slate-50 p-3 rounded-lg border border-slate-200">
                       <div className="flex justify-between gap-2">
                         <dt className="text-slate-500">Ngân hàng</dt>
-                        <dd className="font-semibold text-right">Vietcombank</dd>
+                        <dd className="font-semibold text-right">
+                          {qrData.bankId || 'Chưa cấu hình'}
+                        </dd>
+                      </div>
+                      <div className="flex justify-between gap-2">
+                        <dt className="text-slate-500">Số tài khoản</dt>
+                        <dd className="font-mono font-semibold text-right">
+                          {qrData.accountNo || 'Chưa cấu hình'}
+                        </dd>
                       </div>
                       <div className="flex justify-between gap-2">
                         <dt className="text-slate-500">Chủ tài khoản</dt>
-                        <dd className="font-semibold text-right">DAO TRUNG HIEU</dd>
+                        <dd className="font-semibold text-right">
+                          {qrData.accountName || 'Chưa cấu hình'}
+                        </dd>
                       </div>
                       {qrData.transferContent && (
                         <div className="flex justify-between gap-2 pt-1 border-t border-slate-200">
@@ -475,6 +548,9 @@ export const ResidentInvoicesPage: React.FC = () => {
                         </div>
                       )}
                     </dl>
+                    <p className="text-[11px] text-slate-500">
+                      Lưu ý: Mã QR chỉ hỗ trợ chuyển khoản nhanh; trạng thái hóa đơn sẽ cập nhật sau khi kế toán đối soát sao kê thực tế.
+                    </p>
                   </>
                 )}
               </div>

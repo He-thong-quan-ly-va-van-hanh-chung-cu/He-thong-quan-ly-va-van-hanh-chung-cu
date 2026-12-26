@@ -167,7 +167,8 @@ describe('Resident Portal Helpers & Security Contracts', () => {
     const invoicesSrc = readPage('ResidentInvoicesPage.tsx');
     assert.ok(invoicesSrc.includes('API_ENDPOINTS.INVOICES.MY_INVOICE'));
     assert.ok(invoicesSrc.includes('API_ENDPOINTS.INVOICES.VIETQR'));
-    assert.ok(invoicesSrc.includes('Vietcombank') && invoicesSrc.includes('DAO TRUNG HIEU') && invoicesSrc.includes('/vietqr-bql.png'));
+    assert.ok(!invoicesSrc.includes('/vietqr-bql.png') && !invoicesSrc.includes('DAO TRUNG HIEU'));
+    assert.ok(invoicesSrc.includes('isSafeHttpsQrUrl') && invoicesSrc.includes('qrData.bankId') && invoicesSrc.includes('qrData.accountNo') && invoicesSrc.includes('qrData.accountName'));
 
     const feedbackSrc = readPage('ResidentFeedbackPage.tsx');
     assert.ok(feedbackSrc.includes('API_ENDPOINTS.FEEDBACK.MY_FEEDBACK'));

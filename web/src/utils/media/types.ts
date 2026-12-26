@@ -9,7 +9,7 @@ export const MEDIA_ENDPOINT_PATHS = {
 } as const;
 
 export type MediaResourceType = 'image' | 'video';
-export type MediaPurpose = 'tickets' | 'materials' | 'announcements';
+export type MediaPurpose = 'tickets' | 'materials' | 'announcements' | 'utility_readings';
 export type UploadStage = 'idle' | 'signing' | 'uploading' | 'confirming' | 'confirmed' | 'error';
 
 export const WEB_MEDIA_LIMITS: Record<MediaResourceType, number> = {
@@ -77,6 +77,7 @@ export interface ConfirmedMediaAsset {
   purpose: MediaPurpose;
   ticketId?: number;
   uploaderId?: number;
+  id?: number;
   width?: number;
   height?: number;
   duration?: number;

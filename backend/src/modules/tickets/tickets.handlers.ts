@@ -24,6 +24,7 @@ import {
 import { verifyTicketMediaOwnership } from '../media/media.service';
 import { emitActivityEvent } from '../notifications/notifications.socket';
 import { buildAuditContextFromRequest, writeAuditLog } from '../audit/audit.service';
+import { createRepairInvoiceFromAcceptedQuoteTx } from '../invoices/invoices.repair.service';
 import { recordTicketHistory } from './tickets.history';
 import { attachSlaInfo } from './tickets.sla';
 import { hasAcceptedQuoteForTicket } from './tickets.quotes.service';
@@ -572,6 +573,19 @@ export async function updateTicketStatusHandler(req: Request, res: Response) {
           },
           tx
         );
+
+        // Nếu phiếu PAID_REPAIR chuyển từ COMPLETED -> CLOSED, tự lập hóa đơn sửa chữa PENDING_APPROVAL (idempotent)
+        if (
+          ticket.ticketType === TicketType.PAID_REPAIR &&
+          ticket.status === TicketStatus.COMPLETED &&
+          status === TicketStatus.CLOSED
+        ) {
+          await createRepairInvoiceFromAcceptedQuoteTx(tx, {
+            ticketId,
+            actorUserId: currentUser.id,
+            auditCtx: buildAuditContextFromRequest(req),
+          });
+        }
       }
 
       return { ticket: updatedTicket, changed: true };

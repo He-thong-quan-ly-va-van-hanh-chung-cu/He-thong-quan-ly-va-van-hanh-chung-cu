@@ -2,7 +2,7 @@
 
 > **Phiên bản baseline mã nguồn:** `e1a47a41a2e047310fd292256913807c53ee5841` (nhánh `main` / `Hiếu`, sau PR #37, #38, #39)
 > **Loại hệ thống:** Hệ thống quản lý và vận hành **một tòa nhà chung cư quy mô vừa** (Single-Building Operational Web Platform).
-> **Trạng thái tài liệu:** Đặc tả kiến trúc mục tiêu & kiểm toán hiện trạng (Prompt 1/10 — chưa sửa production code).
+> **Trạng thái tài liệu:** Đã hoàn tất **Prompt 1/10**, **Prompt 2/10**, **Prompt 3/10** và **Prompt 4/10** (30 bảng PostgreSQL, 90 mã quyền, 31 CHECK constraints; Tài sản/Kho/Nhà cung cấp/Hợp đồng thuộc Prompt 6).
 > **Mục tiêu chất lượng nội bộ:** Hướng tới 9.5/10 theo tiêu chí kỹ thuật nội bộ (không phải điểm đánh giá chính thức bên ngoài).
 
 ---

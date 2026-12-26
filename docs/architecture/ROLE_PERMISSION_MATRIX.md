@@ -1,6 +1,6 @@
 # MA TRẬN PHÂN QUYỀN & MÔ HÌNH TỔ CHỨC (ROLE & PERMISSION MATRIX)
 
-> **Trạng thái hiện tại:** Đã hoàn tất **Prompt 2/10** và **Prompt 3/10** — tổng cộng **71 mã quyền** chuẩn hóa trong `Permission` (bổ sung 13 mã quyền ở Prompt 3).
+> **Trạng thái hiện tại:** Đã hoàn tất **Prompt 2/10**, **Prompt 3/10** và **Prompt 4/10** — tổng cộng **90 mã quyền** chuẩn hóa trong `Permission` (bổ sung 19 mã quyền tài chính, biểu phí, đồng hồ tiện ích, ngân sách, kỳ kế toán & `media.upload_utility_readings` ở Prompt 4).
 > **Mục tiêu:** Chuyển đổi an toàn từ mô hình Role thô (`ADMIN`, `BQL`, `TECHNICIAN`, `RESIDENT`) sang mô hình **Tổ chức Ban quản lý đa bộ phận + Permission-based RBAC**, thực thi nghiêm ngặt ở Backend.
 
 ---

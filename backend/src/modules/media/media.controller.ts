@@ -270,6 +270,31 @@ router.get('/access/:publicId(*)', mediaAccessRateLimiter, async (req: Request, 
     if (!canViewAllMedia) {
       if (asset.purpose === 'announcements') {
         // Tài sản thông báo tòa nhà hợp lệ trong CSDL: mọi người dùng đã xác thực đều được xem
+      } else if (asset.purpose === 'utility_readings') {
+        const canInspectMeterPhotos =
+          asset.uploaderId === currentUser.id ||
+          userHasPermission(principal, 'meters.approve') ||
+          userHasPermission(principal, 'meters.view') ||
+          userHasPermission(principal, 'invoices.view_all');
+        if (currentUser.role === Role.RESIDENT) {
+          const reading = await prisma.utilityReading.findFirst({
+            where: { photoMediaAssetId: asset.id },
+            select: { meter: { select: { roomId: true } } },
+          });
+          if (!reading || !currentUser.roomId || reading.meter.roomId !== currentUser.roomId) {
+            return res.status(403).json({
+              success: false,
+              data: null,
+              message: 'Bạn không có quyền xem ảnh đồng hồ của căn hộ khác.',
+            });
+          }
+        } else if (!canInspectMeterPhotos) {
+          return res.status(403).json({
+            success: false,
+            data: null,
+            message: 'Bạn không có quyền xem ảnh minh chứng chỉ số điện/nước này.',
+          });
+        }
       } else if (asset.purpose === 'tickets' || asset.purpose === 'materials') {
         if (asset.ticketId !== null) {
           if (!asset.ticket) {

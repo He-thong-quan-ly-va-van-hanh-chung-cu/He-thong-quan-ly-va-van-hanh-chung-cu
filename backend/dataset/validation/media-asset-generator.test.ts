@@ -170,7 +170,7 @@ runTest('2.3 Danh sách mục đích Whitelist khớp trực tiếp BACKEND_WHIT
   assert.deepStrictEqual(
     Array.from(WHITELISTED_MEDIA_PURPOSES),
     Array.from(BACKEND_WHITELISTED_PURPOSES),
-    'Danh sách mục đích phải khớp trực tiếp [tickets, materials, announcements] của backend'
+    'Danh sách mục đích phải khớp trực tiếp [tickets, materials, announcements, utility_readings] của backend'
   );
 });
 
@@ -190,6 +190,11 @@ runTest('2.4 Phân quyền vai trò (RBAC) khớp trực tiếp BACKEND_PURPOSE_
     BACKEND_PURPOSE_ROLE_PERMISSIONS.announcements,
     'Quyền announcements khớp trực tiếp backend: BQL, ADMIN'
   );
+  assert.deepStrictEqual(
+    MEDIA_PURPOSE_ROLE_PERMISSIONS.utility_readings,
+    BACKEND_PURPOSE_ROLE_PERMISSIONS.utility_readings,
+    'Quyền utility_readings khớp trực tiếp backend: STAFF, ADMIN'
+  );
 });
 
 runTest('2.5 Chính sách phân phối CDN (Delivery Type) khớp trực tiếp BACKEND_DELIVERY_TYPE_BY_PURPOSE', () => {
@@ -207,6 +212,11 @@ runTest('2.5 Chính sách phân phối CDN (Delivery Type) khớp trực tiếp 
     MEDIA_DELIVERY_TYPE_BY_PURPOSE.materials,
     BACKEND_DELIVERY_TYPE_BY_PURPOSE.materials,
     'materials khớp trực tiếp backend: authenticated'
+  );
+  assert.strictEqual(
+    MEDIA_DELIVERY_TYPE_BY_PURPOSE.utility_readings,
+    BACKEND_DELIVERY_TYPE_BY_PURPOSE.utility_readings,
+    'utility_readings khớp trực tiếp backend: authenticated'
   );
 });
 

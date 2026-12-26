@@ -260,8 +260,8 @@ jobs:
             extra_seqs INT;
             inbound_members INT;
             outbound_members INT;
-            expected_tables TEXT[] := ARRAY['AuditLog', 'BuildingConfig', 'DepartmentPermission', 'EmergencyAlert', 'Feedback', 'IdempotencyRecord', 'Invoice', 'MediaAsset', 'Notification', 'Payment', 'Permission', 'RolePermission', 'Room', 'StaffProfile', 'Ticket', 'TicketHistory', 'TicketQuote', 'TicketQuoteLine', 'User', 'UserPermissionOverride', 'UserSession'];
-            expected_seqs TEXT[] := ARRAY['AuditLog_id_seq', 'DepartmentPermission_id_seq', 'EmergencyAlert_id_seq', 'Feedback_id_seq', 'IdempotencyRecord_id_seq', 'Invoice_id_seq', 'MediaAsset_id_seq', 'Notification_id_seq', 'Payment_id_seq', 'Permission_id_seq', 'RolePermission_id_seq', 'Room_id_seq', 'StaffProfile_id_seq', 'TicketHistory_id_seq', 'TicketQuoteLine_id_seq', 'TicketQuote_id_seq', 'Ticket_id_seq', 'UserPermissionOverride_id_seq', 'UserSession_id_seq', 'User_id_seq'];
+            expected_tables TEXT[] := ARRAY['AccountingPeriod', 'AuditLog', 'Budget', 'BuildingConfig', 'DepartmentPermission', 'EmergencyAlert', 'ExpenseVoucher', 'FeeTariff', 'Feedback', 'IdempotencyRecord', 'Invoice', 'InvoiceAdjustment', 'InvoiceLineItem', 'MediaAsset', 'Notification', 'Payment', 'PaymentReversal', 'Permission', 'RolePermission', 'Room', 'StaffProfile', 'Ticket', 'TicketHistory', 'TicketQuote', 'TicketQuoteLine', 'User', 'UserPermissionOverride', 'UserSession', 'UtilityMeter', 'UtilityReading'];
+            expected_seqs TEXT[] := ARRAY['AccountingPeriod_id_seq', 'AuditLog_id_seq', 'Budget_id_seq', 'DepartmentPermission_id_seq', 'EmergencyAlert_id_seq', 'ExpenseVoucher_id_seq', 'FeeTariff_id_seq', 'Feedback_id_seq', 'IdempotencyRecord_id_seq', 'InvoiceAdjustment_id_seq', 'InvoiceLineItem_id_seq', 'Invoice_id_seq', 'MediaAsset_id_seq', 'Notification_id_seq', 'PaymentReversal_id_seq', 'Payment_id_seq', 'Permission_id_seq', 'RolePermission_id_seq', 'Room_id_seq', 'StaffProfile_id_seq', 'TicketHistory_id_seq', 'TicketQuoteLine_id_seq', 'TicketQuote_id_seq', 'Ticket_id_seq', 'UserPermissionOverride_id_seq', 'UserSession_id_seq', 'User_id_seq', 'UtilityMeter_id_seq', 'UtilityReading_id_seq'];
             expected_checks TEXT[] := ARRAY[
               'Room_area_positive_check',
               'Ticket_rating_range_check',
@@ -282,7 +282,18 @@ jobs:
               'TicketQuote_totalAmount_non_negative_check',
               'TicketQuote_maker_checker_check',
               'TicketQuoteLine_amounts_valid_check',
-              'EmergencyAlert_false_alarm_note_check'
+              'EmergencyAlert_false_alarm_note_check',
+              'Invoice_kind_source_key_check',
+              'Invoice_total_non_negative_check',
+              'Invoice_maker_checker_check',
+              'InvoiceLineItem_amounts_valid_check',
+              'FeeTariff_valid_check',
+              'UtilityReading_valid_check',
+              'PaymentReversal_valid_check',
+              'InvoiceAdjustment_valid_check',
+              'ExpenseVoucher_valid_check',
+              'Budget_valid_check',
+              'AccountingPeriod_format_check'
             ];
             elem TEXT;
             tbl_owner TEXT;

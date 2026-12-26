@@ -22,6 +22,8 @@ export interface BuildingConfigValidationResult {
     bankAccountName?: string | null;
     defaultSlaHours?: Record<string, number> | null;
     approvalThresholds?: Record<string, number> | null;
+    allowPartialPayment?: boolean;
+    allowBillingNonOccupiedRooms?: boolean;
   };
 }
 
@@ -46,7 +48,15 @@ export async function getOrCreateBuildingConfig(dbClient: any = prisma) {
         bankAccountNo: null,
         bankAccountName: null,
         defaultSlaHours: { LOW: 72, MEDIUM: 48, HIGH: 24, URGENT: 4 },
-        approvalThresholds: { expenseAdminMax: 5000000, requireBqtAbove: 20000000 },
+        approvalThresholds: {
+          expenseAdminMax: 5000000,
+          requireBqtAbove: 20000000,
+          invoiceBqtAbove: 20000000,
+          adjustmentBqtAbove: 5000000,
+          reversalBqtAbove: 5000000,
+        },
+        allowPartialPayment: false,
+        allowBillingNonOccupiedRooms: false,
       },
     });
   }
@@ -77,6 +87,7 @@ export function sanitizePublicBuildingConfig(
           bankAccountName: config.bankAccountName,
         }
       : {}),
+    allowPartialPayment: Boolean(config.allowPartialPayment),
   };
 }
 
@@ -182,7 +193,7 @@ export function validateBuildingConfigInput(raw: any): BuildingConfigValidationR
       errors.push('Cấu hình ngưỡng phê duyệt không hợp lệ.');
     } else {
       const cleanThresh: Record<string, number> = {};
-      for (const k of ['expenseAdminMax', 'requireBqtAbove']) {
+      for (const k of ['expenseAdminMax', 'requireBqtAbove', 'invoiceBqtAbove', 'adjustmentBqtAbove', 'reversalBqtAbove']) {
         if (raw.approvalThresholds[k] !== undefined && raw.approvalThresholds[k] !== null && raw.approvalThresholds[k] !== '') {
           const v = Number(raw.approvalThresholds[k]);
           if (!Number.isFinite(v) || v < 0) {
@@ -193,6 +204,22 @@ export function validateBuildingConfigInput(raw: any): BuildingConfigValidationR
         }
       }
       parsed.approvalThresholds = cleanThresh;
+    }
+  }
+
+  if (raw.allowPartialPayment !== undefined) {
+    if (typeof raw.allowPartialPayment !== 'boolean') {
+      errors.push('Cờ allowPartialPayment phải là boolean (true/false).');
+    } else {
+      parsed.allowPartialPayment = raw.allowPartialPayment;
+    }
+  }
+
+  if (raw.allowBillingNonOccupiedRooms !== undefined) {
+    if (typeof raw.allowBillingNonOccupiedRooms !== 'boolean') {
+      errors.push('Cờ allowBillingNonOccupiedRooms phải là boolean (true/false).');
+    } else {
+      parsed.allowBillingNonOccupiedRooms = raw.allowBillingNonOccupiedRooms;
     }
   }
 
