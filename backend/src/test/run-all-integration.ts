@@ -5,7 +5,7 @@
 // Nguyên tắc: Chạy Safety Guard kiểm tra fail-closed TRƯỚC TIÊN,
 //             tuyệt đối không static import Prisma/Router trước khi Guard hoàn thành.
 // =========================================================================
-import { runSafetyGuard, ResourceTracker } from './integration-setup';
+import { runSafetyGuard, runCleanupSafetyGuard, ResourceTracker } from './integration-setup';
 
 async function main() {
   console.log('\n===================================================================');
@@ -15,7 +15,8 @@ async function main() {
   // BƯỚC 1: CHẠY SAFETY GUARD KIỂM TRA MÔI TRƯỜNG & KẾT NỐI (FAIL-CLOSED)
   console.log('🛡️  BƯỚC 1: Thực thi Safety Guard kiểm tra an toàn kết nối...');
   const prisma = await runSafetyGuard();
-  console.log('✅ Safety Guard xác thực thành công: Đang kết nối tới đúng PostgreSQL test container (apartment_test)!\n');
+  const cleanupPrisma = await runCleanupSafetyGuard();
+  console.log('✅ Safety Guard xác thực thành công: Đang kết nối tới đúng PostgreSQL test container (apartment_test) với runtime role (test_app_user) & cleanup role cô lập (test_cleanup_user)!\n');
 
   const tracker = new ResourceTracker();
   let totalPassed = 0;
@@ -136,7 +137,7 @@ async function main() {
     // BƯỚC 3: DỌN DẸP TOÀN BỘ FIXTURE DỮ LIỆU ĐÃ TẠO THEO THỨ TỰ KHÓA NGOẠI
     console.log('🧹 BƯỚC 3: Thực hiện dọn dẹp dữ liệu fixtures (Cleanup)...');
     try {
-      const cleanupSummary = await tracker.cleanup(prisma);
+      const cleanupSummary = await tracker.cleanup(prisma, cleanupPrisma);
       console.log(
         `✅ Cleanup hoàn tất: Đã xóa an toàn ${cleanupSummary.cleanedPayments} Payments, ${cleanupSummary.cleanedInvoices} Invoices, ${cleanupSummary.cleanedMediaAssets} MediaAssets, ${cleanupSummary.cleanedTickets} Tickets, ${cleanupSummary.cleanedFeedbacks} Feedbacks, ${cleanupSummary.cleanedNotifications} Notifications, ${cleanupSummary.cleanedUsers} Users, và ${cleanupSummary.cleanedRooms} Rooms do test tạo ra.`
       );
@@ -145,9 +146,14 @@ async function main() {
       totalFailed++;
     }
 
-    // Đóng kết nối Prisma
+    // Đóng kết nối Prisma (runtime & cleanup cô lập)
     try {
       await prisma.$disconnect();
+    } catch {
+      // Bỏ qua lỗi đóng kết nối
+    }
+    try {
+      await cleanupPrisma.$disconnect();
     } catch {
       // Bỏ qua lỗi đóng kết nối
     }

@@ -178,11 +178,14 @@ jobs:
 
           ADMIN_PW=$(openssl rand -hex 16)
           APP_PW=$(openssl rand -hex 16)
+          CLEANUP_PW=$(openssl rand -hex 16)
 
           echo "::add-mask::$ADMIN_PW"
           echo "::add-mask::$APP_PW"
+          echo "::add-mask::$CLEANUP_PW"
           echo "POSTGRES_PASSWORD=$ADMIN_PW" >> "$GITHUB_ENV"
           echo "POSTGRES_APP_PASSWORD=$APP_PW" >> "$GITHUB_ENV"
+          echo "POSTGRES_CLEANUP_PASSWORD=$CLEANUP_PW" >> "$GITHUB_ENV"
 
           POSTGRES_PORT="$POSTGRES_PORT" POSTGRES_PASSWORD="$ADMIN_PW" POSTGRES_APP_PASSWORD="$APP_PW" \
             docker compose -f docker-compose.test.yml -p "$COMPOSE_PROJECT_NAME" up -d
@@ -246,7 +249,21 @@ jobs:
           PGPASSWORD="${POSTGRES_PASSWORD}" psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p "${POSTGRES_PORT}" -U test_user -d apartment_test \
             -c 'REVOKE UPDATE, DELETE, TRUNCATE ON TABLE public."AuditLog" FROM test_app_user;'
           PGPASSWORD="${POSTGRES_PASSWORD}" psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p "${POSTGRES_PORT}" -U test_user -d apartment_test \
-            -c 'REVOKE UPDATE, TRUNCATE ON TABLE public."StockTransaction" FROM test_app_user;'
+            -c 'REVOKE UPDATE, DELETE, TRUNCATE ON TABLE public."StockTransaction" FROM test_app_user;'
+          PGPASSWORD="${POSTGRES_PASSWORD}" psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p "${POSTGRES_PORT}" -U test_user -d apartment_test <<-'EOSQL'
+          \getenv cleanup_pw POSTGRES_CLEANUP_PASSWORD
+          SELECT NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'test_cleanup_user') AS should_create_cleanup \gset
+          \if :should_create_cleanup
+            CREATE USER test_cleanup_user WITH PASSWORD :'cleanup_pw' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION LOGIN;
+          \else
+            ALTER USER test_cleanup_user WITH PASSWORD :'cleanup_pw' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION LOGIN;
+          \endif
+          GRANT CONNECT ON DATABASE apartment_test TO test_cleanup_user;
+          GRANT USAGE ON SCHEMA public TO test_cleanup_user;
+          GRANT SELECT, DELETE ON ALL TABLES IN SCHEMA public TO test_cleanup_user;
+          REVOKE ALL ON TABLE public."_prisma_migrations" FROM test_cleanup_user;
+          REVOKE ALL ON TABLE public."AuditLog" FROM test_cleanup_user;
+          EOSQL
 
       - name: 11. Run PL/pgSQL ACL Assertions (Fail-Closed)
         run: |
@@ -458,10 +475,13 @@ jobs:
                 END IF;
               ELSIF elem = 'StockTransaction' THEN
                 IF has_table_privilege('test_app_user', 'public."StockTransaction"', 'UPDATE') THEN
-                  RAISE EXCEPTION 'ACL CHECK FAILED: test_app_user must NOT have UPDATE on immutable ledger table StockTransaction';
+                  RAISE EXCEPTION 'ACL CHECK FAILED: test_app_user must NOT have UPDATE on append-only ledger table StockTransaction';
                 END IF;
-                IF NOT has_table_privilege('test_app_user', 'public."StockTransaction"', 'DELETE') THEN
-                  RAISE EXCEPTION 'ACL CHECK FAILED: missing DELETE on table StockTransaction (required for test teardown)';
+                IF has_table_privilege('test_app_user', 'public."StockTransaction"', 'DELETE') THEN
+                  RAISE EXCEPTION 'ACL CHECK FAILED: test_app_user must NOT have DELETE on append-only ledger table StockTransaction';
+                END IF;
+                IF has_table_privilege('test_app_user', 'public."StockTransaction"', 'TRUNCATE') THEN
+                  RAISE EXCEPTION 'ACL CHECK FAILED: test_app_user must NOT have TRUNCATE on append-only ledger table StockTransaction';
                 END IF;
               ELSE
                 IF NOT has_table_privilege('test_app_user', 'public.' || quote_ident(elem), 'UPDATE') THEN
@@ -533,6 +553,26 @@ jobs:
               RAISE EXCEPTION 'SCHEMA CHECK FAILED: expected % custom CHECK constraints in public schema, found %', array_length(expected_checks, 1), check_count;
             END IF;
 
+            -- 10. Isolated Test Cleanup Role Assertions
+            SELECT * INTO rec FROM pg_roles WHERE rolname = 'test_cleanup_user';
+            IF NOT FOUND THEN
+              RAISE EXCEPTION 'ACL CHECK FAILED: role test_cleanup_user does not exist';
+            END IF;
+            IF rec.rolsuper OR rec.rolcreatedb OR rec.rolcreaterole OR rec.rolreplication OR rec.rolbypassrls THEN
+              RAISE EXCEPTION 'ACL CHECK FAILED: test_cleanup_user must be non-superuser least-privilege role';
+            END IF;
+            IF NOT has_table_privilege('test_cleanup_user', 'public."StockTransaction"', 'DELETE') THEN
+              RAISE EXCEPTION 'ACL CHECK FAILED: test_cleanup_user must have DELETE on StockTransaction for fixture teardown';
+            END IF;
+            IF has_table_privilege('test_cleanup_user', 'public."_prisma_migrations"', 'SELECT')
+               OR has_table_privilege('test_cleanup_user', 'public."_prisma_migrations"', 'DELETE') THEN
+              RAISE EXCEPTION 'ACL CHECK FAILED: test_cleanup_user must have ZERO privileges on _prisma_migrations';
+            END IF;
+            IF has_table_privilege('test_cleanup_user', 'public."AuditLog"', 'SELECT')
+               OR has_table_privilege('test_cleanup_user', 'public."AuditLog"', 'DELETE') THEN
+              RAISE EXCEPTION 'ACL CHECK FAILED: test_cleanup_user must have ZERO privileges on AuditLog';
+            END IF;
+
             RAISE NOTICE 'SUCCESS: All PostgreSQL Least-Privilege ACL Assertions & CHECK Constraints PASSED.';
           END $$;
           EOSQL
@@ -549,6 +589,7 @@ jobs:
         run: |
           set -euo pipefail
           DATABASE_URL="postgresql://test_app_user:${POSTGRES_APP_PASSWORD}@127.0.0.1:${POSTGRES_PORT}/apartment_test?schema=public" \
+            TEST_CLEANUP_DATABASE_URL="postgresql://test_cleanup_user:${POSTGRES_CLEANUP_PASSWORD}@127.0.0.1:${POSTGRES_PORT}/apartment_test?schema=public" \
             npm run test:integration
 
       - name: 14. Teardown Isolated Test Container

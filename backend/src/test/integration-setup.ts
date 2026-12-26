@@ -7,6 +7,7 @@
 import crypto from 'crypto';
 import { URL } from 'url';
 import jwt from 'jsonwebtoken';
+import { PrismaClient } from '@prisma/client';
 
 /**
  * Tạo JWT kèm `sid` và lưu bản ghi UserSession thật trên PostgreSQL test.
@@ -224,7 +225,7 @@ export class ResourceTracker {
    * 5. User (phụ thuộc Room qua roomId)
    * 6. Room (gốc của quan hệ)
    */
-  async cleanup(prisma: any): Promise<{
+  async cleanup(prisma: any, cleanupPrisma?: any): Promise<{
     cleanedPayments: number;
     cleanedInvoices: number;
     cleanedMediaAssets: number;
@@ -235,6 +236,7 @@ export class ResourceTracker {
     cleanedRooms: number;
     failed: any[];
   }> {
+    const db = cleanupPrisma ?? prisma;
     const failed: any[] = [];
     let cleanedPayments = 0;
     let cleanedInvoices = 0;
@@ -245,52 +247,52 @@ export class ResourceTracker {
     let cleanedRooms = 0;
 
     // -1. Prompt 6 tables (strict reverse FK hierarchy)
-    if (this.contractExpiryReminderIds.length > 0 && typeof prisma.contractExpiryReminder?.deleteMany === 'function') {
-      try { await prisma.contractExpiryReminder.deleteMany({ where: { id: { in: this.contractExpiryReminderIds } } }); } catch (err: any) { failed.push({ type: 'ContractExpiryReminder', id: 'batch', error: err.message }); }
+    if (this.contractExpiryReminderIds.length > 0 && typeof db.contractExpiryReminder?.deleteMany === 'function') {
+      try { await db.contractExpiryReminder.deleteMany({ where: { id: { in: this.contractExpiryReminderIds } } }); } catch (err: any) { failed.push({ type: 'ContractExpiryReminder', id: 'batch', error: err.message }); }
     }
-    if (this.stockTransactionIds.length > 0 && typeof prisma.stockTransaction?.deleteMany === 'function') {
-      try { await prisma.stockTransaction.deleteMany({ where: { id: { in: this.stockTransactionIds } } }); } catch (err: any) { failed.push({ type: 'StockTransaction', id: 'batch', error: err.message }); }
+    if (this.stockTransactionIds.length > 0 && typeof db.stockTransaction?.deleteMany === 'function') {
+      try { await db.stockTransaction.deleteMany({ where: { id: { in: this.stockTransactionIds } } }); } catch (err: any) { failed.push({ type: 'StockTransaction', id: 'batch', error: err.message }); }
     }
-    if (this.maintenanceRunIds.length > 0 && typeof prisma.preventiveMaintenanceRun?.deleteMany === 'function') {
-      try { await prisma.preventiveMaintenanceRun.deleteMany({ where: { id: { in: this.maintenanceRunIds } } }); } catch (err: any) { failed.push({ type: 'PreventiveMaintenanceRun', id: 'batch', error: err.message }); }
+    if (this.maintenanceRunIds.length > 0 && typeof db.preventiveMaintenanceRun?.deleteMany === 'function') {
+      try { await db.preventiveMaintenanceRun.deleteMany({ where: { id: { in: this.maintenanceRunIds } } }); } catch (err: any) { failed.push({ type: 'PreventiveMaintenanceRun', id: 'batch', error: err.message }); }
     }
-    if (this.workOrderIds.length > 0 && typeof prisma.workOrder?.deleteMany === 'function') {
-      try { await prisma.workOrder.deleteMany({ where: { id: { in: this.workOrderIds } } }); } catch (err: any) { failed.push({ type: 'WorkOrder', id: 'batch', error: err.message }); }
+    if (this.workOrderIds.length > 0 && typeof db.workOrder?.deleteMany === 'function') {
+      try { await db.workOrder.deleteMany({ where: { id: { in: this.workOrderIds } } }); } catch (err: any) { failed.push({ type: 'WorkOrder', id: 'batch', error: err.message }); }
     }
-    if (this.maintenancePlanIds.length > 0 && typeof prisma.preventiveMaintenancePlan?.deleteMany === 'function') {
-      try { await prisma.preventiveMaintenancePlan.deleteMany({ where: { id: { in: this.maintenancePlanIds } } }); } catch (err: any) { failed.push({ type: 'PreventiveMaintenancePlan', id: 'batch', error: err.message }); }
+    if (this.maintenancePlanIds.length > 0 && typeof db.preventiveMaintenancePlan?.deleteMany === 'function') {
+      try { await db.preventiveMaintenancePlan.deleteMany({ where: { id: { in: this.maintenancePlanIds } } }); } catch (err: any) { failed.push({ type: 'PreventiveMaintenancePlan', id: 'batch', error: err.message }); }
     }
-    if (this.contractIds.length > 0 && typeof prisma.contract?.deleteMany === 'function') {
-      try { await prisma.contract.deleteMany({ where: { id: { in: this.contractIds } } }); } catch (err: any) { failed.push({ type: 'Contract', id: 'batch', error: err.message }); }
+    if (this.contractIds.length > 0 && typeof db.contract?.deleteMany === 'function') {
+      try { await db.contract.deleteMany({ where: { id: { in: this.contractIds } } }); } catch (err: any) { failed.push({ type: 'Contract', id: 'batch', error: err.message }); }
     }
-    if (this.assetIds.length > 0 && typeof prisma.asset?.deleteMany === 'function') {
-      try { await prisma.asset.deleteMany({ where: { id: { in: this.assetIds } } }); } catch (err: any) { failed.push({ type: 'Asset', id: 'batch', error: err.message }); }
+    if (this.assetIds.length > 0 && typeof db.asset?.deleteMany === 'function') {
+      try { await db.asset.deleteMany({ where: { id: { in: this.assetIds } } }); } catch (err: any) { failed.push({ type: 'Asset', id: 'batch', error: err.message }); }
     }
-    if (this.inventoryItemIds.length > 0 && typeof prisma.inventoryItem?.deleteMany === 'function') {
-      try { await prisma.inventoryItem.deleteMany({ where: { id: { in: this.inventoryItemIds } } }); } catch (err: any) { failed.push({ type: 'InventoryItem', id: 'batch', error: err.message }); }
+    if (this.inventoryItemIds.length > 0 && typeof db.inventoryItem?.deleteMany === 'function') {
+      try { await db.inventoryItem.deleteMany({ where: { id: { in: this.inventoryItemIds } } }); } catch (err: any) { failed.push({ type: 'InventoryItem', id: 'batch', error: err.message }); }
     }
-    if (this.vendorIds.length > 0 && typeof prisma.vendor?.deleteMany === 'function') {
-      try { await prisma.vendor.deleteMany({ where: { id: { in: this.vendorIds } } }); } catch (err: any) { failed.push({ type: 'Vendor', id: 'batch', error: err.message }); }
+    if (this.vendorIds.length > 0 && typeof db.vendor?.deleteMany === 'function') {
+      try { await db.vendor.deleteMany({ where: { id: { in: this.vendorIds } } }); } catch (err: any) { failed.push({ type: 'Vendor', id: 'batch', error: err.message }); }
     }
 
     // 0. Prompt 5 tables referencing MediaAsset / HouseholdMember / Room / User
-    if (this.buildingDocumentIds.length > 0 && typeof prisma.buildingDocument?.deleteMany === 'function') {
+    if (this.buildingDocumentIds.length > 0 && typeof db.buildingDocument?.deleteMany === 'function') {
       try {
-        await prisma.buildingDocument.deleteMany({ where: { id: { in: this.buildingDocumentIds } } });
+        await db.buildingDocument.deleteMany({ where: { id: { in: this.buildingDocumentIds } } });
       } catch (err: any) {
         failed.push({ type: 'BuildingDocument', id: 'batch', error: err.message });
       }
     }
-    if (this.vehicleIds.length > 0 && typeof prisma.vehicle?.deleteMany === 'function') {
+    if (this.vehicleIds.length > 0 && typeof db.vehicle?.deleteMany === 'function') {
       try {
-        await prisma.vehicle.deleteMany({ where: { id: { in: this.vehicleIds } } });
+        await db.vehicle.deleteMany({ where: { id: { in: this.vehicleIds } } });
       } catch (err: any) {
         failed.push({ type: 'Vehicle', id: 'batch', error: err.message });
       }
     }
-    if (this.householdMemberIds.length > 0 && typeof prisma.householdMember?.deleteMany === 'function') {
+    if (this.householdMemberIds.length > 0 && typeof db.householdMember?.deleteMany === 'function') {
       try {
-        await prisma.householdMember.deleteMany({ where: { id: { in: this.householdMemberIds } } });
+        await db.householdMember.deleteMany({ where: { id: { in: this.householdMemberIds } } });
       } catch (err: any) {
         failed.push({ type: 'HouseholdMember', id: 'batch', error: err.message });
       }
@@ -299,7 +301,7 @@ export class ResourceTracker {
     // 1. Xóa Payments trước
     for (const id of [...this.paymentIds].reverse()) {
       try {
-        await prisma.payment.delete({ where: { id } });
+        await db.payment.delete({ where: { id } });
         cleanedPayments++;
       } catch (err: any) {
         if (err.code !== 'P2025') {
@@ -311,7 +313,7 @@ export class ResourceTracker {
     // 2. Xóa Invoices tiếp theo
     for (const id of [...this.invoiceIds].reverse()) {
       try {
-        await prisma.invoice.delete({ where: { id } });
+        await db.invoice.delete({ where: { id } });
         cleanedInvoices++;
       } catch (err: any) {
         if (err.code !== 'P2025') {
@@ -324,7 +326,7 @@ export class ResourceTracker {
     let cleanedMediaAssets = 0;
     for (const id of [...this.mediaAssetIds].reverse()) {
       try {
-        await prisma.mediaAsset.delete({ where: { id } });
+        await db.mediaAsset.delete({ where: { id } });
         cleanedMediaAssets++;
       } catch (err: any) {
         if (err.code !== 'P2025') {
@@ -336,13 +338,13 @@ export class ResourceTracker {
     // 3. Xóa Tickets trước khi xóa User và Room
     for (const id of [...this.ticketIds].reverse()) {
       try {
-        await prisma.ticket.delete({ where: { id } });
+        await db.ticket.delete({ where: { id } });
         cleanedTickets++;
       } catch (err: any) {
-        if (err.code === 'P2003' && typeof prisma.mediaAsset?.deleteMany === 'function') {
+        if (err.code === 'P2003' && typeof db.mediaAsset?.deleteMany === 'function') {
           try {
-            await prisma.mediaAsset.deleteMany({ where: { ticketId: id } });
-            await prisma.ticket.delete({ where: { id } });
+            await db.mediaAsset.deleteMany({ where: { ticketId: id } });
+            await db.ticket.delete({ where: { id } });
             cleanedTickets++;
           } catch (retryErr: any) {
             if (retryErr.code !== 'P2025') {
@@ -358,7 +360,7 @@ export class ResourceTracker {
     // 4. Xóa Feedbacks trước khi xóa User và Room
     for (const id of [...this.feedbackIds].reverse()) {
       try {
-        await prisma.feedback.delete({ where: { id } });
+        await db.feedback.delete({ where: { id } });
         cleanedFeedbacks++;
       } catch (err: any) {
         if (err.code !== 'P2025') {
@@ -370,7 +372,7 @@ export class ResourceTracker {
     // 5. Xóa Notifications trước khi xóa User
     for (const id of [...this.notificationIds].reverse()) {
       try {
-        await prisma.notification.delete({ where: { id } });
+        await db.notification.delete({ where: { id } });
         cleanedNotifications++;
       } catch (err: any) {
         if (err.code !== 'P2025') {
@@ -381,65 +383,65 @@ export class ResourceTracker {
 
     // 5.5 Xóa EmergencyAlert, TicketQuote, IdempotencyRecord, UserSession, UserPermissionOverride, StaffProfile
     // (KHÔNG bao giờ xóa AuditLog vì AuditLog là bảng append-only bị REVOKE DELETE ở DB!)
-    if (this.emergencyAlertIds.length > 0 && typeof prisma.emergencyAlert?.deleteMany === 'function') {
+    if (this.emergencyAlertIds.length > 0 && typeof db.emergencyAlert?.deleteMany === 'function') {
       try {
-        await prisma.emergencyAlert.deleteMany({ where: { id: { in: this.emergencyAlertIds } } });
+        await db.emergencyAlert.deleteMany({ where: { id: { in: this.emergencyAlertIds } } });
       } catch (err: any) {
         failed.push({ type: 'EmergencyAlert', id: 'batch', error: err.message });
       }
     }
-    if (this.ticketQuoteIds.length > 0 && typeof prisma.ticketQuote?.deleteMany === 'function') {
+    if (this.ticketQuoteIds.length > 0 && typeof db.ticketQuote?.deleteMany === 'function') {
       try {
-        await prisma.ticketQuote.deleteMany({ where: { id: { in: this.ticketQuoteIds } } });
+        await db.ticketQuote.deleteMany({ where: { id: { in: this.ticketQuoteIds } } });
       } catch (err: any) {
         failed.push({ type: 'TicketQuote', id: 'batch', error: err.message });
       }
     }
     if (this.userIds.length > 0) {
-      if (typeof prisma.emergencyAlert?.deleteMany === 'function') {
+      if (typeof db.emergencyAlert?.deleteMany === 'function') {
         try {
-          await prisma.emergencyAlert.deleteMany({ where: { triggeredById: { in: this.userIds } } });
+          await db.emergencyAlert.deleteMany({ where: { triggeredById: { in: this.userIds } } });
         } catch (err: any) {
           failed.push({ type: 'EmergencyAlert', id: 'byUser', error: err.message });
         }
       }
-      if (typeof prisma.ticketQuote?.deleteMany === 'function') {
+      if (typeof db.ticketQuote?.deleteMany === 'function') {
         try {
-          await prisma.ticketQuote.deleteMany({ where: { createdById: { in: this.userIds } } });
+          await db.ticketQuote.deleteMany({ where: { createdById: { in: this.userIds } } });
         } catch (err: any) {
           failed.push({ type: 'TicketQuote', id: 'byUser', error: err.message });
         }
       }
-      if (typeof prisma.idempotencyRecord?.deleteMany === 'function') {
+      if (typeof db.idempotencyRecord?.deleteMany === 'function') {
         try {
-          await prisma.idempotencyRecord.deleteMany({
+          await db.idempotencyRecord.deleteMany({
             where: { userId: { in: this.userIds } },
           });
         } catch (err: any) {
           failed.push({ type: 'IdempotencyRecord', id: 'batch', error: err.message });
         }
       }
-      if (typeof prisma.userSession?.deleteMany === 'function') {
+      if (typeof db.userSession?.deleteMany === 'function') {
         try {
-          await prisma.userSession.deleteMany({
+          await db.userSession.deleteMany({
             where: { userId: { in: this.userIds } },
           });
         } catch (err: any) {
           failed.push({ type: 'UserSession', id: 'batch', error: err.message });
         }
       }
-      if (typeof prisma.userPermissionOverride?.deleteMany === 'function') {
+      if (typeof db.userPermissionOverride?.deleteMany === 'function') {
         try {
-          await prisma.userPermissionOverride.deleteMany({
+          await db.userPermissionOverride.deleteMany({
             where: { OR: [{ userId: { in: this.userIds } }, { grantedById: { in: this.userIds } }] },
           });
         } catch (err: any) {
           failed.push({ type: 'UserPermissionOverride', id: 'batch', error: err.message });
         }
       }
-      if (typeof prisma.staffProfile?.deleteMany === 'function') {
+      if (typeof db.staffProfile?.deleteMany === 'function') {
         try {
-          await prisma.staffProfile.deleteMany({
+          await db.staffProfile.deleteMany({
             where: { userId: { in: this.userIds } },
           });
         } catch (err: any) {
@@ -451,36 +453,36 @@ export class ResourceTracker {
     // 6. Xóa Users
     for (const id of [...this.userIds].reverse()) {
       try {
-        await prisma.user.delete({ where: { id } });
+        await db.user.delete({ where: { id } });
         cleanedUsers++;
       } catch (err: any) {
         if (err.code === 'P2003') {
           try {
-            if (typeof prisma.idempotencyRecord?.deleteMany === 'function') {
-              await prisma.idempotencyRecord.deleteMany({ where: { userId: id } });
+            if (typeof db.idempotencyRecord?.deleteMany === 'function') {
+              await db.idempotencyRecord.deleteMany({ where: { userId: id } });
             }
-            if (typeof prisma.userSession?.deleteMany === 'function') {
-              await prisma.userSession.deleteMany({ where: { userId: id } });
+            if (typeof db.userSession?.deleteMany === 'function') {
+              await db.userSession.deleteMany({ where: { userId: id } });
             }
-            if (typeof prisma.userPermissionOverride?.deleteMany === 'function') {
-              await prisma.userPermissionOverride.deleteMany({ where: { OR: [{ userId: id }, { grantedById: id }] } });
+            if (typeof db.userPermissionOverride?.deleteMany === 'function') {
+              await db.userPermissionOverride.deleteMany({ where: { OR: [{ userId: id }, { grantedById: id }] } });
             }
-            if (typeof prisma.staffProfile?.deleteMany === 'function') {
-              await prisma.staffProfile.deleteMany({ where: { userId: id } });
+            if (typeof db.staffProfile?.deleteMany === 'function') {
+              await db.staffProfile.deleteMany({ where: { userId: id } });
             }
-            if (typeof prisma.mediaAsset?.deleteMany === 'function') {
-              await prisma.mediaAsset.deleteMany({ where: { OR: [{ uploaderId: id }, { ticket: { residentId: id } }] } });
+            if (typeof db.mediaAsset?.deleteMany === 'function') {
+              await db.mediaAsset.deleteMany({ where: { OR: [{ uploaderId: id }, { ticket: { residentId: id } }] } });
             }
-            if (typeof prisma.ticket?.deleteMany === 'function') {
-              await prisma.ticket.deleteMany({ where: { residentId: id } });
+            if (typeof db.ticket?.deleteMany === 'function') {
+              await db.ticket.deleteMany({ where: { residentId: id } });
             }
-            if (typeof prisma.feedback?.deleteMany === 'function') {
-              await prisma.feedback.deleteMany({ where: { residentId: id } });
+            if (typeof db.feedback?.deleteMany === 'function') {
+              await db.feedback.deleteMany({ where: { residentId: id } });
             }
-            if (typeof prisma.notification?.deleteMany === 'function') {
-              await prisma.notification.deleteMany({ where: { authorId: id } });
+            if (typeof db.notification?.deleteMany === 'function') {
+              await db.notification.deleteMany({ where: { authorId: id } });
             }
-            await prisma.user.delete({ where: { id } });
+            await db.user.delete({ where: { id } });
             cleanedUsers++;
           } catch (retryErr: any) {
             if (retryErr.code !== 'P2025') {
@@ -496,30 +498,30 @@ export class ResourceTracker {
     // 7. Xóa Rooms sau cùng
     for (const id of [...this.roomIds].reverse()) {
       try {
-        await prisma.room.delete({ where: { id } });
+        await db.room.delete({ where: { id } });
         cleanedRooms++;
       } catch (err: any) {
         if (err.code === 'P2003') {
           try {
-            if (typeof prisma.payment?.deleteMany === 'function') {
-              await prisma.payment.deleteMany({ where: { invoice: { roomId: id } } });
+            if (typeof db.payment?.deleteMany === 'function') {
+              await db.payment.deleteMany({ where: { invoice: { roomId: id } } });
             }
-            if (typeof prisma.invoice?.deleteMany === 'function') {
-              await prisma.invoice.deleteMany({ where: { roomId: id } });
+            if (typeof db.invoice?.deleteMany === 'function') {
+              await db.invoice.deleteMany({ where: { roomId: id } });
             }
-            if (typeof prisma.mediaAsset?.deleteMany === 'function') {
-              await prisma.mediaAsset.deleteMany({ where: { ticket: { roomId: id } } });
+            if (typeof db.mediaAsset?.deleteMany === 'function') {
+              await db.mediaAsset.deleteMany({ where: { ticket: { roomId: id } } });
             }
-            if (typeof prisma.ticket?.deleteMany === 'function') {
-              await prisma.ticket.deleteMany({ where: { roomId: id } });
+            if (typeof db.ticket?.deleteMany === 'function') {
+              await db.ticket.deleteMany({ where: { roomId: id } });
             }
-            if (typeof prisma.feedback?.deleteMany === 'function') {
-              await prisma.feedback.deleteMany({ where: { roomId: id } });
+            if (typeof db.feedback?.deleteMany === 'function') {
+              await db.feedback.deleteMany({ where: { roomId: id } });
             }
-            if (typeof prisma.user?.deleteMany === 'function') {
-              await prisma.user.deleteMany({ where: { roomId: id } });
+            if (typeof db.user?.deleteMany === 'function') {
+              await db.user.deleteMany({ where: { roomId: id } });
             }
-            await prisma.room.delete({ where: { id } });
+            await db.room.delete({ where: { id } });
             cleanedRooms++;
           } catch (retryErr: any) {
             if (retryErr.code !== 'P2025') {
@@ -532,6 +534,15 @@ export class ResourceTracker {
       }
     }
 
+    this.contractExpiryReminderIds = [];
+    this.stockTransactionIds = [];
+    this.maintenanceRunIds = [];
+    this.workOrderIds = [];
+    this.maintenancePlanIds = [];
+    this.contractIds = [];
+    this.assetIds = [];
+    this.inventoryItemIds = [];
+    this.vendorIds = [];
     this.paymentIds = [];
     this.invoiceIds = [];
     this.mediaAssetIds = [];
@@ -650,4 +661,67 @@ export async function runSafetyGuard(): Promise<any> {
   }
 
   return prisma;
+}
+
+/**
+ * Isolated Test Cleanup Safety Guard (Fail-Closed):
+ * CHỈ dùng riêng trong test harness để dọn fixture trên các bảng append-only (StockTransaction, SecurityLog).
+ * KHÔNG BAO GIỜ import/sử dụng trong runtime HTTP application code.
+ */
+export async function runCleanupSafetyGuard(): Promise<PrismaClient> {
+  const rawUrl = process.env.TEST_CLEANUP_DATABASE_URL;
+  if (!rawUrl || typeof rawUrl !== 'string' || !rawUrl.trim() || rawUrl !== rawUrl.trim()) {
+    console.error('❌ [CLEANUP SAFETY GUARD FAILED]: TEST_CLEANUP_DATABASE_URL chưa được thiết lập hợp lệ!');
+    process.exit(1);
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    console.error('❌ [CLEANUP SAFETY GUARD FAILED]: TEST_CLEANUP_DATABASE_URL không đúng định dạng URL!');
+    process.exit(1);
+  }
+
+  const expectedPort = (process.env.POSTGRES_PORT || '5432').trim();
+  const isProtocolValid = parsed.protocol === 'postgresql:' || parsed.protocol === 'postgres:';
+  const isHostValid = parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost';
+  const isPortValid = parsed.port === expectedPort;
+  const isDatabaseValid = parsed.pathname === '/apartment_test';
+  const isUserValid = parsed.username === 'test_cleanup_user';
+  const schemaValues = parsed.searchParams.getAll('schema');
+  const searchKeys = Array.from(parsed.searchParams.keys());
+  const isSchemaValid = schemaValues.length === 1 && schemaValues[0] === 'public' && searchKeys.every((k) => k === 'schema');
+
+  if (!isProtocolValid || !isHostValid || !isPortValid || !isDatabaseValid || !isUserValid || !isSchemaValid) {
+    console.error('❌ [CLEANUP SAFETY GUARD FAILED]: Cấu hình kết nối cleanup KHÔNG khớp với role cô lập test_cleanup_user!');
+    process.exit(1);
+  }
+
+  const cleanupPrisma = new PrismaClient({
+    datasources: { db: { url: rawUrl } },
+  });
+
+  try {
+    await cleanupPrisma.$connect();
+    const rows = await cleanupPrisma.$queryRaw<Array<{ current_database: string; current_user: string; is_superuser: boolean }>>`
+      SELECT current_database(), current_user, (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) AS is_superuser;
+    `;
+    const liveDb = rows[0]?.current_database;
+    const liveUser = rows[0]?.current_user;
+    const isSuperuser = rows[0]?.is_superuser;
+    if (liveDb !== 'apartment_test' || liveUser !== 'test_cleanup_user' || isSuperuser === true) {
+      console.error(
+        `❌ [CLEANUP SAFETY GUARD FAILED]: Kết nối cleanup không hợp lệ (DB=${liveDb}, User=${liveUser}, Superuser=${isSuperuser})`
+      );
+      await cleanupPrisma.$disconnect();
+      process.exit(1);
+    }
+  } catch (err: any) {
+    console.error('❌ [CLEANUP SAFETY GUARD FAILED]: Không thể kết nối test_cleanup_user:', err.message);
+    try { await cleanupPrisma.$disconnect(); } catch {}
+    process.exit(1);
+  }
+
+  return cleanupPrisma;
 }

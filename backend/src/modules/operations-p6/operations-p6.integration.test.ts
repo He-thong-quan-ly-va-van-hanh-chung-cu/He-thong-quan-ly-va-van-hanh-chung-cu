@@ -433,8 +433,10 @@ export async function runOperationsP6IntegrationTests(
       'P6-INV-5: RETURN (+1) & ADJUSTMENT DECREASE (-1) keep exact balance 3.000'
     );
 
-    // DB-level immutability: test_app_user must NOT be allowed to UPDATE StockTransaction!
+    // DB-level immutability: test_app_user must NOT be allowed to UPDATE, DELETE, or TRUNCATE StockTransaction!
     let updateBlocked = false;
+    let deleteBlocked = false;
+    let truncateBlocked = false;
     try {
       await prisma.stockTransaction.update({
         where: { id: initTxs[0].id },
@@ -443,7 +445,21 @@ export async function runOperationsP6IntegrationTests(
     } catch {
       updateBlocked = true;
     }
-    assert(updateBlocked, 'P6-INV-6: PostgreSQL ACL blocks UPDATE on immutable StockTransaction ledger');
+    try {
+      await prisma.stockTransaction.delete({ where: { id: initTxs[0].id } });
+    } catch {
+      deleteBlocked = true;
+    }
+    try {
+      await prisma.$executeRawUnsafe('TRUNCATE TABLE public."StockTransaction"');
+    } catch {
+      truncateBlocked = true;
+    }
+    assert(
+      updateBlocked && deleteBlocked && truncateBlocked,
+      'P6-INV-6: PostgreSQL ACL blocks UPDATE, DELETE & TRUNCATE on append-only StockTransaction ledger',
+      `update=${updateBlocked} delete=${deleteBlocked} truncate=${truncateBlocked}`
+    );
 
     // Complete run & pause plan -> verify Asset history & retire succeeds cleanly
     await callApi({ method: 'POST', path: `/maintenance/runs/${runId}/complete`, token: tech1.token, body: { result: 'Hoàn tất OK' } });
