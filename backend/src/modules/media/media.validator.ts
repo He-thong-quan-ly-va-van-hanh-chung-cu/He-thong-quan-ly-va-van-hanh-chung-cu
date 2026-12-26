@@ -85,6 +85,18 @@ export function validateSignatureRequest(body: any): { isValid: boolean; data?: 
       error: 'Ảnh tài sản tòa nhà (assets) chỉ chấp nhận định dạng ảnh (image).',
     };
   }
+  if (normalizedPurpose === 'checklists' && resolvedResourceType !== 'image') {
+    return {
+      isValid: false,
+      error: 'Ảnh minh chứng checklist (checklists) chỉ chấp nhận định dạng ảnh (image).',
+    };
+  }
+  if (normalizedPurpose === 'security_logs' && resolvedResourceType === 'raw') {
+    return {
+      isValid: false,
+      error: 'Minh chứng nhật ký an ninh (security_logs) chỉ chấp nhận ảnh (image) hoặc video (video).',
+    };
+  }
 
   // 5. Kiểm tra ticketId nếu có
   let resolvedTicketId: number | undefined;

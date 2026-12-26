@@ -420,6 +420,78 @@ enum ContractReminderType {
   EXPIRED
 }
 
+// 7a. Trạng thái lịch ca trực (Prompt 7/10)
+enum ShiftScheduleStatus {
+  PLANNED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+// 7b. Trạng thái phân công nhân sự trong ca trực
+enum ShiftAssignmentStatus {
+  ASSIGNED
+  CHECKED_IN
+  CHECKED_OUT
+  ABSENT
+  REPLACED
+}
+
+// 7c. Trạng thái mẫu checklist
+enum ChecklistTemplateStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+// 7d. Trạng thái lượt thực hiện checklist
+enum ChecklistRunStatus {
+  SCHEDULED
+  IN_PROGRESS
+  SUBMITTED
+  REVIEWED
+  CANCELLED
+}
+
+// 7e. Kết quả từng mục checklist
+enum ChecklistItemResult {
+  PENDING
+  PASS
+  FAIL
+  NOT_APPLICABLE
+}
+
+// 7f. Trạng thái khách ra vào
+enum VisitorStatus {
+  EXPECTED
+  APPROVED
+  CHECKED_IN
+  CHECKED_OUT
+  DENIED
+  NO_SHOW
+  CANCELLED
+}
+
+// 7g. Loại sự kiện nhật ký an ninh (append-only)
+enum SecurityLogEventType {
+  PATROL_CHECKPOINT
+  INCIDENT_REPORTED
+  INCIDENT_FOLLOW_UP
+  INCIDENT_RESOLVED
+  SHIFT_HANDOVER
+  ACCESS_EXCEPTION
+  VEHICLE_VERIFICATION
+  OTHER
+}
+
+// 7h. Mức độ nghiêm trọng sự kiện an ninh
+enum SecurityLogSeverity {
+  INFO
+  WARNING
+  HIGH
+  CRITICAL
+}
+
 // ==========================================
 // 1. BẢNG CĂN HỘ / PHÒNG
 // ==========================================
@@ -448,6 +520,7 @@ model Room {
   householdMembers HouseholdMember[]
   vehicles         Vehicle[]
   assets           Asset[]           @relation("RoomAssets")
+  visitorLogs      VisitorLog[]      @relation("HostRoomVisitors")
 
   @@index([isArchived, status])
   @@index([type])
@@ -548,6 +621,25 @@ model User {
   createdContracts          Contract[]                  @relation("CreatedContracts")
   approvedContracts         Contract[]                  @relation("ApprovedContracts")
   terminatedContracts       Contract[]                  @relation("TerminatedContracts")
+
+  // Quan hệ Vận hành, Ca trực, Checklist, Khách & Nhật ký An ninh (Prompt 7/10)
+  createdShiftSchedules      ShiftSchedule[]     @relation("CreatedShiftSchedules")
+  updatedShiftSchedules      ShiftSchedule[]     @relation("UpdatedShiftSchedules")
+  shiftAssignments           ShiftAssignment[]   @relation("UserShiftAssignments")
+  shiftCheckInsPerformed     ShiftAssignment[]   @relation("ShiftCheckInBy")
+  shiftCheckOutsPerformed    ShiftAssignment[]   @relation("ShiftCheckOutBy")
+  createdChecklistTemplates  ChecklistTemplate[] @relation("CreatedChecklistTemplates")
+  updatedChecklistTemplates  ChecklistTemplate[] @relation("UpdatedChecklistTemplates")
+  assignedChecklistRuns      ChecklistRun[]      @relation("AssignedChecklistRuns")
+  reviewedChecklistRuns      ChecklistRun[]      @relation("ReviewedChecklistRuns")
+  checkedChecklistRunItems   ChecklistRunItem[]  @relation("CheckedChecklistRunItems")
+  hostedVisitors             VisitorLog[]        @relation("HostedVisitors")
+  registeredVisitors         VisitorLog[]        @relation("RegisteredVisitors")
+  visitorCheckInsPerformed   VisitorLog[]        @relation("VisitorCheckInBy")
+  visitorCheckOutsPerformed  VisitorLog[]        @relation("VisitorCheckOutBy")
+  recordedSecurityLogs       SecurityLog[]       @relation("RecordedSecurityLogs")
+  reviewedSecurityLogs       SecurityLog[]       @relation("ReviewedSecurityLogs")
+  handoverRecipientLogs      SecurityLog[]       @relation("HandoverRecipientLogs")
 
   @@index([role, department, isActive])
   @@index([role, isApproved])
@@ -761,6 +853,8 @@ model MediaAsset {
 
   utilityReadingPhotos UtilityReading[]   @relation("UtilityReadingPhoto")
   buildingDocuments    BuildingDocument[] @relation("DocumentMediaAsset")
+  checklistRunItems    ChecklistRunItem[] @relation("ChecklistEvidenceMedia")
+  securityLogs         SecurityLog[]      @relation("SecurityLogMedia")
 
   @@index([uploaderId])
   @@index([purpose, ticketId])
@@ -1050,6 +1144,8 @@ model EmergencyAlert {
   @@index([type, status])
   @@index([triggeredById, createdAt])
   @@index([roomId])
+
+  securityLogs SecurityLog[] @relation("SecurityLogEmergencyAlert")
 }
 
 // ==========================================
@@ -1365,6 +1461,8 @@ model Vehicle {
   @@index([normalizedPlate])
   @@index([status, effectiveFrom, revokedAt])
   @@index([registeredById])
+
+  visitorLogs VisitorLog[] @relation("VisitorLinkedVehicle")
 }
 
 // ==========================================
@@ -1690,4 +1788,261 @@ model ContractExpiryReminder {
 
   @@unique([contractId, reminderType])
   @@index([reminderType, sentAt])
+}
+
+// ==========================================
+// 43. LỊCH CA TRỰC (SHIFT SCHEDULE) — Prompt 7/10
+// ==========================================
+model ShiftSchedule {
+  id          Int                 @id @default(autoincrement())
+  shiftCode   String              @unique
+  title       String
+  department  StaffDepartment
+  shiftDate   DateTime
+  startsAt    DateTime
+  endsAt      DateTime
+  status      ShiftScheduleStatus @default(PLANNED)
+  notes       String?
+  createdById Int
+  createdBy   User                @relation("CreatedShiftSchedules", fields: [createdById], references: [id], onDelete: Restrict)
+  updatedById Int?
+  updatedBy   User?               @relation("UpdatedShiftSchedules", fields: [updatedById], references: [id], onDelete: SetNull)
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+
+  assignments ShiftAssignment[]
+
+  @@index([department, shiftDate])
+  @@index([status, startsAt, endsAt])
+}
+
+// ==========================================
+// 44. PHÂN CÔNG NHÂN SỰ CA TRỰC (SHIFT ASSIGNMENT) — Prompt 7/10
+// ==========================================
+model ShiftAssignment {
+  id              Int                   @id @default(autoincrement())
+  shiftScheduleId Int
+  shiftSchedule   ShiftSchedule         @relation(fields: [shiftScheduleId], references: [id], onDelete: Restrict)
+  userId          Int
+  user            User                  @relation("UserShiftAssignments", fields: [userId], references: [id], onDelete: Restrict)
+  assignedRole    String                @default("MEMBER")
+  status          ShiftAssignmentStatus @default(ASSIGNED)
+  checkedInAt     DateTime?
+  checkedOutAt    DateTime?
+  checkInById     Int?
+  checkInBy       User?                 @relation("ShiftCheckInBy", fields: [checkInById], references: [id], onDelete: SetNull)
+  checkOutById    Int?
+  checkOutBy      User?                 @relation("ShiftCheckOutBy", fields: [checkOutById], references: [id], onDelete: SetNull)
+  overrideReason  String?
+  notes           String?
+  createdAt       DateTime              @default(now())
+  updatedAt       DateTime              @updatedAt
+
+  checklistRuns ChecklistRun[]
+  securityLogs  SecurityLog[]
+
+  @@unique([shiftScheduleId, userId])
+  @@index([userId, status])
+  @@index([shiftScheduleId, status])
+}
+
+// ==========================================
+// 45. MẪU CHECKLIST VẬN HÀNH (CHECKLIST TEMPLATE) — Prompt 7/10
+// ==========================================
+model ChecklistTemplate {
+  id                 Int                     @id @default(autoincrement())
+  templateCode       String
+  version            Int                     @default(1)
+  previousTemplateId Int?
+  previousTemplate   ChecklistTemplate?      @relation("ChecklistTemplateVersions", fields: [previousTemplateId], references: [id], onDelete: SetNull)
+  nextVersions       ChecklistTemplate[]     @relation("ChecklistTemplateVersions")
+  name               String
+  description        String?
+  category           String
+  department         StaffDepartment
+  location           String?
+  frequency          MaintenanceFrequency    @default(DAILY)
+  status             ChecklistTemplateStatus @default(DRAFT)
+  createdById        Int
+  createdBy          User                    @relation("CreatedChecklistTemplates", fields: [createdById], references: [id], onDelete: Restrict)
+  updatedById        Int?
+  updatedBy          User?                   @relation("UpdatedChecklistTemplates", fields: [updatedById], references: [id], onDelete: SetNull)
+  publishedAt        DateTime?
+  createdAt          DateTime                @default(now())
+  updatedAt          DateTime                @updatedAt
+
+  items ChecklistTemplateItem[]
+  runs  ChecklistRun[]
+
+  @@unique([templateCode, version])
+  @@index([status, department])
+  @@index([previousTemplateId])
+}
+
+// ==========================================
+// 46. MỤC MẪU CHECKLIST (CHECKLIST TEMPLATE ITEM) — Prompt 7/10
+// ==========================================
+model ChecklistTemplateItem {
+  id                          Int               @id @default(autoincrement())
+  templateId                  Int
+  template                    ChecklistTemplate @relation(fields: [templateId], references: [id], onDelete: Restrict)
+  orderIndex                  Int
+  title                       String
+  instruction                 String?
+  isRequired                  Boolean           @default(true)
+  requiresNoteOnFailure       Boolean           @default(true)
+  requiresEvidenceOnFailure   Boolean           @default(false)
+  createdAt                   DateTime          @default(now())
+
+  runItems ChecklistRunItem[]
+
+  @@unique([templateId, orderIndex])
+}
+
+// ==========================================
+// 47. LƯỢT THỰC HIỆN CHECKLIST (CHECKLIST RUN) — Prompt 7/10
+// ==========================================
+model ChecklistRun {
+  id                 Int                @id @default(autoincrement())
+  runNumber          String             @unique
+  templateId         Int
+  template           ChecklistTemplate  @relation(fields: [templateId], references: [id], onDelete: Restrict)
+  templateVersion    Int
+  scheduleKey        String
+  location           String?
+  scheduledFor       DateTime
+  startedAt          DateTime?
+  submittedAt        DateTime?
+  reviewedAt         DateTime?
+  assignedDepartment StaffDepartment
+  assignedUserId     Int?
+  assignedUser       User?              @relation("AssignedChecklistRuns", fields: [assignedUserId], references: [id], onDelete: SetNull)
+  shiftAssignmentId  Int?
+  shiftAssignment    ShiftAssignment?   @relation(fields: [shiftAssignmentId], references: [id], onDelete: SetNull)
+  status             ChecklistRunStatus @default(SCHEDULED)
+  completionNotes    String?
+  reviewedById       Int?
+  reviewedBy         User?              @relation("ReviewedChecklistRuns", fields: [reviewedById], references: [id], onDelete: SetNull)
+  reopenReason       String?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  items ChecklistRunItem[]
+
+  @@unique([templateId, scheduleKey])
+  @@index([assignedDepartment, status])
+  @@index([assignedUserId, status])
+  @@index([scheduledFor, status])
+  @@index([shiftAssignmentId])
+}
+
+// ==========================================
+// 48. KẾT QUẢ MỤC CHECKLIST (SNAPSHOT) — Prompt 7/10
+// ==========================================
+model ChecklistRunItem {
+  id                          Int                    @id @default(autoincrement())
+  checklistRunId              Int
+  checklistRun                ChecklistRun           @relation(fields: [checklistRunId], references: [id], onDelete: Restrict)
+  templateItemId              Int?
+  templateItem                ChecklistTemplateItem? @relation(fields: [templateItemId], references: [id], onDelete: SetNull)
+  orderIndex                  Int
+  titleSnapshot               String
+  instructionSnapshot         String?
+  isRequiredSnapshot          Boolean                @default(true)
+  requiresNoteOnFailure       Boolean                @default(true)
+  requiresEvidenceOnFailure   Boolean                @default(false)
+  result                      ChecklistItemResult    @default(PENDING)
+  notes                       String?
+  checkedById                 Int?
+  checkedBy                   User?                  @relation("CheckedChecklistRunItems", fields: [checkedById], references: [id], onDelete: SetNull)
+  checkedAt                   DateTime?
+  evidenceMediaAssetId        Int?
+  evidenceMediaAsset          MediaAsset?            @relation("ChecklistEvidenceMedia", fields: [evidenceMediaAssetId], references: [id], onDelete: Restrict)
+  createdAt                   DateTime               @default(now())
+  updatedAt                   DateTime               @updatedAt
+
+  @@unique([checklistRunId, orderIndex])
+  @@index([evidenceMediaAssetId])
+}
+
+// ==========================================
+// 49. NHẬT KÝ KHÁCH RA / VÀO (VISITOR LOG) — Prompt 7/10
+// ==========================================
+model VisitorLog {
+  id                     Int           @id @default(autoincrement())
+  visitorCode            String        @unique
+  fullName               String
+  phone                  String?
+  company                String?
+  purpose                String
+  hostRoomId             Int?
+  hostRoom               Room?         @relation("HostRoomVisitors", fields: [hostRoomId], references: [id], onDelete: Restrict)
+  hostResidentId         Int?
+  hostResident           User?         @relation("HostedVisitors", fields: [hostResidentId], references: [id], onDelete: Restrict)
+  expectedAt             DateTime?
+  checkedInAt            DateTime?
+  checkedOutAt           DateTime?
+  registeredById         Int
+  registeredBy           User          @relation("RegisteredVisitors", fields: [registeredById], references: [id], onDelete: Restrict)
+  checkInById            Int?
+  checkInBy              User?         @relation("VisitorCheckInBy", fields: [checkInById], references: [id], onDelete: SetNull)
+  checkOutById           Int?
+  checkOutBy             User?         @relation("VisitorCheckOutBy", fields: [checkOutById], references: [id], onDelete: SetNull)
+  status                 VisitorStatus @default(EXPECTED)
+  vehiclePlate           String?
+  normalizedVehiclePlate String?
+  linkedVehicleId        Int?
+  linkedVehicle          Vehicle?      @relation("VisitorLinkedVehicle", fields: [linkedVehicleId], references: [id], onDelete: SetNull)
+  denialReason           String?
+  notes                  String?
+  createdAt              DateTime      @default(now())
+  updatedAt              DateTime      @updatedAt
+
+  securityLogs SecurityLog[]
+
+  @@index([status, expectedAt])
+  @@index([hostRoomId, status])
+  @@index([normalizedVehiclePlate])
+  @@index([checkedInAt, checkedOutAt])
+}
+
+// ==========================================
+// 50. NHẬT KÝ AN NINH & TUẦN TRA (APPEND-ONLY) — Prompt 7/10
+// ==========================================
+model SecurityLog {
+  id                  Int                  @id @default(autoincrement())
+  logNumber           String               @unique
+  eventType           SecurityLogEventType
+  severity            SecurityLogSeverity  @default(INFO)
+  occurredAt          DateTime             @default(now())
+  location            String
+  checkpointCode      String?
+  description         String
+  actionTaken         String?
+  isSensitive         Boolean              @default(false)
+  shiftAssignmentId   Int?
+  shiftAssignment     ShiftAssignment?     @relation(fields: [shiftAssignmentId], references: [id], onDelete: Restrict)
+  relatedVisitorLogId Int?
+  relatedVisitorLog   VisitorLog?          @relation(fields: [relatedVisitorLogId], references: [id], onDelete: Restrict)
+  relatedAlertId      Int?
+  relatedAlert        EmergencyAlert?      @relation("SecurityLogEmergencyAlert", fields: [relatedAlertId], references: [id], onDelete: SetNull)
+  relatedLogId        Int?
+  relatedLog          SecurityLog?         @relation("SecurityLogChain", fields: [relatedLogId], references: [id], onDelete: Restrict)
+  followUpLogs        SecurityLog[]        @relation("SecurityLogChain")
+  handoverRecipientId Int?
+  handoverRecipient   User?                @relation("HandoverRecipientLogs", fields: [handoverRecipientId], references: [id], onDelete: Restrict)
+  recordedById        Int
+  recordedBy          User                 @relation("RecordedSecurityLogs", fields: [recordedById], references: [id], onDelete: Restrict)
+  reviewedById        Int?
+  reviewedBy          User?                @relation("ReviewedSecurityLogs", fields: [reviewedById], references: [id], onDelete: SetNull)
+  mediaAssetId        Int?
+  mediaAsset          MediaAsset?          @relation("SecurityLogMedia", fields: [mediaAssetId], references: [id], onDelete: Restrict)
+  createdAt           DateTime             @default(now())
+
+  @@index([eventType, occurredAt])
+  @@index([severity, occurredAt])
+  @@index([shiftAssignmentId])
+  @@index([relatedLogId])
+  @@index([recordedById])
+  @@index([checkpointCode, occurredAt])
 }

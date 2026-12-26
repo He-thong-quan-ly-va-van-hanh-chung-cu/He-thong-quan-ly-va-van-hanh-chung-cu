@@ -144,6 +144,32 @@ export const PERMISSION_CATALOG: PermissionDefinition[] = [
   { key: 'contracts.approve', module: 'contracts', action: 'approve', description: 'Phê duyệt hoặc từ chối hợp đồng (Maker-Checker)', isSensitive: true },
   { key: 'contracts.terminate', module: 'contracts', action: 'terminate', description: 'Chấm dứt hợp đồng đang hiệu lực', isSensitive: true },
   { key: 'media.upload_assets', module: 'media', action: 'upload_assets', description: 'Tải ảnh tài sản tòa nhà lên kho lưu trữ bảo mật', isSensitive: false },
+  // Prompt 7/10: Shifts, Checklists, Visitors & Security Logs (25 new -> 150 total)
+  { key: 'shifts.view', module: 'shifts', action: 'view', description: 'Xem lịch trực và phân công ca trực', isSensitive: false },
+  { key: 'shifts.manage', module: 'shifts', action: 'manage', description: 'Tạo, cập nhật và hủy lịch ca trực', isSensitive: false },
+  { key: 'shifts.assign', module: 'shifts', action: 'assign', description: 'Phân công và gỡ phân công nhân sự ca trực', isSensitive: false },
+  { key: 'shifts.check_in', module: 'shifts', action: 'check_in', description: 'Điểm danh vào ca trực', isSensitive: false },
+  { key: 'shifts.check_out', module: 'shifts', action: 'check_out', description: 'Điểm danh ra ca trực', isSensitive: false },
+  { key: 'shifts.handover', module: 'shifts', action: 'handover', description: 'Thực hiện bàn giao ca trực', isSensitive: false },
+  { key: 'shifts.override_attendance', module: 'shifts', action: 'override_attendance', description: 'Điều chỉnh/điểm danh hộ ca trực kèm lý do bắt buộc', isSensitive: true },
+  { key: 'checklists.view', module: 'checklists', action: 'view', description: 'Xem mẫu và lượt thực hiện checklist vận hành', isSensitive: false },
+  { key: 'checklists.manage_templates', module: 'checklists', action: 'manage_templates', description: 'Tạo, cập nhật, phát hành và lưu trữ mẫu checklist', isSensitive: false },
+  { key: 'checklists.execute', module: 'checklists', action: 'execute', description: 'Thực hiện, cập nhật kết quả và nộp checklist', isSensitive: false },
+  { key: 'checklists.review', module: 'checklists', action: 'review', description: 'Duyệt kết quả checklist đã nộp', isSensitive: false },
+  { key: 'checklists.reopen', module: 'checklists', action: 'reopen', description: 'Mở lại checklist đã duyệt kèm lý do bắt buộc', isSensitive: true },
+  { key: 'visitors.view', module: 'visitors', action: 'view', description: 'Xem danh sách khách ra vào (ẩn số điện thoại)', isSensitive: false },
+  { key: 'visitors.register', module: 'visitors', action: 'register', description: 'Đăng ký khách dự kiến đến tòa nhà', isSensitive: false },
+  { key: 'visitors.approve', module: 'visitors', action: 'approve', description: 'Xác nhận/duyệt yêu cầu khách đến', isSensitive: false },
+  { key: 'visitors.check_in', module: 'visitors', action: 'check_in', description: 'Ghi nhận khách vào cổng (check-in)', isSensitive: false },
+  { key: 'visitors.check_out', module: 'visitors', action: 'check_out', description: 'Ghi nhận khách rời tòa nhà (check-out)', isSensitive: false },
+  { key: 'visitors.deny', module: 'visitors', action: 'deny', description: 'Từ chối khách vào cổng hoặc đánh dấu không đến', isSensitive: true },
+  { key: 'visitors.view_contact', module: 'visitors', action: 'view_contact', description: 'Xem số điện thoại liên hệ của khách', isSensitive: true },
+  { key: 'visitors.verify_vehicle', module: 'visitors', action: 'verify_vehicle', description: 'Xác minh biển số xe khách với danh sách phương tiện cư dân', isSensitive: false },
+  { key: 'security_logs.view', module: 'security_logs', action: 'view', description: 'Xem nhật ký tuần tra và sự cố an ninh (bản thường)', isSensitive: false },
+  { key: 'security_logs.create', module: 'security_logs', action: 'create', description: 'Ghi nhận nhật ký tuần tra và báo cáo sự cố an ninh', isSensitive: false },
+  { key: 'security_logs.review', module: 'security_logs', action: 'review', description: 'Ghi nhận theo dõi tiếp theo cho sự cố an ninh', isSensitive: false },
+  { key: 'security_logs.resolve', module: 'security_logs', action: 'resolve', description: 'Đóng/giải quyết sự cố an ninh', isSensitive: true },
+  { key: 'security_logs.view_sensitive', module: 'security_logs', action: 'view_sensitive', description: 'Xem nhật ký và minh chứng an ninh nhạy cảm', isSensitive: true },
 ];
 
 export const PERMISSION_KEY_SET = new Set(PERMISSION_CATALOG.map((p) => p.key));
@@ -190,6 +216,10 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<Role, string[]> = {
     'inventory.view', 'inventory.adjust',
     'vendors.view', 'vendors.view_contact',
     'contracts.view', 'contracts.approve', 'contracts.terminate',
+    'shifts.view', 'shifts.override_attendance',
+    'checklists.view', 'checklists.reopen',
+    'visitors.view', 'visitors.view_contact',
+    'security_logs.view', 'security_logs.view_sensitive',
   ],
   [Role.STAFF]: [], // Luôn lấy theo DEFAULT_DEPARTMENT_PERMISSIONS[department]
   [Role.RESIDENT]: [
@@ -232,6 +262,10 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<Role, string[]> = {
     'inventory.view',
     'vendors.view',
     'contracts.view', 'contracts.approve', 'contracts.terminate',
+    'shifts.view',
+    'checklists.view',
+    'visitors.view',
+    'security_logs.view',
   ],
 };
 
@@ -260,6 +294,9 @@ export const DEFAULT_DEPARTMENT_PERMISSIONS: Record<StaffDepartment, string[]> =
     'documents.view', 'documents.manage', 'documents.publish',
     'media.upload_documents',
     'assets.view', 'maintenance.view', 'vendors.view',
+    'shifts.view', 'shifts.check_in', 'shifts.check_out', 'shifts.handover',
+    'checklists.view', 'checklists.execute',
+    'visitors.view', 'visitors.register', 'visitors.approve', 'visitors.check_in', 'visitors.check_out', 'visitors.deny', 'visitors.view_contact', 'visitors.verify_vehicle',
   ],
   [StaffDepartment.TECHNICAL]: [
     'staff.view', 'rooms.view',
@@ -278,6 +315,8 @@ export const DEFAULT_DEPARTMENT_PERMISSIONS: Record<StaffDepartment, string[]> =
     'inventory.view', 'inventory.manage', 'inventory.receipt', 'inventory.issue',
     'vendors.view',
     'media.upload_assets',
+    'shifts.view', 'shifts.check_in', 'shifts.check_out', 'shifts.handover',
+    'checklists.view', 'checklists.execute',
   ],
   [StaffDepartment.SECURITY]: [
     'staff.view', 'rooms.view', 'residents.view',
@@ -285,6 +324,10 @@ export const DEFAULT_DEPARTMENT_PERMISSIONS: Record<StaffDepartment, string[]> =
     'emergency.view', 'emergency.acknowledge', 'emergency.respond', 'emergency.resolve',
     'households.view', 'vehicles.view', 'documents.view',
     'assets.view', 'vendors.view',
+    'shifts.view', 'shifts.check_in', 'shifts.check_out', 'shifts.handover',
+    'checklists.view', 'checklists.execute',
+    'visitors.view', 'visitors.register', 'visitors.approve', 'visitors.check_in', 'visitors.check_out', 'visitors.deny', 'visitors.view_contact', 'visitors.verify_vehicle',
+    'security_logs.view', 'security_logs.create', 'security_logs.review', 'security_logs.resolve', 'security_logs.view_sensitive',
   ],
   [StaffDepartment.ACCOUNTING]: [
     'staff.view', 'rooms.view', 'residents.view',
@@ -323,6 +366,10 @@ export const DEFAULT_DEPARTMENT_PERMISSIONS: Record<StaffDepartment, string[]> =
     'vendors.view', 'vendors.view_contact', 'vendors.manage',
     'contracts.view', 'contracts.create',
     'media.upload_assets',
+    'shifts.view', 'shifts.manage', 'shifts.assign', 'shifts.check_in', 'shifts.check_out', 'shifts.handover', 'shifts.override_attendance',
+    'checklists.view', 'checklists.manage_templates', 'checklists.execute', 'checklists.review', 'checklists.reopen',
+    'visitors.view', 'visitors.verify_vehicle',
+    'security_logs.view',
   ],
   [StaffDepartment.OTHER]: [
     'staff.view', 'notifications.view', 'sessions.manage_own',

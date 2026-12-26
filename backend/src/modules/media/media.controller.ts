@@ -309,6 +309,38 @@ router.get('/access/:publicId(*)', mediaAccessRateLimiter, async (req: Request, 
             message: 'Bạn không có quyền xem ảnh tài sản nội bộ của tòa nhà.',
           });
         }
+      } else if (asset.purpose === 'checklists') {
+        if (
+          currentUser.role === Role.RESIDENT ||
+          (!userHasPermission(principal, 'checklists.view') &&
+            !userHasPermission(principal, 'checklists.execute') &&
+            !userHasPermission(principal, 'checklists.review'))
+        ) {
+          return res.status(403).json({
+            success: false,
+            data: null,
+            message: 'Bạn không có quyền xem minh chứng checklist nội bộ.',
+          });
+        }
+      } else if (asset.purpose === 'security_logs') {
+        if (currentUser.role === Role.RESIDENT || !userHasPermission(principal, 'security_logs.view')) {
+          return res.status(403).json({
+            success: false,
+            data: null,
+            message: 'Bạn không có quyền xem minh chứng nhật ký an ninh.',
+          });
+        }
+        const linkedLogs = await prisma.securityLog.findMany({
+          where: { mediaAssetId: asset.id },
+          select: { isSensitive: true },
+        });
+        if (linkedLogs.some((l) => l.isSensitive) && !userHasPermission(principal, 'security_logs.view_sensitive')) {
+          return res.status(403).json({
+            success: false,
+            data: null,
+            message: 'Bạn không có quyền xem minh chứng an ninh nhạy cảm.',
+          });
+        }
       } else if (asset.purpose === 'utility_readings') {
         const canInspectMeterPhotos =
           asset.uploaderId === currentUser.id ||

@@ -381,3 +381,61 @@ export async function verifyAssetMediaOwnership(options: {
 
   return { isValid: true, assetId: asset.id };
 }
+
+/**
+ * 8. XÁC MINH ẢNH MINH CHỨNG CHECKLIST (purpose = 'checklists')
+ */
+export async function verifyChecklistEvidenceMedia(options: {
+  mediaAssetId: number;
+  userId: number;
+  allowExistingSharedByPermission?: boolean;
+  dbClient?: any;
+}): Promise<{ isValid: boolean; error?: string; assetId?: number }> {
+  const client = options.dbClient ?? prisma;
+  if (!Number.isInteger(options.mediaAssetId) || options.mediaAssetId <= 0) {
+    return { isValid: false, error: 'Mã ảnh minh chứng checklist (evidenceMediaAssetId) không hợp lệ.' };
+  }
+  const asset = await client.mediaAsset.findUnique({
+    where: { id: options.mediaAssetId },
+    select: { id: true, uploaderId: true, purpose: true, resourceType: true, isConfirmed: true, ticketId: true },
+  });
+  if (!asset) return { isValid: false, error: 'Không tìm thấy ảnh minh chứng checklist đã xác minh.' };
+  if (!asset.isConfirmed) return { isValid: false, error: 'Ảnh minh chứng checklist chưa xác nhận (/api/media/confirm).' };
+  if (asset.purpose !== 'checklists') return { isValid: false, error: 'Tệp đính kèm không thuộc mục đích checklists.' };
+  if (asset.resourceType !== 'image') return { isValid: false, error: 'Minh chứng checklist chỉ chấp nhận tệp ảnh (image).' };
+  if (asset.ticketId !== null) return { isValid: false, error: 'Tệp này đang liên kết với phiếu sự cố.' };
+  if (!options.allowExistingSharedByPermission && asset.uploaderId !== options.userId) {
+    return { isValid: false, error: 'Bạn không được phép dùng ảnh minh chứng checklist do người khác tải lên.' };
+  }
+  return { isValid: true, assetId: asset.id };
+}
+
+/**
+ * 9. XÁC MINH MINH CHỨNG NHẬT KÝ AN NINH (purpose = 'security_logs')
+ */
+export async function verifySecurityLogMedia(options: {
+  mediaAssetId: number;
+  userId: number;
+  allowExistingSharedByPermission?: boolean;
+  dbClient?: any;
+}): Promise<{ isValid: boolean; error?: string; assetId?: number }> {
+  const client = options.dbClient ?? prisma;
+  if (!Number.isInteger(options.mediaAssetId) || options.mediaAssetId <= 0) {
+    return { isValid: false, error: 'Mã minh chứng an ninh (mediaAssetId) không hợp lệ.' };
+  }
+  const asset = await client.mediaAsset.findUnique({
+    where: { id: options.mediaAssetId },
+    select: { id: true, uploaderId: true, purpose: true, resourceType: true, isConfirmed: true, ticketId: true },
+  });
+  if (!asset) return { isValid: false, error: 'Không tìm thấy minh chứng an ninh đã xác minh.' };
+  if (!asset.isConfirmed) return { isValid: false, error: 'Minh chứng an ninh chưa xác nhận (/api/media/confirm).' };
+  if (asset.purpose !== 'security_logs') return { isValid: false, error: 'Tệp đính kèm không thuộc mục đích security_logs.' };
+  if (!['image', 'video'].includes(asset.resourceType)) {
+    return { isValid: false, error: 'Minh chứng an ninh chỉ chấp nhận ảnh (image) hoặc video (video).' };
+  }
+  if (asset.ticketId !== null) return { isValid: false, error: 'Tệp này đang liên kết với phiếu sự cố.' };
+  if (!options.allowExistingSharedByPermission && asset.uploaderId !== options.userId) {
+    return { isValid: false, error: 'Bạn không được phép dùng minh chứng an ninh do người khác tải lên.' };
+  }
+  return { isValid: true, assetId: asset.id };
+}
