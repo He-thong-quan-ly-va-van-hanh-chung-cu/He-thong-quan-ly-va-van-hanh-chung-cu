@@ -217,6 +217,43 @@ export const MENU_ITEMS: MenuItem[] = [
     group: 'Tài sản & Đối tác',
     badgeIcon: '',
   },
+  // Nhóm Vận hành ca trực, Checklist & An ninh (Prompt 7/10)
+  {
+    title: 'Lịch trực & Bàn giao',
+    path: '/operations/shifts',
+    roles: ['ADMIN', 'STAFF', 'BQT'],
+    requiredAnyPermissions: ['shifts.view', 'shifts.manage', 'shifts.assign'],
+    accent: 'indigo',
+    group: 'Ca trực & An ninh',
+    badgeIcon: '',
+  },
+  {
+    title: 'Checklist vận hành',
+    path: '/operations/checklists',
+    roles: ['ADMIN', 'STAFF', 'BQT'],
+    requiredAnyPermissions: ['checklists.view', 'checklists.manage_templates', 'checklists.execute'],
+    accent: 'cyan',
+    group: 'Ca trực & An ninh',
+    badgeIcon: '',
+  },
+  {
+    title: 'Khách ra / vào',
+    path: '/security/visitors',
+    roles: ['ADMIN', 'STAFF', 'BQT'],
+    requiredAnyPermissions: ['visitors.view', 'visitors.register', 'visitors.check_in'],
+    accent: 'amber',
+    group: 'Ca trực & An ninh',
+    badgeIcon: '',
+  },
+  {
+    title: 'Tuần tra & An ninh',
+    path: '/security/patrols',
+    roles: ['ADMIN', 'STAFF', 'BQT'],
+    requiredAnyPermissions: ['security_logs.view', 'security_logs.create'],
+    accent: 'rose',
+    group: 'Ca trực & An ninh',
+    badgeIcon: '',
+  },
   // Nhóm Tài chính & Giao tiếp
   {
     title: 'Tổng quan tài chính',

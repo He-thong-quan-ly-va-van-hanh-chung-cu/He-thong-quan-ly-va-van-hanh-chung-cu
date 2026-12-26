@@ -250,6 +250,8 @@ jobs:
             -c 'REVOKE UPDATE, DELETE, TRUNCATE ON TABLE public."AuditLog" FROM test_app_user;'
           PGPASSWORD="${POSTGRES_PASSWORD}" psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p "${POSTGRES_PORT}" -U test_user -d apartment_test \
             -c 'REVOKE UPDATE, DELETE, TRUNCATE ON TABLE public."StockTransaction" FROM test_app_user;'
+          PGPASSWORD="${POSTGRES_PASSWORD}" psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p "${POSTGRES_PORT}" -U test_user -d apartment_test \
+            -c 'REVOKE UPDATE, DELETE, TRUNCATE ON TABLE public."SecurityLog" FROM test_app_user;'
           PGPASSWORD="${POSTGRES_PASSWORD}" psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p "${POSTGRES_PORT}" -U test_user -d apartment_test <<-'EOSQL'
           \getenv cleanup_pw POSTGRES_CLEANUP_PASSWORD
           SELECT NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'test_cleanup_user') AS should_create_cleanup \gset
@@ -279,8 +281,8 @@ jobs:
             extra_seqs INT;
             inbound_members INT;
             outbound_members INT;
-            expected_tables TEXT[] := ARRAY['AccountingPeriod', 'Asset', 'AuditLog', 'Budget', 'BuildingConfig', 'BuildingDocument', 'Contract', 'ContractExpiryReminder', 'DepartmentPermission', 'EmergencyAlert', 'ExpenseVoucher', 'FeeTariff', 'Feedback', 'HouseholdMember', 'IdempotencyRecord', 'InventoryItem', 'Invoice', 'InvoiceAdjustment', 'InvoiceLineItem', 'MediaAsset', 'Notification', 'Payment', 'PaymentReversal', 'Permission', 'PreventiveMaintenancePlan', 'PreventiveMaintenanceRun', 'RolePermission', 'Room', 'StaffProfile', 'StockTransaction', 'Ticket', 'TicketHistory', 'TicketQuote', 'TicketQuoteLine', 'User', 'UserPermissionOverride', 'UserSession', 'UtilityMeter', 'UtilityReading', 'Vehicle', 'Vendor', 'WorkOrder'];
-            expected_seqs TEXT[] := ARRAY['AccountingPeriod_id_seq', 'Asset_id_seq', 'AuditLog_id_seq', 'Budget_id_seq', 'BuildingDocument_id_seq', 'ContractExpiryReminder_id_seq', 'Contract_id_seq', 'DepartmentPermission_id_seq', 'EmergencyAlert_id_seq', 'ExpenseVoucher_id_seq', 'FeeTariff_id_seq', 'Feedback_id_seq', 'HouseholdMember_id_seq', 'IdempotencyRecord_id_seq', 'InventoryItem_id_seq', 'InvoiceAdjustment_id_seq', 'InvoiceLineItem_id_seq', 'Invoice_id_seq', 'MediaAsset_id_seq', 'Notification_id_seq', 'PaymentReversal_id_seq', 'Payment_id_seq', 'Permission_id_seq', 'PreventiveMaintenancePlan_id_seq', 'PreventiveMaintenanceRun_id_seq', 'RolePermission_id_seq', 'Room_id_seq', 'StaffProfile_id_seq', 'StockTransaction_id_seq', 'TicketHistory_id_seq', 'TicketQuoteLine_id_seq', 'TicketQuote_id_seq', 'Ticket_id_seq', 'UserPermissionOverride_id_seq', 'UserSession_id_seq', 'User_id_seq', 'UtilityMeter_id_seq', 'UtilityReading_id_seq', 'Vehicle_id_seq', 'Vendor_id_seq', 'WorkOrder_id_seq'];
+            expected_tables TEXT[] := ARRAY['AccountingPeriod', 'Asset', 'AuditLog', 'Budget', 'BuildingConfig', 'BuildingDocument', 'ChecklistRun', 'ChecklistRunItem', 'ChecklistTemplate', 'ChecklistTemplateItem', 'Contract', 'ContractExpiryReminder', 'DepartmentPermission', 'EmergencyAlert', 'ExpenseVoucher', 'FeeTariff', 'Feedback', 'HouseholdMember', 'IdempotencyRecord', 'InventoryItem', 'Invoice', 'InvoiceAdjustment', 'InvoiceLineItem', 'MediaAsset', 'Notification', 'Payment', 'PaymentReversal', 'Permission', 'PreventiveMaintenancePlan', 'PreventiveMaintenanceRun', 'RolePermission', 'Room', 'SecurityLog', 'ShiftAssignment', 'ShiftSchedule', 'StaffProfile', 'StockTransaction', 'Ticket', 'TicketHistory', 'TicketQuote', 'TicketQuoteLine', 'User', 'UserPermissionOverride', 'UserSession', 'UtilityMeter', 'UtilityReading', 'Vehicle', 'Vendor', 'VisitorLog', 'WorkOrder'];
+            expected_seqs TEXT[] := ARRAY['AccountingPeriod_id_seq', 'Asset_id_seq', 'AuditLog_id_seq', 'Budget_id_seq', 'BuildingDocument_id_seq', 'ChecklistRunItem_id_seq', 'ChecklistRun_id_seq', 'ChecklistTemplateItem_id_seq', 'ChecklistTemplate_id_seq', 'ContractExpiryReminder_id_seq', 'Contract_id_seq', 'DepartmentPermission_id_seq', 'EmergencyAlert_id_seq', 'ExpenseVoucher_id_seq', 'FeeTariff_id_seq', 'Feedback_id_seq', 'HouseholdMember_id_seq', 'IdempotencyRecord_id_seq', 'InventoryItem_id_seq', 'InvoiceAdjustment_id_seq', 'InvoiceLineItem_id_seq', 'Invoice_id_seq', 'MediaAsset_id_seq', 'Notification_id_seq', 'PaymentReversal_id_seq', 'Payment_id_seq', 'Permission_id_seq', 'PreventiveMaintenancePlan_id_seq', 'PreventiveMaintenanceRun_id_seq', 'RolePermission_id_seq', 'Room_id_seq', 'SecurityLog_id_seq', 'ShiftAssignment_id_seq', 'ShiftSchedule_id_seq', 'StaffProfile_id_seq', 'StockTransaction_id_seq', 'TicketHistory_id_seq', 'TicketQuoteLine_id_seq', 'TicketQuote_id_seq', 'Ticket_id_seq', 'UserPermissionOverride_id_seq', 'UserSession_id_seq', 'User_id_seq', 'UtilityMeter_id_seq', 'UtilityReading_id_seq', 'Vehicle_id_seq', 'Vendor_id_seq', 'VisitorLog_id_seq', 'WorkOrder_id_seq'];
             expected_checks TEXT[] := ARRAY[
               'Room_area_positive_check',
               'Ticket_rating_range_check',
@@ -328,7 +330,15 @@ jobs:
               'StockTransaction_valid_check',
               'Contract_dates_and_value_check',
               'Contract_maker_checker_check',
-              'Contract_termination_check'
+              'Contract_termination_check',
+              'ShiftSchedule_valid_check',
+              'ShiftAssignment_attendance_check',
+              'ChecklistTemplate_valid_check',
+              'ChecklistTemplateItem_valid_check',
+              'ChecklistRun_valid_check',
+              'ChecklistRunItem_valid_check',
+              'VisitorLog_valid_check',
+              'SecurityLog_valid_check'
             ];
             elem TEXT;
             tbl_owner TEXT;
@@ -425,8 +435,8 @@ jobs:
 
             -- 7. Application Tables catalog & privilege checks
             SELECT COUNT(*) INTO table_count FROM pg_tables WHERE schemaname = 'public' AND tablename = ANY(expected_tables);
-            IF table_count <> 42 THEN
-              RAISE EXCEPTION 'ACL CHECK FAILED: expected 42 application tables, found %', table_count;
+            IF table_count <> 50 THEN
+              RAISE EXCEPTION 'ACL CHECK FAILED: expected 50 application tables, found %', table_count;
             END IF;
 
             SELECT COUNT(*) INTO extra_tables
@@ -473,15 +483,15 @@ jobs:
                 IF has_table_privilege('test_app_user', 'public."AuditLog"', 'DELETE') THEN
                   RAISE EXCEPTION 'ACL CHECK FAILED: test_app_user must NOT have DELETE on append-only table AuditLog';
                 END IF;
-              ELSIF elem = 'StockTransaction' THEN
-                IF has_table_privilege('test_app_user', 'public."StockTransaction"', 'UPDATE') THEN
-                  RAISE EXCEPTION 'ACL CHECK FAILED: test_app_user must NOT have UPDATE on append-only ledger table StockTransaction';
+              ELSIF elem = 'StockTransaction' OR elem = 'SecurityLog' THEN
+                IF has_table_privilege('test_app_user', 'public.' || quote_ident(elem), 'UPDATE') THEN
+                  RAISE EXCEPTION 'ACL CHECK FAILED: test_app_user must NOT have UPDATE on append-only table %', elem;
                 END IF;
-                IF has_table_privilege('test_app_user', 'public."StockTransaction"', 'DELETE') THEN
-                  RAISE EXCEPTION 'ACL CHECK FAILED: test_app_user must NOT have DELETE on append-only ledger table StockTransaction';
+                IF has_table_privilege('test_app_user', 'public.' || quote_ident(elem), 'DELETE') THEN
+                  RAISE EXCEPTION 'ACL CHECK FAILED: test_app_user must NOT have DELETE on append-only table %', elem;
                 END IF;
-                IF has_table_privilege('test_app_user', 'public."StockTransaction"', 'TRUNCATE') THEN
-                  RAISE EXCEPTION 'ACL CHECK FAILED: test_app_user must NOT have TRUNCATE on append-only ledger table StockTransaction';
+                IF has_table_privilege('test_app_user', 'public.' || quote_ident(elem), 'TRUNCATE') THEN
+                  RAISE EXCEPTION 'ACL CHECK FAILED: test_app_user must NOT have TRUNCATE on append-only table %', elem;
                 END IF;
               ELSE
                 IF NOT has_table_privilege('test_app_user', 'public.' || quote_ident(elem), 'UPDATE') THEN
@@ -512,8 +522,8 @@ jobs:
 
             -- 8. Application Sequences catalog & privilege checks
             SELECT COUNT(*) INTO seq_count FROM pg_sequences WHERE schemaname = 'public' AND sequencename = ANY(expected_seqs);
-            IF seq_count <> 41 THEN
-              RAISE EXCEPTION 'ACL CHECK FAILED: expected 41 application sequences, found %', seq_count;
+            IF seq_count <> 49 THEN
+              RAISE EXCEPTION 'ACL CHECK FAILED: expected 49 application sequences, found %', seq_count;
             END IF;
 
             SELECT COUNT(*) INTO extra_seqs FROM pg_sequences WHERE schemaname = 'public' AND NOT (sequencename = ANY(expected_seqs));
@@ -563,6 +573,9 @@ jobs:
             END IF;
             IF NOT has_table_privilege('test_cleanup_user', 'public."StockTransaction"', 'DELETE') THEN
               RAISE EXCEPTION 'ACL CHECK FAILED: test_cleanup_user must have DELETE on StockTransaction for fixture teardown';
+            END IF;
+            IF NOT has_table_privilege('test_cleanup_user', 'public."SecurityLog"', 'DELETE') THEN
+              RAISE EXCEPTION 'ACL CHECK FAILED: test_cleanup_user must have DELETE on SecurityLog for fixture teardown';
             END IF;
             IF has_table_privilege('test_cleanup_user', 'public."_prisma_migrations"', 'SELECT')
                OR has_table_privilege('test_cleanup_user', 'public."_prisma_migrations"', 'DELETE') THEN

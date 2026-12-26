@@ -17,6 +17,7 @@ import {
 } from './dashboard/types';
 import { AdminDashboardView } from './dashboard/AdminDashboardView';
 import { BqlDashboardDetailsSection } from './dashboard/BqlDashboardDetailsSection';
+import { OperationalDashboardPanels } from './dashboard/OperationalDashboardPanels';
 
 const TicketDispatchPage = React.lazy(() =>
   import('./TicketDispatchPage').then((m) => ({ default: m.TicketDispatchPage }))
@@ -185,6 +186,11 @@ export const DashboardPage: React.FC = () => {
       {errorMsg && <AlertBanner type="error" message={errorMsg} onClose={() => setErrorMsg('')} />}
 
       {/* 2. Nhiệm Vụ Cần Xử Lý Ngay (mở cửa sổ Modal ngay trên Bàn làm việc tổng quan) */}
+      {(user?.department === 'SECURITY' ||
+        user?.department === 'OPERATIONS' ||
+        user?.department === 'RECEPTION') && (
+        <OperationalDashboardPanels department={user.department} />
+      )}
       <BqlDashboardDetailsSection
         isBql={isBql}
         loading={loading}

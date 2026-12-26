@@ -93,6 +93,18 @@ const VendorsPage = React.lazy(() =>
 const ContractsPage = React.lazy(() =>
   import('../pages/contracts/ContractsPage').then((m) => ({ default: m.ContractsPage }))
 );
+const ShiftsPage = React.lazy(() =>
+  import('../pages/operations/ShiftsPage').then((m) => ({ default: m.ShiftsPage }))
+);
+const ChecklistsPage = React.lazy(() =>
+  import('../pages/operations/ChecklistsPage').then((m) => ({ default: m.ChecklistsPage }))
+);
+const VisitorsPage = React.lazy(() =>
+  import('../pages/security/VisitorsPage').then((m) => ({ default: m.VisitorsPage }))
+);
+const SecurityPatrolsPage = React.lazy(() =>
+  import('../pages/security/SecurityPatrolsPage').then((m) => ({ default: m.SecurityPatrolsPage }))
+);
 const EmergencyCenterPage = React.lazy(() =>
   import('../pages/EmergencyCenterPage').then((m) => ({ default: m.EmergencyCenterPage }))
 );
@@ -300,6 +312,48 @@ export const AppRoutes: React.FC = () => {
             }
           >
             <Route path="/contracts" element={<ContractsPage />} />
+          </Route>
+
+          {/* Ca trực, Checklist, Khách & An ninh (Prompt 7/10) */}
+          <Route
+            element={
+              <RequirePermission
+                allowedRoles={['ADMIN', 'STAFF', 'BQT']}
+                requiredAnyPermissions={['shifts.view', 'shifts.manage', 'shifts.assign']}
+              />
+            }
+          >
+            <Route path="/operations/shifts" element={<ShiftsPage />} />
+          </Route>
+          <Route
+            element={
+              <RequirePermission
+                allowedRoles={['ADMIN', 'STAFF', 'BQT']}
+                requiredAnyPermissions={['checklists.view', 'checklists.manage_templates', 'checklists.execute']}
+              />
+            }
+          >
+            <Route path="/operations/checklists" element={<ChecklistsPage />} />
+          </Route>
+          <Route
+            element={
+              <RequirePermission
+                allowedRoles={['ADMIN', 'STAFF', 'BQT']}
+                requiredAnyPermissions={['visitors.view', 'visitors.register', 'visitors.check_in']}
+              />
+            }
+          >
+            <Route path="/security/visitors" element={<VisitorsPage />} />
+          </Route>
+          <Route
+            element={
+              <RequirePermission
+                allowedRoles={['ADMIN', 'STAFF', 'BQT']}
+                requiredAnyPermissions={['security_logs.view', 'security_logs.create']}
+              />
+            }
+          >
+            <Route path="/security/patrols" element={<SecurityPatrolsPage />} />
           </Route>
 
           {/* Trung tâm Cảnh báo Khẩn cấp (Prompt 3) */}

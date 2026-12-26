@@ -10,6 +10,10 @@ import {
 } from '@prisma/client';
 import { generateOperationsDataset } from '../seed/generators/operations.generator';
 import { checkOperationsIntegrity } from './checks/operations.check';
+import {
+  checkOperationsP7Integrity,
+  generateOperationsP7Dataset,
+} from '../seed/generators/operations-p7.generator';
 
 let passed = 0;
 let total = 0;
@@ -100,3 +104,41 @@ runTest('7. Từ chối Asset vi phạm mutual exclusion vị trí', () => {
 console.log('======================================================');
 console.log(`🎉 TOÀN BỘ ${passed}/${total} TESTS OPERATIONS DATASET ĐẠT CHUẨN!`);
 console.log('======================================================');
+
+// Prompt 7 Dataset Checks
+const p7Input = { roomId: 1, opsUserId: 2, secUserId1: 3, secUserId2: 4, recUserId: 5 };
+runTest('8. Prompt 7 generator đơn định và PASS checkOperationsP7Integrity', () => {
+  const a = generateOperationsP7Dataset(p7Input);
+  const b = generateOperationsP7Dataset(p7Input);
+  assert.deepStrictEqual(a, b);
+  const r = checkOperationsP7Integrity(a);
+  assert.strictEqual(r.passed, true, r.errors.join('; '));
+});
+runTest('9. Prompt 7 check từ chối ca chồng nhau, nhân viên inactive, Visitor phòng archived & phone PII', () => {
+  const ov = generateOperationsP7Dataset(p7Input);
+  ov.shiftAssignments[1].userId = ov.shiftAssignments[0].userId;
+  ov.shiftSchedules[1].startsAt = new Date('2026-12-30T07:00:00.000Z');
+  assert.strictEqual(checkOperationsP7Integrity(ov).passed, false);
+
+  const inact = generateOperationsP7Dataset(p7Input);
+  inact.shiftAssignments[0].isUserActive = false;
+  assert.strictEqual(checkOperationsP7Integrity(inact).passed, false);
+
+  const visBad = generateOperationsP7Dataset(p7Input);
+  visBad.visitorLogs[0].hostRoomArchived = true;
+  assert.strictEqual(checkOperationsP7Integrity(visBad).passed, false);
+
+  const piiBad = generateOperationsP7Dataset(p7Input);
+  (piiBad.visitorLogs[0] as any).phone = '0901234567';
+  assert.strictEqual(checkOperationsP7Integrity(piiBad).passed, false);
+});
+runTest('10. Prompt 7 check từ chối duplicate ChecklistRun & thiếu required item', () => {
+  const dup = generateOperationsP7Dataset(p7Input);
+  dup.checklistRuns.push({ ...dup.checklistRuns[0], id: 2, runNumber: 'DUP-2' });
+  assert.strictEqual(checkOperationsP7Integrity(dup).passed, false);
+
+  const miss = generateOperationsP7Dataset(p7Input);
+  miss.checklistRunItems[0].result = 'PENDING' as any;
+  assert.strictEqual(checkOperationsP7Integrity(miss).passed, false);
+});
+console.log(`🎉 TỔNG CỘNG OPERATIONS P6+P7 DATASET: ${passed}/${total} PASS!`);

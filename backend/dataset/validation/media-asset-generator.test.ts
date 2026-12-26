@@ -170,7 +170,7 @@ runTest('2.3 Danh sách mục đích Whitelist khớp trực tiếp BACKEND_WHIT
   assert.deepStrictEqual(
     Array.from(WHITELISTED_MEDIA_PURPOSES),
     Array.from(BACKEND_WHITELISTED_PURPOSES),
-    'Danh sách mục đích phải khớp trực tiếp [tickets, materials, announcements, utility_readings, documents, assets] của backend'
+    'Danh sách mục đích phải khớp trực tiếp [tickets, materials, announcements, utility_readings, documents, assets, checklists, security_logs] của backend'
   );
 });
 
@@ -205,6 +205,16 @@ runTest('2.4 Phân quyền vai trò (RBAC) khớp trực tiếp BACKEND_PURPOSE_
     BACKEND_PURPOSE_ROLE_PERMISSIONS.assets,
     'Quyền assets khớp trực tiếp backend: ADMIN, STAFF'
   );
+  assert.deepStrictEqual(
+    MEDIA_PURPOSE_ROLE_PERMISSIONS.checklists,
+    BACKEND_PURPOSE_ROLE_PERMISSIONS.checklists,
+    'Quyền checklists khớp trực tiếp backend: ADMIN, STAFF'
+  );
+  assert.deepStrictEqual(
+    MEDIA_PURPOSE_ROLE_PERMISSIONS.security_logs,
+    BACKEND_PURPOSE_ROLE_PERMISSIONS.security_logs,
+    'Quyền security_logs khớp trực tiếp backend: ADMIN, STAFF'
+  );
 });
 
 runTest('2.5 Chính sách phân phối CDN (Delivery Type) khớp trực tiếp BACKEND_DELIVERY_TYPE_BY_PURPOSE', () => {
@@ -237,6 +247,16 @@ runTest('2.5 Chính sách phân phối CDN (Delivery Type) khớp trực tiếp 
     MEDIA_DELIVERY_TYPE_BY_PURPOSE.assets,
     BACKEND_DELIVERY_TYPE_BY_PURPOSE.assets,
     'assets khớp trực tiếp backend: authenticated'
+  );
+  assert.strictEqual(
+    MEDIA_DELIVERY_TYPE_BY_PURPOSE.checklists,
+    BACKEND_DELIVERY_TYPE_BY_PURPOSE.checklists,
+    'checklists khớp trực tiếp backend: authenticated'
+  );
+  assert.strictEqual(
+    MEDIA_DELIVERY_TYPE_BY_PURPOSE.security_logs,
+    BACKEND_DELIVERY_TYPE_BY_PURPOSE.security_logs,
+    'security_logs khớp trực tiếp backend: authenticated'
   );
 });
 

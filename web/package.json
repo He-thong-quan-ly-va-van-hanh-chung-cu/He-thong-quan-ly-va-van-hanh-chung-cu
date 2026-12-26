@@ -6,7 +6,7 @@
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",
-    "test": "node test/auth-rbac.test.js && node test/room-validation.test.js && node test/technician-tasks.test.js && node test/announcements-feedback.test.js && node test/design-system-dashboard.test.js && node test/duc-modules-verification.test.js && node test/media-upload.test.js && node test/api-pagination.test.js && node test/prompt03-hardening.test.js && node test/resident-portal.test.js && node test/portal-stabilization.test.js && node test/prompt03-tickets-emergency-realtime.test.js && node test/prompt04-billing-finance.test.js && node test/prompt05-apartments-lifecycle.test.js && node test/prompt06-assets-maintenance-inventory-vendors-contracts.test.js"
+    "test": "node test/auth-rbac.test.js && node test/room-validation.test.js && node test/technician-tasks.test.js && node test/announcements-feedback.test.js && node test/design-system-dashboard.test.js && node test/duc-modules-verification.test.js && node test/media-upload.test.js && node test/api-pagination.test.js && node test/prompt03-hardening.test.js && node test/resident-portal.test.js && node test/portal-stabilization.test.js && node test/prompt03-tickets-emergency-realtime.test.js && node test/prompt04-billing-finance.test.js && node test/prompt05-apartments-lifecycle.test.js && node test/prompt06-assets-maintenance-inventory-vendors-contracts.test.js && node test/prompt07-operations-shifts-checklists-visitors-security.test.js"
   },
   "dependencies": {
     "axios": "^1.7.2",

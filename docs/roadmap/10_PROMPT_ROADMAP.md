@@ -80,16 +80,17 @@ flowchart LR
   - Cập nhật UI `/rooms`, `/residents`, `/households`, `/vehicles`, `/documents`, `/resident/apartment`, `/resident/documents`.
 - **Definition of Done:** Vòng đời cư dân tự đăng ký → duyệt → gán phòng → thêm thành viên/xe → chuyển đi/khóa đồng bộ trạng thái phòng hoàn chỉnh và có tests.
 
-### Prompt 6 — Assets, Preventive Maintenance, Inventory, Vendors & Contracts *(ĐÃ TRIỂN KHAI — CHỜ CI PG 16)*
+### Prompt 6 — Assets, Preventive Maintenance, Inventory, Vendors & Contracts *(HOÀN TẤT — CI RUN `52012603161` 4/4 GREEN)*
 - **Phụ thuộc:** Prompt 3, Prompt 4, Prompt 5.
-- **Trạng thái:** Đã triển khai **Phase 0A** (`Room → Vehicle` deadlock fix trong `vehicles.controller.ts`), **Phase 0B** (UTC `effectiveFrom`/`effectiveTo` enforcement cho `BuildingDocument` trên `/api/documents` và `/api/media/access`), Migration #5 `20261229000000_assets_maintenance_inventory_vendors_contracts` (**42 bảng**, **41 sequences**, **47 CHECK constraints**, **125 mã quyền**), Option B `WorkOrder` (không tạo `RESIDENT` giả), `BuildingConfig.timezone = 'Asia/Ho_Chi_Minh'`, `StockTransaction` sổ cái bất biến (`FOR UPDATE` + `REVOKE UPDATE, TRUNCATE` trên `test_app_user`), `Contract` Maker-Checker & `ContractExpiryReminder` (`INTERNAL_CONTRACTS`), liên kết `ExpenseVoucher.{vendorId, contractId}`, **36 mục menu** (`29` nhân sự + `7` cư dân), 5 trang Web mới, `operations.generator.ts` / `operations.check.ts`, **18** backend unit suites, **13** PG 16 integration suites, **15** web suites, **9** dataset suites.
+- **Trạng thái:** Đã hoàn tất và xác minh xanh 4/4 jobs trên GitHub Actions CI run `52012603161` (`b5f785cd5d8c4497ce8eb08b9005c9c9f7f5183a`, **609 PASS | 0 FAIL**). Hardening append-only `DELETE` trên `StockTransaction` và CLI scheduled job runners hoàn tất tại **Prompt 7 Phase 0A/0B** ([docs/operations/SCHEDULED_JOBS.md](../operations/SCHEDULED_JOBS.md)).
 - **Phạm vi (DB Migration #5):**
   - Thêm `Asset`, `PreventiveMaintenancePlan`, `PreventiveMaintenanceRun` (phát hiện lỗi tự sinh `Ticket` Work Order nội bộ), `InventoryItem`, `StockTransaction` (nhập/xuất gắn Work Order, CHECK chống âm kho), `Vendor`, `Contract` (cảnh báo hết hạn 30/60 ngày, gắn với `ExpenseVoucher`).
   - UI `/assets`, `/maintenance`, `/inventory`, `/vendors`, `/contracts`.
 - **Definition of Done:** Xuất kho nguyên tử trong transaction (chặn concurrent âm kho bằng `FOR UPDATE`), bảo trì định kỳ sinh đúng Work Order, liên kết hợp đồng → phiếu chi.
 
-### Prompt 7 — Operations Checklists, Shift Schedules, Visitors & Security Logs
+### Prompt 7 — Operations Checklists, Shift Schedules, Visitors & Security Logs *(ĐÃ TRIỂN KHAI — CHỜ CI PG 16)*
 - **Phụ thuộc:** Prompt 5, Prompt 6.
+- **Trạng thái:** Đã triển khai **Phase 0A** (`REVOKE UPDATE, DELETE, TRUNCATE` trên `StockTransaction` + isolated `test_cleanup_user` trong test harness), **Phase 0B** (CLI `job:maintenance` & `job:contract-reminders` với audit `SYSTEM JOB`, xem [SCHEDULED_JOBS.md](../operations/SCHEDULED_JOBS.md)), Migration #6 `20261230000000_operations_shifts_checklists_visitors_security` (**50 bảng**, **49 sequences**, **55 CHECK constraints**, **150 mã quyền**), 4 module backend (`shifts`, `checklists`, `visitors`, `security-logs` append-only), **40 mục menu** (`33` nhân sự + `7` cư dân), 4 trang Web + `OperationalDashboardPanels`, `operations-p7.generator.ts`, **23** backend unit suites, **14** PG 16 integration suites, **16** web suites, **9** dataset suites.
 - **Phạm vi (DB Migration #6):**
   - Thêm `ShiftSchedule`, `ChecklistTemplate`, `ChecklistRun`, `VisitorLog`, `SecurityLog` (nhật ký tuần tra/sự cố/bàn giao ca).
   - UI `/operations/checklists`, `/operations/shifts`, `/security/visitors`, `/security/patrols` và nâng cấp Dashboard `SECURITY` / `OPERATIONS` / `RECEPTION`.

@@ -198,3 +198,19 @@ Từ Prompt 6/10, `schema.prisma` có tổng cộng **42 bảng** (41 sequences,
 | `StockTransaction` | `idempotencyKey @unique`, `StockTransaction_valid_check` (sổ cái bất biến; `REVOKE UPDATE, TRUNCATE` trên `test_app_user`) | 5 giao dịch (`RECEIPT`, `ISSUE`, `RETURN`, `ADJUSTMENT`) khớp chính xác `quantityOnHand` |
 | `Contract` | `contractNumber @unique`, `Contract_dates_and_value_check`, `Contract_maker_checker_check`, `Contract_termination_check` | 2 hợp đồng (`1 ACTIVE` với `approvedById !== createdById`, `1 PENDING_APPROVAL`) |
 | `ContractExpiryReminder` | `@@unique([contractId, reminderType])`, `recipientScope = 'INTERNAL_CONTRACTS'` (cấm `RESIDENT`) | `0` bản ghi mặc định (kiểm chứng qua Suite 13 PG 16) |
+
+---
+
+## 12. THỰC THỂ NGHIỆP VỤ PROMPT 7 (OPERATIONS P7 GENERATOR ĐỘC LẬP)
+Từ Prompt 7/10, `schema.prisma` có tổng cộng **50 bảng** (49 sequences, 55 CHECK constraints, 150 mã quyền). Generator `seed/generators/operations-p7.generator.ts` sinh dữ liệu đơn định không PII cho 8 model mới (tuyệt đối không chứa SĐT thật, CCCD/hộ chiếu, ca chồng nhau, nhân viên inactive, phòng archived hay SecurityLog thiếu actor):
+
+| Thực thể | Ràng buộc cốt lõi / CHECK constraint | Quy tắc Dataset (P7 Generator) |
+| :--- | :--- | :--- |
+| `ShiftSchedule` | `shiftCode @unique`, `ShiftSchedule_valid_check` (`endsAt > startsAt`, hỗ trợ qua đêm UTC) | 2 ca (`1` ngày COMPLETED, `1` đêm qua ngày hôm sau PLANNED) |
+| `ShiftAssignment` | `@@unique([shiftScheduleId, userId])`, `ShiftAssignment_attendance_check` | 2 phân công không chồng giờ, nhân viên `active` đúng phòng ban |
+| `ChecklistTemplate` | `@@unique([templateCode, version])`, `ChecklistTemplate_valid_check` | 1 mẫu `PUBLISHED` v1 |
+| `ChecklistTemplateItem` | `@@unique([templateId, orderIndex])`, `ChecklistTemplateItem_valid_check` | 2 mục bắt buộc |
+| `ChecklistRun` | `runNumber @unique`, `@@unique([templateId, scheduleKey])`, `ChecklistRun_valid_check` | 1 lượt `REVIEWED` |
+| `ChecklistRunItem` | `@@unique([checklistRunId, orderIndex])`, `ChecklistRunItem_valid_check` | 2 snapshot mục đều `PASS` |
+| `VisitorLog` | `visitorCode @unique`, `VisitorLog_valid_check` (không lưu CCCD/ảnh giấy tờ; `phone = null` ở dataset) | 1 lượt `CHECKED_OUT`, phòng chưa archive |
+| `SecurityLog` | `logNumber @unique`, `SecurityLog_valid_check` (append-only; `REVOKE UPDATE, DELETE, TRUNCATE`) | 2 bản ghi (`1 PATROL_CHECKPOINT`, `1 SHIFT_HANDOVER`) |

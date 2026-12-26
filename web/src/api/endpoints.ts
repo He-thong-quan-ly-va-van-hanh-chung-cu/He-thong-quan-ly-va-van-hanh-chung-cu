@@ -140,6 +140,59 @@ export const API_ENDPOINTS = {
     DISPATCH_ALERTS: '/api/contracts/expiry-alerts/dispatch',
   },
 
+  // 1d. Phân hệ Ca trực, Checklist, Khách & Nhật ký An ninh (Prompt 7/10)
+  SHIFTS: {
+    LIST: '/api/operations/shifts',
+    DETAIL: (id: string | number) => `/api/operations/shifts/${id}`,
+    CREATE: '/api/operations/shifts',
+    UPDATE: (id: string | number) => `/api/operations/shifts/${id}`,
+    CANCEL: (id: string | number) => `/api/operations/shifts/${id}/cancel`,
+    ASSIGNMENTS: (id: string | number) => `/api/operations/shifts/${id}/assignments`,
+    REMOVE_ASSIGNMENT: (id: string | number, assignmentId: string | number) =>
+      `/api/operations/shifts/${id}/assignments/${assignmentId}`,
+    CHECK_IN: (id: string | number) => `/api/operations/shifts/${id}/check-in`,
+    CHECK_OUT: (id: string | number) => `/api/operations/shifts/${id}/check-out`,
+    HANDOVER: (id: string | number) => `/api/operations/shifts/${id}/handover`,
+    HANDOVERS: '/api/operations/shifts/handovers',
+  },
+  CHECKLISTS: {
+    TEMPLATES: '/api/operations/checklists/templates',
+    TEMPLATE_DETAIL: (id: string | number) => `/api/operations/checklists/templates/${id}`,
+    TEMPLATE_PUBLISH: (id: string | number) => `/api/operations/checklists/templates/${id}/publish`,
+    TEMPLATE_ARCHIVE: (id: string | number) => `/api/operations/checklists/templates/${id}/archive`,
+    RUNS: '/api/operations/checklists/runs',
+    RUN_DETAIL: (id: string | number) => `/api/operations/checklists/runs/${id}`,
+    RUN_GENERATE: '/api/operations/checklists/runs/generate',
+    RUN_START: (id: string | number) => `/api/operations/checklists/runs/${id}/start`,
+    RUN_ITEM: (id: string | number, itemId: string | number) =>
+      `/api/operations/checklists/runs/${id}/items/${itemId}`,
+    RUN_SUBMIT: (id: string | number) => `/api/operations/checklists/runs/${id}/submit`,
+    RUN_REVIEW: (id: string | number) => `/api/operations/checklists/runs/${id}/review`,
+    RUN_REOPEN: (id: string | number) => `/api/operations/checklists/runs/${id}/reopen`,
+  },
+  VISITORS: {
+    LIST: '/api/security/visitors',
+    CURRENTLY_INSIDE: '/api/security/visitors/currently-inside',
+    VERIFY_VEHICLE: (plate: string) =>
+      `/api/security/visitors/verify-vehicle?plate=${encodeURIComponent(plate)}`,
+    DETAIL: (id: string | number) => `/api/security/visitors/${id}`,
+    REGISTER: '/api/security/visitors',
+    APPROVE: (id: string | number) => `/api/security/visitors/${id}/approve`,
+    CHECK_IN: (id: string | number) => `/api/security/visitors/${id}/check-in`,
+    CHECK_OUT: (id: string | number) => `/api/security/visitors/${id}/check-out`,
+    DENY: (id: string | number) => `/api/security/visitors/${id}/deny`,
+    NO_SHOW: (id: string | number) => `/api/security/visitors/${id}/no-show`,
+  },
+  SECURITY_LOGS: {
+    LIST: '/api/security/logs',
+    PATROLS: '/api/security/logs/patrols',
+    HANDOVERS: '/api/security/logs/handovers',
+    DETAIL: (id: string | number) => `/api/security/logs/${id}`,
+    CREATE: '/api/security/logs',
+    FOLLOW_UP: (id: string | number) => `/api/security/logs/${id}/follow-up`,
+    RESOLVE: (id: string | number) => `/api/security/logs/${id}/resolve`,
+  },
+
   // 2. Phân hệ Báo hỏng & Luồng Sự cố (Phụ trách: Hiếu)
   TICKETS: {
     CREATE: '/api/tickets',

@@ -1,6 +1,6 @@
 # KIẾN TRÚC DỮ LIỆU MIỀN & KẾ HOẠCH MIGRATION (DOMAIN MODEL & MIGRATION PLAN)
 
-> **Trạng thái hiện tại:** Đã hoàn tất **Prompt 2/10–5/10** và triển khai **Prompt 6/10** — Migration #5 `20261229000000_assets_maintenance_inventory_vendors_contracts` (**42 bảng**, **41 sequences**, **47 CHECK constraints**, **125 mã quyền**).
+> **Trạng thái hiện tại:** Đã hoàn tất **Prompt 2/10–6/10** và triển khai **Prompt 7/10** — Migration #6 `20261230000000_operations_shifts_checklists_visitors_security` (**50 bảng**, **49 sequences**, **55 CHECK constraints**, **150 mã quyền**).
 > **Database:** PostgreSQL 16 + Prisma ORM `5.14.0` (`backend/src/database/schema.prisma`)
 > **Mục tiêu:** Thiết kế toàn bộ Domain Model cho 1 tòa chung cư quy mô vừa, đảm bảo toàn vẹn khóa ngoại, precision tài chính `Decimal(12,2)`, khả năng truy vết `AuditLog` và migration không mất dữ liệu.
 
@@ -41,7 +41,7 @@
 - **Mở rộng `Ticket` không mất dữ liệu:** thêm `ticketType` (default `BUILDING_MAINTENANCE`), `priority` (default `MEDIUM`), `TicketStatus.CANCELLED`, `assignedById`, `slaDueAt`, `firstResponseAt`, `assignedAt`, `startedAt`, `completedAt`, `closedAt`, `cancelledAt`, `cancellationReason`, `lastActivityAt` (backfill từ `updatedAt`). Không tạo model song song `RepairRequest` hay `WorkOrderTask`.
 - **Kiểm chứng Zero-Data-Loss trên PG 16:** Phiếu `CLOSED` cũ giữ nguyên trạng thái, tự nhận `BUILDING_MAINTENANCE` + `MEDIUM`, seed idempotent **71 mã quyền**, 6/6 CHECK constraint mới chặn đúng dữ liệu sai, Shadow DB `prisma migrate diff --exit-code` = 0.
 
-> **Cảnh báo coupling CI:** `.github/workflows/ci.yml` Step 11 (`Run PL/pgSQL ACL Assertions`) kiểm soát chính xác **42 bảng**, **41 sequences**, **47 CHECK constraints**, `AuditLog` cấm `UPDATE`/`DELETE`/`TRUNCATE` và `StockTransaction` cấm `UPDATE`/`TRUNCATE` trên `test_app_user`. **Mọi migration tiếp theo thêm bảng, sequence hoặc đổi/thêm CHECK constraint BẮT BUỘC phải cập nhật đồng thời `.github/workflows/ci.yml` Step 11.**
+> **Cảnh báo coupling CI:** `.github/workflows/ci.yml` Step 11 (`Run PL/pgSQL ACL Assertions`) kiểm soát chính xác **50 bảng**, **49 sequences**, **55 CHECK constraints**; `AuditLog`, `StockTransaction` và `SecurityLog` cấm **`UPDATE`/`DELETE`/`TRUNCATE`** trên `test_app_user` (dọn fixture test cô lập bằng `test_cleanup_user`). **Mọi migration tiếp theo thêm bảng, sequence hoặc đổi/thêm CHECK constraint BẮT BUỘC phải cập nhật đồng thời `.github/workflows/ci.yml` Step 11.**
 
 ### 1.4. Cập nhật sau Migration #3 (`20261227000000_billing_core_finance_utility` — Prompt 4/10)
 - **Quy mô sau Prompt 4:** **30 bảng**, **29 sequences**, **31 PostgreSQL `CHECK` constraints** (14 enum mới, 9 bảng mới additive zero-data-loss).
@@ -57,10 +57,14 @@
 - **6 CHECK constraints mới (tổng 31 → 37):** đảm bảo ràng buộc lưu trữ mềm, khóa biển số/liên kết tài khoản active và tính hợp lệ dữ liệu tài liệu tòa nhà.
 
 ### 1.6. Cập nhật sau Migration #5 (`20261229000000_assets_maintenance_inventory_vendors_contracts` — Prompt 6/10)
-- **Quy mô thực tế hiện tại:** **42 bảng**, **41 sequences**, **47 PostgreSQL `CHECK` constraints** (14 enum mới, 9 bảng mới additive zero-data-loss, 21 permissions mới → **125**).
-- **9 bảng mới:** `Vendor`, `Asset`, `PreventiveMaintenancePlan`, `WorkOrder` (Option B — mô hình riêng tách khỏi `Ticket`, không tạo `RESIDENT` giả), `PreventiveMaintenanceRun` (`@@unique([planId, scheduledFor])`, `workOrderId @unique`), `InventoryItem` (`Decimal(12,3)`), `StockTransaction` (sổ cái bất biến, `idempotencyKey @unique`, `REVOKE UPDATE, TRUNCATE` trên `test_app_user`), `Contract` (Maker-Checker), `ContractExpiryReminder` (`@@unique([contractId, reminderType])`, `recipientScope = 'INTERNAL_CONTRACTS'`).
-- **Mở rộng bảng hiện có:** `BuildingConfig.timezone` (mặc định `'Asia/Ho_Chi_Minh'`), `ExpenseVoucher.{vendorId, contractId}` (`onDelete: Restrict`), `MediaAsset.assetId` (`purpose: 'assets'`, image-only ≤ 5 MB).
-- **10 CHECK constraints mới (tổng 37 → 47):** `Vendor_valid_check`, `Asset_location_and_price_check`, `PreventiveMaintenancePlan_valid_check`, `WorkOrder_valid_check`, `PreventiveMaintenanceRun_dates_check`, `InventoryItem_stock_non_negative_check`, `StockTransaction_valid_check`, `Contract_dates_and_value_check`, `Contract_maker_checker_check`, `Contract_termination_check`.
+- **Quy mô sau Prompt 6:** **42 bảng**, **41 sequences**, **47 PostgreSQL `CHECK` constraints** (14 enum mới, 9 bảng mới additive zero-data-loss, 21 permissions mới → **125**).
+- **9 bảng mới:** `Vendor`, `Asset`, `PreventiveMaintenancePlan`, `WorkOrder` (Option B — mô hình riêng tách khỏi `Ticket`, không tạo `RESIDENT` giả), `PreventiveMaintenanceRun` (`@@unique([planId, scheduledFor])`, `workOrderId @unique`), `InventoryItem` (`Decimal(12,3)`), `StockTransaction` (sổ cái bất biến, `idempotencyKey @unique`, **hardened ở Prompt 7 Phase 0A**: `REVOKE UPDATE, DELETE, TRUNCATE` trên `test_app_user`), `Contract` (Maker-Checker), `ContractExpiryReminder` (`@@unique([contractId, reminderType])`, `recipientScope = 'INTERNAL_CONTRACTS'`).
+
+### 1.7. Cập nhật sau Migration #6 (`20261230000000_operations_shifts_checklists_visitors_security` — Prompt 7/10)
+- **Quy mô thực tế hiện tại:** **50 bảng**, **49 sequences**, **55 PostgreSQL `CHECK` constraints** (8 enum mới, 8 bảng mới additive zero-data-loss, 25 permissions mới → **150**).
+- **8 bảng mới:** `ShiftSchedule`, `ShiftAssignment`, `ChecklistTemplate` (versioning `@@unique([templateCode, version])`), `ChecklistTemplateItem`, `ChecklistRun` (`@@unique([templateId, scheduleKey])`), `ChecklistRunItem` (snapshot mục kiểm tra), `VisitorLog` (không lưu CCCD/ảnh giấy tờ; đối chiếu `Vehicle` qua `normalizeLicensePlate()`), `SecurityLog` (append-only, `REVOKE UPDATE, DELETE, TRUNCATE` trên `test_app_user`, chuỗi `INCIDENT_REPORTED → INCIDENT_FOLLOW_UP → INCIDENT_RESOLVED`).
+- **8 CHECK constraints mới (tổng 47 → 55):** `ShiftSchedule_valid_check`, `ShiftAssignment_attendance_check`, `ChecklistTemplate_valid_check`, `ChecklistTemplateItem_valid_check`, `ChecklistRun_valid_check`, `ChecklistRunItem_valid_check`, `VisitorLog_valid_check`, `SecurityLog_valid_check`.
+- **Chính sách quyền riêng tư & lưu trữ VisitorLog:** Không lưu số CCCD/hộ chiếu hay ảnh giấy tờ tùy thân; `phone` bị che khi thiếu `visitors.view_contact`; không hard-delete lịch sử check-in/check-out.
 
 ---
 
