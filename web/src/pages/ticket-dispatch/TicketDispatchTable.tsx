@@ -116,6 +116,25 @@ export const TicketDispatchTable: React.FC<TicketDispatchTableProps> = ({
                         <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
                           {new Date(t.createdAt).toLocaleString('vi-VN')}
                         </span>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.25rem' }}>
+                          <Badge variant={t.ticketType === 'PAID_REPAIR' ? 'warning' : 'neutral'}>
+                            {t.ticketType === 'PAID_REPAIR' ? 'Có phí (B)' : 'Chung cư (A)'}
+                          </Badge>
+                          {t.priority && (
+                            <Badge variant={t.priority === 'URGENT' || t.priority === 'HIGH' ? 'info' : 'neutral'}>
+                              {t.priority === 'URGENT'
+                                ? 'Khẩn'
+                                : t.priority === 'HIGH'
+                                ? 'Cao'
+                                : t.priority === 'LOW'
+                                ? 'Thấp'
+                                : 'TB'}
+                            </Badge>
+                          )}
+                          {t.slaStatus === 'OVERDUE' && (
+                            <Badge variant="warning">Quá hạn SLA</Badge>
+                          )}
+                        </div>
                         {t.isDuplicate && (
                           <div>
                             <Badge variant="warning">Trùng lặp 24h</Badge>
@@ -208,7 +227,7 @@ export const TicketDispatchTable: React.FC<TicketDispatchTableProps> = ({
                         >
                           Chi tiết
                         </Button>
-                        {t.status !== 'COMPLETED' && t.status !== 'CLOSED' && (
+                        {t.status !== 'COMPLETED' && t.status !== 'CLOSED' && t.status !== 'CANCELLED' && (
                           <Button
                             variant="primary"
                             size="sm"

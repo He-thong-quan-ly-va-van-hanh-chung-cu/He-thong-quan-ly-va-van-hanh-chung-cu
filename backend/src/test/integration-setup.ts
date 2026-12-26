@@ -4,7 +4,58 @@
 // Mục đích: Xác minh an toàn tuyệt đối kết nối Database trước khi chạy test,
 //           cung cấp ResourceTracker để theo dõi và dọn dẹp dữ liệu fixture.
 // =========================================================================
+import crypto from 'crypto';
 import { URL } from 'url';
+import jwt from 'jsonwebtoken';
+
+/**
+ * Tạo JWT kèm `sid` và lưu bản ghi UserSession thật trên PostgreSQL test.
+ * Đảm bảo mọi integration test đều đi qua kiểm tra session nghiêm ngặt (không fallback legacy).
+ */
+export async function createTestSessionToken(
+  prisma: any,
+  user: {
+    id: number;
+    role: string;
+    department?: string | null;
+    username?: string;
+    fullName?: string;
+    roomId?: number | null;
+    tokenVersion?: number;
+  },
+  secret: string,
+  expiresIn: jwt.SignOptions['expiresIn'] = '1h'
+): Promise<string> {
+  const sessionId = crypto.randomUUID();
+  const token = jwt.sign(
+    {
+      id: user.id,
+      role: user.role,
+      department: user.department ?? null,
+      username: user.username,
+      fullName: user.fullName,
+      roomId: user.roomId ?? null,
+      tv: typeof user.tokenVersion === 'number' ? user.tokenVersion : 0,
+      sid: sessionId,
+    },
+    secret,
+    { algorithm: 'HS256', expiresIn }
+  );
+
+  const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+  await prisma.userSession.create({
+    data: {
+      sessionId,
+      userId: user.id,
+      tokenHash,
+      userAgent: 'integration-test/1.0',
+      ipAddress: '127.0.0.1',
+      expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+    },
+  });
+
+  return token;
+}
 
 /**
  * Lớp theo dõi và dọn dẹp tài nguyên (ResourceTracker)
@@ -18,8 +69,22 @@ export class ResourceTracker {
   private ticketIds: number[] = [];
   private feedbackIds: number[] = [];
   private notificationIds: number[] = [];
+  private emergencyAlertIds: number[] = [];
+  private ticketQuoteIds: number[] = [];
   private userIds: number[] = [];
   private roomIds: number[] = [];
+
+  trackEmergencyAlert(id: number): void {
+    if (id && !this.emergencyAlertIds.includes(id)) {
+      this.emergencyAlertIds.push(id);
+    }
+  }
+
+  trackTicketQuote(id: number): void {
+    if (id && !this.ticketQuoteIds.includes(id)) {
+      this.ticketQuoteIds.push(id);
+    }
+  }
 
   trackMediaAsset(id: number): void {
     if (id && !this.mediaAssetIds.includes(id)) {
@@ -204,9 +269,37 @@ export class ResourceTracker {
       }
     }
 
-    // 5.5 Xóa IdempotencyRecord, UserSession, UserPermissionOverride, StaffProfile gắn với các User đã tạo
+    // 5.5 Xóa EmergencyAlert, TicketQuote, IdempotencyRecord, UserSession, UserPermissionOverride, StaffProfile
     // (KHÔNG bao giờ xóa AuditLog vì AuditLog là bảng append-only bị REVOKE DELETE ở DB!)
+    if (this.emergencyAlertIds.length > 0 && typeof prisma.emergencyAlert?.deleteMany === 'function') {
+      try {
+        await prisma.emergencyAlert.deleteMany({ where: { id: { in: this.emergencyAlertIds } } });
+      } catch (err: any) {
+        failed.push({ type: 'EmergencyAlert', id: 'batch', error: err.message });
+      }
+    }
+    if (this.ticketQuoteIds.length > 0 && typeof prisma.ticketQuote?.deleteMany === 'function') {
+      try {
+        await prisma.ticketQuote.deleteMany({ where: { id: { in: this.ticketQuoteIds } } });
+      } catch (err: any) {
+        failed.push({ type: 'TicketQuote', id: 'batch', error: err.message });
+      }
+    }
     if (this.userIds.length > 0) {
+      if (typeof prisma.emergencyAlert?.deleteMany === 'function') {
+        try {
+          await prisma.emergencyAlert.deleteMany({ where: { triggeredById: { in: this.userIds } } });
+        } catch (err: any) {
+          failed.push({ type: 'EmergencyAlert', id: 'byUser', error: err.message });
+        }
+      }
+      if (typeof prisma.ticketQuote?.deleteMany === 'function') {
+        try {
+          await prisma.ticketQuote.deleteMany({ where: { createdById: { in: this.userIds } } });
+        } catch (err: any) {
+          failed.push({ type: 'TicketQuote', id: 'byUser', error: err.message });
+        }
+      }
       if (typeof prisma.idempotencyRecord?.deleteMany === 'function') {
         try {
           await prisma.idempotencyRecord.deleteMany({

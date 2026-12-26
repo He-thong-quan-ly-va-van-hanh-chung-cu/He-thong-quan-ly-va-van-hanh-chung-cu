@@ -150,25 +150,29 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
       }
 
       const decodedSid = typeof decoded.sid === 'string' && decoded.sid.trim() ? decoded.sid.trim() : undefined;
-      if (decodedSid && typeof (prisma as any)?.userSession?.findUnique === 'function') {
-        const session = await prisma.userSession.findUnique({
-          where: { sessionId: decodedSid },
-          select: { userId: true, tokenHash: true, revokedAt: true, expiresAt: true },
-        });
-        if (
-          !session ||
-          session.userId !== dbUser.id ||
-          session.revokedAt ||
-          new Date(session.expiresAt).getTime() <= Date.now()
-        ) {
-          return next(new Error('AUTHENTICATION_ERROR: Phiên đăng nhập đã bị thu hồi hoặc hết hạn.'));
-        }
-        const expectedHash = crypto.createHash('sha256').update(token).digest('hex');
-        const bufA = Buffer.from(session.tokenHash, 'utf8');
-        const bufB = Buffer.from(expectedHash, 'utf8');
-        if (bufA.length !== bufB.length || !crypto.timingSafeEqual(bufA, bufB)) {
-          return next(new Error('AUTHENTICATION_ERROR: Phiên đăng nhập không hợp lệ.'));
-        }
+      if (!decodedSid) {
+        return next(new Error('AUTHENTICATION_ERROR: Thiếu định danh phiên đăng nhập (sid). Vui lòng đăng nhập lại.'));
+      }
+      if (typeof (prisma as any)?.userSession?.findUnique !== 'function') {
+        return next(new Error('AUTHENTICATION_ERROR: Không thể xác minh phiên đăng nhập.'));
+      }
+      const session = await prisma.userSession.findUnique({
+        where: { sessionId: decodedSid },
+        select: { userId: true, tokenHash: true, revokedAt: true, expiresAt: true },
+      });
+      if (
+        !session ||
+        session.userId !== dbUser.id ||
+        session.revokedAt ||
+        new Date(session.expiresAt).getTime() <= Date.now()
+      ) {
+        return next(new Error('AUTHENTICATION_ERROR: Phiên đăng nhập đã bị thu hồi hoặc hết hạn.'));
+      }
+      const expectedHash = crypto.createHash('sha256').update(token).digest('hex');
+      const bufA = Buffer.from(String(session.tokenHash || ''), 'utf8');
+      const bufB = Buffer.from(expectedHash, 'utf8');
+      if (bufA.length !== bufB.length || !crypto.timingSafeEqual(bufA, bufB)) {
+        return next(new Error('AUTHENTICATION_ERROR: Phiên đăng nhập không hợp lệ.'));
       }
 
       if (dbUser.role === Role.RESIDENT && !dbUser.isApproved) {
@@ -224,8 +228,11 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
     }
     activeSet.add(socket.id);
 
-    // A. Mọi người dùng đã xác thực đều tham gia Room cá nhân và Room toàn chung cư
+    // A. Mọi người dùng đã xác thực đều tham gia Room cá nhân, Room phiên và Room toàn chung cư
     socket.join(`user:${user.id}`);
+    if (user.sessionId) {
+      socket.join(`session:${user.sessionId}`);
+    }
     socket.join('building:all');
 
     // B. Phân bổ Room theo vai trò, phòng ban và căn hộ thực tế từ CSDL:
@@ -306,6 +313,164 @@ export function getSocketServer(): SocketIOServer | null {
 export function emitPermissionsUpdated(userId: number): void {
   if (!ioInstance) return;
   ioInstance.to(`user:${userId}`).emit('permissions:updated', { userId, at: new Date().toISOString() });
+}
+
+/**
+ * Ngắt CHỈ các kết nối Socket.IO thuộc một sessionId cụ thể (không ảnh hưởng thiết bị khác của cùng user).
+ */
+export async function disconnectSessionSockets(
+  sessionId: string,
+  reason = 'SESSION_REVOKED'
+): Promise<void> {
+  if (!ioInstance || !sessionId) return;
+  const sessionRoom = `session:${sessionId}`;
+  try {
+    ioInstance.to(sessionRoom).emit('auth:revoked', { reason, sessionId });
+    if (typeof (ioInstance.in(sessionRoom) as any).disconnectSockets === 'function') {
+      ioInstance.in(sessionRoom).disconnectSockets(true);
+    } else {
+      const sockets = await ioInstance.in(sessionRoom).fetchSockets();
+      for (const s of sockets) {
+        s.disconnect(true);
+      }
+    }
+  } catch (err: any) {
+    console.warn(
+      `[Socket Revoke Warning]: Session [${sanitizeForLog(sessionId)}] disconnect error:`,
+      sanitizeForLog(String(err?.message || 'Unknown error'))
+    );
+  }
+}
+
+/**
+ * Ngắt tất cả các phiên KHÁC của một user, giữ nguyên keepSessionId đang hoạt động.
+ */
+export async function disconnectOtherUserSockets(
+  userId: number,
+  keepSessionId: string,
+  reason = 'SESSION_REVOKED'
+): Promise<void> {
+  if (!ioInstance) return;
+  const userRoom = `user:${userId}`;
+  try {
+    const sockets = await ioInstance.in(userRoom).fetchSockets();
+    for (const s of sockets) {
+      if (s.data?.user?.sessionId !== keepSessionId) {
+        s.emit('auth:revoked', { reason, sessionId: s.data?.user?.sessionId });
+        s.disconnect(true);
+      }
+    }
+  } catch (err: any) {
+    console.warn(
+      `[Socket Revoke Others Warning]: User [${userId}] error:`,
+      sanitizeForLog(String(err?.message || 'Unknown error'))
+    );
+  }
+}
+
+const ALL_STAFF_DEPT_ROOMS = [
+  'dept:RECEPTION',
+  'dept:TECHNICAL',
+  'dept:SECURITY',
+  'dept:ACCOUNTING',
+  'dept:OPERATIONS',
+  'dept:OTHER',
+  'staff:all',
+  'technician:all',
+];
+
+/**
+ * Đồng bộ Socket.IO rooms của nhân viên ngay khi Admin đổi phòng ban (ngăn nhận tiếp event của phòng ban cũ).
+ */
+export async function syncUserSocketDepartment(
+  userId: number,
+  role: Role,
+  newDepartment: StaffDepartment | null
+): Promise<void> {
+  if (!ioInstance) return;
+  const userRoom = `user:${userId}`;
+  try {
+    const sockets = await ioInstance.in(userRoom).fetchSockets();
+    for (const oldRoom of ALL_STAFF_DEPT_ROOMS) {
+      ioInstance.in(userRoom).socketsLeave(oldRoom);
+    }
+
+    if (role === Role.STAFF) {
+      if (newDepartment && newDepartment !== StaffDepartment.UNASSIGNED) {
+        ioInstance.in(userRoom).socketsJoin(`dept:${newDepartment}`);
+      }
+      if (
+        newDepartment === StaffDepartment.RECEPTION ||
+        newDepartment === StaffDepartment.OPERATIONS ||
+        newDepartment === StaffDepartment.ACCOUNTING
+      ) {
+        ioInstance.in(userRoom).socketsJoin('staff:all');
+      }
+      if (newDepartment === StaffDepartment.TECHNICAL) {
+        ioInstance.in(userRoom).socketsJoin('technician:all');
+      }
+    }
+
+    for (const socket of sockets) {
+      if (socket.data?.user) {
+        socket.data.user.department = newDepartment;
+      }
+    }
+
+    emitPermissionsUpdated(userId);
+  } catch (err: any) {
+    console.error(
+      `[Socket Dept Resync Error]: User [${userId}]:`,
+      sanitizeForLog(String(err?.message || err))
+    );
+    await disconnectUserSockets(userId, 'DEPARTMENT_RESYNC');
+  }
+}
+
+export interface EmergencySocketPayload {
+  id: number;
+  type: 'SOS' | 'FIRE_ALARM';
+  status: string;
+  roomId: number | null;
+  roomNumber: string | null;
+  floor: number | null;
+  locationNote: string | null;
+  message: string | null;
+  triggeredById: number;
+  triggeredByName: string;
+  acknowledgedById: number | null;
+  acknowledgedAt: string | null;
+  respondingAt: string | null;
+  resolvedById: number | null;
+  resolvedAt: string | null;
+  resolutionNote: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/**
+ * Định tuyến cảnh báo khẩn cấp (SOS / FIRE_ALARM) CHỈ tới đúng bộ phận có quyền.
+ * TUYỆT ĐỐI KHÔNG phát qua `building:all` hoặc gửi cho cư dân căn hộ khác.
+ */
+export function emitEmergencyAlert(
+  eventName: 'emergency:alert' | 'emergency:updated',
+  payload: EmergencySocketPayload
+): void {
+  if (!ioInstance) return;
+
+  const rooms = new Set<string>(['role:ADMIN', 'dept:SECURITY', 'dept:RECEPTION']);
+  if (payload.type === 'FIRE_ALARM') {
+    rooms.add('dept:TECHNICAL');
+  }
+  if (eventName === 'emergency:updated' && payload.triggeredById > 0) {
+    rooms.add(`user:${payload.triggeredById}`);
+  }
+
+  let broadcaster: any = ioInstance;
+  for (const room of rooms) {
+    broadcaster = broadcaster.to(room);
+  }
+  broadcaster.emit(eventName, payload);
 }
 
 /**

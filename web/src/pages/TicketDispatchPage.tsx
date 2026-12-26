@@ -101,6 +101,9 @@ export const TicketDispatchPage: React.FC = () => {
   const [categoryFilter, setCategoryFilter] = useState<string>('');
   const [roomFilter, setRoomFilter] = useState<string>('');
   const [duplicateFilter, setDuplicateFilter] = useState<string>(''); // '' | 'true' | 'false'
+  const [ticketTypeFilter, setTicketTypeFilter] = useState<string>('');
+  const [priorityFilter, setPriorityFilter] = useState<string>('');
+  const [overdueFilter, setOverdueFilter] = useState<string>('');
 
   // Debounce tìm kiếm (400ms)
   useEffect(() => {
@@ -234,6 +237,15 @@ export const TicketDispatchPage: React.FC = () => {
         if (duplicateFilter !== '') {
           queryParams.set('isDuplicate', duplicateFilter);
         }
+        if (ticketTypeFilter) {
+          queryParams.set('ticketType', ticketTypeFilter);
+        }
+        if (priorityFilter) {
+          queryParams.set('priority', priorityFilter);
+        }
+        if (overdueFilter === 'true') {
+          queryParams.set('overdue', 'true');
+        }
         if (searchDebounced.trim()) {
           queryParams.set('search', searchDebounced.trim());
         }
@@ -282,7 +294,7 @@ export const TicketDispatchPage: React.FC = () => {
         }
       }
     },
-    [statusFilter, categoryFilter, roomFilter, duplicateFilter, searchDebounced, pagination.limit]
+    [statusFilter, categoryFilter, roomFilter, duplicateFilter, ticketTypeFilter, priorityFilter, overdueFilter, searchDebounced, pagination.limit]
   );
 
   // Trigger nạp dữ liệu ban đầu
@@ -299,8 +311,13 @@ export const TicketDispatchPage: React.FC = () => {
   // THAO TÁC PHÂN CÔNG THỢ KỸ THUẬT
   // -----------------------------------------------------------------------
   const handleOpenAssignModal = (ticket: TicketItem) => {
-    if (ticket.status === 'COMPLETED' || ticket.status === 'CLOSED') {
-      const statusLabel = ticket.status === 'COMPLETED' ? 'Chờ nghiệm thu' : 'Đã đóng phiếu';
+    if (ticket.status === 'COMPLETED' || ticket.status === 'CLOSED' || ticket.status === 'CANCELLED') {
+      const statusLabel =
+        ticket.status === 'COMPLETED'
+          ? 'Chờ nghiệm thu'
+          : ticket.status === 'CANCELLED'
+          ? 'Đã hủy'
+          : 'Đã đóng phiếu';
       setActionNotice({
         type: 'error',
         text: `Phiếu ở trạng thái ${statusLabel} không thể phân công hoặc đổi thợ.`,
@@ -415,6 +432,8 @@ export const TicketDispatchPage: React.FC = () => {
         return <Badge variant="success">Chờ nghiệm thu</Badge>;
       case 'CLOSED':
         return <Badge variant="neutral">Đã đóng</Badge>;
+      case 'CANCELLED':
+        return <Badge variant="neutral">Đã hủy</Badge>;
       default:
         return <Badge variant="neutral">{status}</Badge>;
     }
@@ -429,6 +448,9 @@ export const TicketDispatchPage: React.FC = () => {
     setCategoryFilter('');
     setRoomFilter('');
     setDuplicateFilter('');
+    setTicketTypeFilter('');
+    setPriorityFilter('');
+    setOverdueFilter('');
   };
 
   return (
@@ -469,6 +491,12 @@ export const TicketDispatchPage: React.FC = () => {
         setRoomFilter={setRoomFilter}
         duplicateFilter={duplicateFilter}
         setDuplicateFilter={setDuplicateFilter}
+        ticketTypeFilter={ticketTypeFilter}
+        setTicketTypeFilter={setTicketTypeFilter}
+        priorityFilter={priorityFilter}
+        setPriorityFilter={setPriorityFilter}
+        overdueFilter={overdueFilter}
+        setOverdueFilter={setOverdueFilter}
         categoryOptions={categoryOptions}
         availableRooms={availableRooms}
         onResetFilters={resetDispatchFilters}
@@ -480,7 +508,7 @@ export const TicketDispatchPage: React.FC = () => {
         loading={loading}
         errorMessage={errorMessage}
         pagination={pagination}
-        hasActiveFilter={Boolean(searchInput || statusFilter || categoryFilter || roomFilter || duplicateFilter)}
+        hasActiveFilter={Boolean(searchInput || statusFilter || categoryFilter || roomFilter || duplicateFilter || ticketTypeFilter || priorityFilter || overdueFilter)}
         onResetFilters={resetDispatchFilters}
         onOpenDetailModal={handleOpenDetailModal}
         onOpenAssignModal={handleOpenAssignModal}
@@ -515,6 +543,9 @@ export const TicketDispatchPage: React.FC = () => {
           setDetailTicket(null);
         }}
         onAssign={handleOpenAssignModal}
+        onUpdated={() => {
+          void fetchTickets(pagination.page);
+        }}
       />
     </div>
   );

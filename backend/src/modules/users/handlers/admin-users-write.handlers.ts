@@ -14,7 +14,7 @@ import {
 import {
   disconnectUserSockets,
   emitActivityEvent,
-  emitPermissionsUpdated,
+  syncUserSocketDepartment,
 } from '../../notifications/notifications.socket';
 
 const ASSIGNABLE_DEPARTMENTS: StaffDepartment[] = [
@@ -377,7 +377,7 @@ export async function updateStaffDepartmentHandler(req: Request, res: Response) 
       return updated;
     });
 
-    emitPermissionsUpdated(txResult.id);
+    await syncUserSocketDepartment(txResult.id, txResult.role, txResult.department ?? null);
 
     return res.status(200).json({
       success: true,

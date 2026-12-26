@@ -151,6 +151,8 @@ export async function listAdminUsersHandler(req: Request, res: Response) {
       }
     }
 
+    const canViewResidentContact = hasRequestPermission(req.user, 'residents.view_contact');
+
     if (search) {
       const normalizedSearch = search
         .normalize('NFD')
@@ -162,10 +164,12 @@ export async function listAdminUsersHandler(req: Request, res: Response) {
       const orConditions: any[] = [
         { fullName: { contains: search, mode: 'insensitive' } },
         { username: { contains: search, mode: 'insensitive' } },
-        { phone: { contains: search } },
-        { email: { contains: search, mode: 'insensitive' } },
         { room: { is: { roomNumber: { contains: search, mode: 'insensitive' } } } },
       ];
+      if (canViewResidentContact) {
+        orConditions.push({ phone: { contains: search } });
+        orConditions.push({ email: { contains: search, mode: 'insensitive' } });
+      }
 
       const roomMatch = normalizedSearch.match(/^(?:phong|p\.?)\s*([a-z0-9-]+)$/);
       if (roomMatch) {
@@ -231,11 +235,21 @@ export async function listAdminUsersHandler(req: Request, res: Response) {
       }),
     ]);
 
+    const projectedUsers = canViewResidentContact
+      ? users
+      : users.map((u: any) => {
+          if (u.role === Role.RESIDENT) {
+            const { phone: _p, email: _e, ...rest } = u;
+            return rest;
+          }
+          return u;
+        });
+
     const totalPages = Math.ceil(total / limit) || 1;
 
     return res.status(200).json({
       success: true,
-      data: users,
+      data: projectedUsers,
       message: 'Lấy danh sách tài khoản thành công.',
       pagination: {
         page,

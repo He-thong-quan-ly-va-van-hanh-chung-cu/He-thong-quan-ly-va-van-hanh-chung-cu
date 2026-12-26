@@ -4,22 +4,23 @@
 // =========================================================================
 
 import { Router, Request, Response } from 'express';
-import { AuditSeverity, PermissionOverrideEffect } from '@prisma/client';
+import { AuditSeverity, PermissionOverrideEffect, Role } from '@prisma/client';
 import prisma from '../../database/prisma';
-import { extractUser, requirePermissions } from '../../common/middleware/auth';
+import { extractUser, requirePermissions, requireRoles } from '../../common/middleware/auth';
 import { sanitizeForLog } from '../../common/middleware/error-handler';
 import { sensitiveActionRateLimiter } from '../../common/middleware/rate-limit';
 import { parsePositiveInt } from '../../common/utils/validation';
 import { buildAuditContextFromRequest, writeAuditLog } from '../audit/audit.service';
 import { emitPermissionsUpdated } from '../notifications/notifications.socket';
+import { NON_OVERRIDABLE_PERMISSIONS } from './rbac.catalog';
 import { resolveEffectivePermissions } from './rbac.service';
 
 const router = Router();
 
 router.use(extractUser);
 
-// GET /api/admin/rbac/catalog — Lấy toàn bộ danh mục quyền chuẩn + mặc định theo role/department
-router.get('/catalog', requirePermissions('users.manage_permissions'), async (_req: Request, res: Response) => {
+// Chỉ ADMIN được quản lý catalog/phân quyền (chặn chuỗi tự phân quyền giữa nhân viên STAFF)
+router.get('/catalog', requireRoles(Role.ADMIN), requirePermissions('users.manage_permissions'), async (_req: Request, res: Response) => {
   try {
     const [permissions, rolePerms, deptPerms] = await Promise.all([
       prisma.permission.findMany({ orderBy: [{ module: 'asc' }, { key: 'asc' }] }),
@@ -59,7 +60,7 @@ router.get('/catalog', requirePermissions('users.manage_permissions'), async (_r
 });
 
 // GET /api/admin/rbac/users/:id/permissions — Xem quyền mặc định, override và effective của 1 user
-router.get('/users/:id/permissions', requirePermissions('users.manage_permissions'), async (req: Request, res: Response) => {
+router.get('/users/:id/permissions', requireRoles(Role.ADMIN), requirePermissions('users.manage_permissions'), async (req: Request, res: Response) => {
   try {
     const targetUserId = parsePositiveInt(req.params.id);
     if (!targetUserId) {
@@ -109,6 +110,7 @@ router.get('/users/:id/permissions', requirePermissions('users.manage_permission
 // POST /api/admin/rbac/users/:id/overrides — Thêm GRANT hoặc REVOKE override (bắt buộc lý do)
 router.post(
   '/users/:id/overrides',
+  requireRoles(Role.ADMIN),
   requirePermissions('users.manage_permissions'),
   sensitiveActionRateLimiter,
   async (req: Request, res: Response) => {
@@ -134,6 +136,20 @@ router.post(
       if (!permissionKey) {
         return res.status(400).json({ success: false, data: null, message: 'Vui lòng chọn mã quyền (permissionKey).' });
       }
+      if (permissionKey.includes('*') || permissionKey.toUpperCase() === 'ALL_PERMISSIONS') {
+        return res.status(400).json({
+          success: false,
+          data: null,
+          message: 'Không cho phép cấp hoặc thu hồi quyền bằng ký tự đại diện (wildcard).',
+        });
+      }
+      if (NON_OVERRIDABLE_PERMISSIONS.has(permissionKey)) {
+        return res.status(403).json({
+          success: false,
+          data: null,
+          message: `Quyền [${permissionKey}] không được phép cấp hoặc thu hồi qua UserPermissionOverride.`,
+        });
+      }
       if (rawEffect !== PermissionOverrideEffect.GRANT && rawEffect !== PermissionOverrideEffect.REVOKE) {
         return res.status(400).json({ success: false, data: null, message: 'Loại ghi đè phải là GRANT hoặc REVOKE.' });
       }
@@ -156,13 +172,20 @@ router.post(
       const [targetUser, permission] = await Promise.all([
         prisma.user.findUnique({
           where: { id: targetUserId },
-          select: { id: true, username: true, role: true, department: true },
+          select: { id: true, username: true, role: true, department: true, isActive: true },
         }),
         prisma.permission.findUnique({ where: { key: permissionKey } }),
       ]);
 
       if (!targetUser) {
         return res.status(404).json({ success: false, data: null, message: 'Không tìm thấy người dùng.' });
+      }
+      if (targetUser.isActive === false) {
+        return res.status(400).json({
+          success: false,
+          data: null,
+          message: 'Không thể cấp hoặc sửa ghi đè quyền cho tài khoản đã bị vô hiệu hóa.',
+        });
       }
       if (!permission) {
         return res.status(404).json({ success: false, data: null, message: `Không tìm thấy mã quyền [${permissionKey}].` });
@@ -246,6 +269,7 @@ router.post(
 // DELETE /api/admin/rbac/users/:id/overrides/:overrideId — Gỡ bỏ ghi đè quyền cá nhân
 router.delete(
   '/users/:id/overrides/:overrideId',
+  requireRoles(Role.ADMIN),
   requirePermissions('users.manage_permissions'),
   sensitiveActionRateLimiter,
   async (req: Request, res: Response) => {

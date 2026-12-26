@@ -22,12 +22,13 @@
    - **Đủ 4 trạng thái UI:** `Loading` (skeleton/spinner), `Empty` (thông điệp + CTA gợi ý), `Error` (mã lỗi/Retry/requestId thân thiện), `Success` (toast/banner rõ ràng).
    - **Xác nhận bắt buộc (`ConfirmDialog`)** cho hành động nhạy cảm/nguy hiểm: khóa tài khoản, reset MK, duyệt/hủy báo giá, phát hành/hủy hóa đơn, đảo giao dịch, đóng `FALSE_ALARM`, chốt kỳ kế toán.
    - **Accessibility (WCAG 2.2 AA):** Focus ring rõ, `aria-label` đầy đủ cho icon-only buttons, độ tương phản `>= 4.5:1`, trap phím `Escape` đúng tầng modal/lightbox.
-4. **Cập nhật điều hướng sau Prompt 2/10:**
+4. **Cập nhật điều hướng & Realtime sau Prompt 2/10 và Prompt 3/10:**
    - Đã hoàn tất 4 trang quản trị mới: `/admin/staff`, `/admin/staff/permissions`, `/admin/audit-logs`, `/admin/settings` (chuyển hướng `/admin/accounts` → `/admin/staff`).
-   - Đã đưa `/tickets/dispatch` và `/feedback` ra **menu rõ ràng** (`getMenuItemsForUser`) theo quyền thực tế từ Backend.
+   - Đã bổ sung `/emergency` (**Trung tâm Khẩn cấp**), `/resident/emergency` (**Khẩn cấp SOS / Báo cháy**), và route thống nhất `/tickets` (cùng `/tickets/dispatch`). Menu hiện có **18 mục** (**13** quản trị/vận hành/BQT + **5** cư dân).
+   - Đã triển khai **1 kết nối Socket.IO duy nhất mỗi tab** tại `web/src/utils/realtimeClient.ts` + `web/src/contexts/RealtimeContext.tsx` (lắng nghe `permissions:updated` → `refreshProfile()`, `auth:revoked` theo `sessionId`, `emergency:alert`/`emergency:updated` kèm banner đỏ toàn cục & âm báo tùy chọn). *(Prompt 8 chỉ mở rộng dùng chung provider này cho `NotificationRead`, không tạo client thứ hai).*
+   - Đã đưa `TicketQuotesHistoryPanel.tsx` vào modal chi tiết Ticket trên cả 3 không gian (Cư dân, Điều phối, Kỹ thuật).
    - Đã hiển thị nút **Đăng xuất** trực quan ở chân Sidebar (`data-testid="sidebar-logout-button"`) và banner cảnh báo cho tài khoản `STAFF` thuộc nhóm `UNASSIGNED`.
    - `AccountSecurityPage` (`/account`) đã bổ sung danh sách phiên đăng nhập hoạt động (thu hồi 1 phiên hoặc thu hồi tất cả phiên khác) và luồng đổi mật khẩu bắt buộc (`mustChangePassword`).
-   - *(Lên kế hoạch Prompt 8)*: Dùng **1 kết nối Socket.IO duy nhất** trong `RealtimeProvider` cấp App và đồng bộ trạng thái đã đọc từ server (`NotificationRead`) thay cho `localStorage`.
 
 ---
 

@@ -135,14 +135,14 @@ export function validateTicketIntegrity(snapshot: DatasetSnapshot): CheckResult 
           );
         }
       }
-    } else if (t.status === TicketStatus.CLOSED) {
-      // CLOSED: có thể có thợ (nghiệm thu xong) hoặc không có thợ (hủy phiếu trước khi gán việc)
+    } else if (t.status === TicketStatus.CLOSED || t.status === TicketStatus.CANCELLED) {
+      // CLOSED/CANCELLED: có thể có thợ hoặc không có thợ (hủy phiếu trước khi gán việc)
       if (t.technicianId !== null) {
         const tech = userMap.get(t.technicianId);
         if (!tech || !isTechnicianStaff(tech)) {
           invalidTech++;
           errors.push(
-            `Ticket #${t.id} ở trạng thái CLOSED có technicianId ${t.technicianId} không phải STAFF/TECHNICAL.`
+            `Ticket #${t.id} ở trạng thái ${t.status} có technicianId ${t.technicianId} không phải STAFF/TECHNICAL.`
           );
         }
       }

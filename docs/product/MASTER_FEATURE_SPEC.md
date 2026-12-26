@@ -37,6 +37,9 @@ Hệ thống số hóa toàn bộ hoạt động vận hành, dịch vụ cư d�
 
 > Mọi nhận định dưới đây dựa trực tiếp trên mã nguồn thực tế, không suy luận từ README.
 
+- **Ticket báo sự cố & Sửa chữa có phí (Prompt 3/10):** *Đã triển khai* — Hợp nhất trên model `Ticket` với `ticketType` (`BUILDING_MAINTENANCE` Loại A / `PAID_REPAIR` Loại B), `priority` (`LOW`/`MEDIUM`/`HIGH`/`URGENT`), `slaDueAt`/`slaStatus`, `TicketStatus.CANCELLED` (tách khỏi `CLOSED`), nhật ký `TicketHistory` append-only (ẩn ghi chú nội bộ với cư dân), `TicketQuote` + `TicketQuoteLine` (`Prisma.Decimal`, Maker-Checker `approvedById !== createdById`, `FOR UPDATE` gate chặn phân công/thi công `PAID_REPAIR` khi chưa có báo giá `ACCEPTED`), sở hữu cư dân nghiêm ngặt (`ticket.residentId === currentUser.id`). *(Chưa tạo hóa đơn tự động từ báo giá — thuộc Prompt 4).*
+- **Cảnh báo khẩn cấp SOS & Báo cháy (Prompt 3/10):** *Đã triển khai* — Module `EmergencyAlert` độc lập hoàn toàn khỏi `Ticket` (`SOS` / `FIRE_ALARM`, trạng thái `ACTIVE|ACKNOWLEDGED|RESPONDING|RESOLVED|FALSE_ALARM`, không có API xóa cứng, `Idempotency-Key`, rate limit 5 req/phút/user, `FALSE_ALARM` bắt buộc lý do ≥ 5 ký tự). Routing Socket.IO theo phòng ban (`SOS` → `ADMIN`/`SECURITY`/`RECEPTION`; `FIRE_ALARM` thêm `TECHNICAL`; **không** phát `building:all` hay cư dân khác). UI có tuyên bố bắt buộc hệ thống **KHÔNG tự động gọi 114/113/115 hoặc tủ báo cháy vật lý** kèm liên kết quay số thủ công `tel:114`/`tel:113`/`tel:115`.
+
 ### 2.1. Ma trận trạng thái chức năng hiện tại
 
 | Nhóm chức năng | Trạng thái | Bằng chứng mã nguồn thực tế | Ghi chú / Khoảng trống |

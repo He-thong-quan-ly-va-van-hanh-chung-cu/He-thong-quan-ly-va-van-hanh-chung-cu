@@ -1,5 +1,6 @@
 import React from 'react';
 import { SecureMediaViewer } from '../../components/common';
+import { TicketQuotesHistoryPanel } from '../../components/tickets/TicketQuotesHistoryPanel';
 import { formatTicketCategoryLabel } from '../../constants/ticketCategories';
 import {
   ConfirmedMediaAsset,
@@ -699,6 +700,29 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
               Phiếu đã đóng hoàn tất và lưu trữ hồ sơ.
             </div>
           )}
+
+          {ticket.status === 'CANCELLED' && (
+            <div
+              style={{
+                width: '100%',
+                fontSize: '0.875rem',
+                color: '#64748b',
+                fontWeight: 600,
+                textAlign: 'center',
+                padding: '0.5rem 0.75rem',
+                backgroundColor: '#f8fafc',
+                borderRadius: '0.375rem',
+              }}
+            >
+              Phiếu đã bị hủy (CANCELLED), không cần thi công.
+            </div>
+          )}
+
+          <TicketQuotesHistoryPanel
+            ticketId={ticket.id}
+            ticketType={ticket.ticketType ?? 'BUILDING_MAINTENANCE'}
+            ticketStatus={ticket.status}
+          />
         </div>
         <div className="modal-footer" style={{ flexWrap: 'wrap' }}>
           {ticket.status === 'ASSIGNED' && (

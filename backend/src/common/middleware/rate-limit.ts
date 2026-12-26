@@ -354,6 +354,14 @@ export const ticketCreateRateLimiter = createRateLimiterMiddleware({
   message: 'Bạn đã gửi quá nhiều phiếu sự cố trong thời gian ngắn.',
 });
 
+export const emergencyTriggerRateLimiter = createRateLimiterMiddleware({
+  namespace: 'emergency:trigger',
+  windowMs: 60 * 1000,
+  maxRequests: 5,
+  keyGenerator: (req) => (req.user?.id ? `user:${req.user.id}` : `ip:${getClientIp(req)}`),
+  message: 'Bạn đã gửi cảnh báo khẩn cấp quá liên tục. Nếu nguy cấp, vui lòng gọi trực tiếp 114 / 113 / 115.',
+});
+
 export const sensitiveActionRateLimiter = createRateLimiterMiddleware({
   namespace: 'api:sensitive',
   windowMs: 10 * 60 * 1000,

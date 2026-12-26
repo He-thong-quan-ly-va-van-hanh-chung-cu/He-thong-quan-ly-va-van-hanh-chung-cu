@@ -16,7 +16,7 @@ import {
 import { isValidMediaUrl, sanitizeMaterials, containsBase64Payload } from '../../common/utils/validation';
 import ticketsRouter from './tickets.controller';
 import prisma from '../../database/prisma';
-import { installUnitTestRbacStubs } from '../../test/mock-rbac';
+import { installUnitTestRbacStubs, signMockSessionJwt } from '../../test/mock-rbac';
 installUnitTestRbacStubs(prisma);
 
 let passCount = 0;
@@ -127,8 +127,12 @@ assert(
   'PENDING -> COMPLETED: Chặn nhảy cóc trạng thái khi chưa gán thợ'
 );
 assert(
-  canTransitionTicketStatus(TicketStatus.PENDING, TicketStatus.CLOSED, Role.RESIDENT, false, true).allowed,
-  'PENDING -> CLOSED: Cư dân tạo phiếu được phép tự hủy phiếu của mình'
+  canTransitionTicketStatus(TicketStatus.PENDING, TicketStatus.CANCELLED, Role.RESIDENT, false, true).allowed,
+  'PENDING -> CANCELLED: Cư dân tạo phiếu được phép tự hủy phiếu của mình'
+);
+assert(
+  !canTransitionTicketStatus(TicketStatus.PENDING, TicketStatus.CLOSED, Role.RESIDENT, false, true).allowed,
+  'PENDING -> CLOSED: Không dùng CLOSED để thay thế CANCELLED khi hủy phiếu chưa xử lý'
 );
 
 // ASSIGNED
@@ -312,7 +316,7 @@ async function runSection4SecurityTests() {
 
   try {
     // Test 4.1: JWT hợp lệ được giải mã chính xác và đồng bộ từ CSDL
-    const validToken = jwt.sign({ id: 10, role: Role.RESIDENT, roomId: 101 }, getActiveJwtSecret(), { expiresIn: '1h' });
+    const validToken = signMockSessionJwt({ id: 10, role: Role.RESIDENT, roomId: 101 }, getActiveJwtSecret(), { expiresIn: '1h' });
     const mockReqValid: any = { headers: { authorization: `Bearer ${validToken}` } };
     const mockRes: any = {
       statusCode: 200,

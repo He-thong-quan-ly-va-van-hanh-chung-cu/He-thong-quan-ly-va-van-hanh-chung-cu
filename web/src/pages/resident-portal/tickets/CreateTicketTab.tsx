@@ -59,6 +59,8 @@ export const CreateTicketTab: React.FC<CreateTicketTabProps> = ({ onGoToTimeline
   const previewUrlsRef = useRef<Set<string>>(new Set());
 
   const [title, setTitle] = useState('');
+  const [ticketType, setTicketType] = useState<'BUILDING_MAINTENANCE' | 'PAID_REPAIR'>('BUILDING_MAINTENANCE');
+  const [priority, setPriority] = useState<'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT'>('MEDIUM');
   const [category, setCategory] = useState('');
   const [selectedCategoryId, setSelectedCategoryId] = useState('');
   const [customCategory, setCustomCategory] = useState('');
@@ -335,6 +337,8 @@ export const CreateTicketTab: React.FC<CreateTicketTabProps> = ({ onGoToTimeline
     const userId = getStoredUser()?.id ?? 0;
     const payload: {
       title?: string;
+      ticketType: 'BUILDING_MAINTENANCE' | 'PAID_REPAIR';
+      priority: 'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT';
       category: string;
       description: string;
       roomId?: null;
@@ -342,6 +346,8 @@ export const CreateTicketTab: React.FC<CreateTicketTabProps> = ({ onGoToTimeline
       mediaUrls?: string[];
     } = {
       ...(title.trim() ? { title: title.trim() } : {}),
+      ticketType,
+      priority,
       category: category.trim(),
       description: description.trim(),
       ...(isCommonArea ? { roomId: null } : {}),
@@ -413,6 +419,8 @@ export const CreateTicketTab: React.FC<CreateTicketTabProps> = ({ onGoToTimeline
               onClick={() => {
                 setReceipt(null);
                 setTitle('');
+                setTicketType('BUILDING_MAINTENANCE');
+                setPriority('MEDIUM');
                 setCategory('');
                 setSelectedCategoryId('');
                 setCustomCategory('');
@@ -445,6 +453,79 @@ export const CreateTicketTab: React.FC<CreateTicketTabProps> = ({ onGoToTimeline
               onClose={() => setSubmitError('')}
             />
           )}
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="space-y-1.5">
+            <label className="block text-sm font-semibold text-slate-700">
+              Loại yêu cầu <span className="text-rose-500">*</span>
+            </label>
+            <div className="grid grid-cols-1 gap-2">
+              <label
+                className={`flex items-start gap-2.5 p-3 rounded-xl border cursor-pointer text-xs ${
+                  ticketType === 'BUILDING_MAINTENANCE'
+                    ? 'border-indigo-500 bg-indigo-50/70'
+                    : 'border-slate-200 bg-white'
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="ticket-type"
+                  checked={ticketType === 'BUILDING_MAINTENANCE'}
+                  onChange={() => setTicketType('BUILDING_MAINTENANCE')}
+                  disabled={submitting}
+                  className="mt-0.5"
+                />
+                <span>
+                  <strong className="block text-slate-900">Sự cố chung cư (Loại A · Miễn phí)</strong>
+                  <span className="text-slate-600">Hạ tầng tòa nhà, điện/nước chung, bảo trì định kỳ.</span>
+                </span>
+              </label>
+              <label
+                className={`flex items-start gap-2.5 p-3 rounded-xl border cursor-pointer text-xs ${
+                  ticketType === 'PAID_REPAIR'
+                    ? 'border-amber-500 bg-amber-50/70'
+                    : 'border-slate-200 bg-white'
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="ticket-type"
+                  checked={ticketType === 'PAID_REPAIR'}
+                  onChange={() => setTicketType('PAID_REPAIR')}
+                  disabled={submitting}
+                  className="mt-0.5"
+                />
+                <span>
+                  <strong className="block text-slate-900">Sửa chữa có phí (Loại B · Cần báo giá)</strong>
+                  <span className="text-slate-600">BQL gửi báo giá chi tiết để bạn chấp nhận trước khi thi công.</span>
+                </span>
+              </label>
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <label htmlFor="res-ticket-priority" className="block text-sm font-semibold text-slate-700">
+              Mức độ ưu tiên
+            </label>
+            <select
+              id="res-ticket-priority"
+              value={priority}
+              onChange={(e) => setPriority(e.target.value as 'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT')}
+              disabled={submitting}
+              className="w-full min-h-[44px] border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white outline-none focus:ring-2 focus:ring-indigo-500"
+            >
+              <option value="LOW">Thấp</option>
+              <option value="MEDIUM">Trung bình</option>
+              <option value="HIGH">Cao</option>
+              <option value="URGENT">Khẩn cấp</option>
+            </select>
+            {ticketType === 'PAID_REPAIR' && (
+              <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                Yêu cầu sửa chữa có phí sẽ được khảo sát, lập báo giá minh bạch và chỉ thi công sau khi bạn bấm xác nhận đồng ý báo giá.
+              </div>
+            )}
+          </div>
+        </div>
 
         <div>
           <label htmlFor="res-ticket-title" className="block text-sm font-semibold text-slate-700 mb-1">

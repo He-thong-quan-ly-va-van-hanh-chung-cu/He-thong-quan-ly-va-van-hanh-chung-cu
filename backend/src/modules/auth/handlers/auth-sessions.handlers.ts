@@ -10,7 +10,10 @@ import { AuditSeverity } from '@prisma/client';
 import prisma from '../../../database/prisma';
 import { sanitizeForLog } from '../../../common/middleware/error-handler';
 import { buildAuditContextFromRequest, writeAuditLogSafe } from '../../audit/audit.service';
-import { disconnectUserSockets } from '../../notifications/notifications.socket';
+import {
+  disconnectOtherUserSockets,
+  disconnectSessionSockets,
+} from '../../notifications/notifications.socket';
 
 export async function listMySessionsHandler(req: Request, res: Response) {
   try {
@@ -82,7 +85,7 @@ export async function revokeMySessionHandler(req: Request, res: Response) {
         where: { sessionId: targetSessionId },
         data: { revokedAt: new Date(), revokeReason: 'REVOKED_BY_USER' },
       });
-      await disconnectUserSockets(currentUser.id, 'SESSION_REVOKED');
+      await disconnectSessionSockets(targetSessionId, 'SESSION_REVOKED');
     }
 
     void writeAuditLogSafe({
@@ -133,6 +136,8 @@ export async function revokeOtherSessionsHandler(req: Request, res: Response) {
         revokeReason: 'REVOKED_OTHER_DEVICES',
       },
     });
+
+    await disconnectOtherUserSockets(currentUser.id, currentUser.sessionId, 'SESSION_REVOKED');
 
     void writeAuditLogSafe({
       ...buildAuditContextFromRequest(req),

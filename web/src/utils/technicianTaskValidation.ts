@@ -4,7 +4,7 @@
 // Nghiệp vụ: Chuyển đổi trạng thái, thẩm định danh mục vật tư, kiểm tra liên kết ảnh an toàn
 // =========================================================================
 
-export type TicketStatusType = 'PENDING' | 'ASSIGNED' | 'IN_PROGRESS' | 'COMPLETED' | 'CLOSED';
+export type TicketStatusType = 'PENDING' | 'ASSIGNED' | 'IN_PROGRESS' | 'COMPLETED' | 'CLOSED' | 'CANCELLED';
 
 export interface TransitionValidationResult {
   allowed: boolean;
@@ -43,6 +43,14 @@ export function validateTechnicianTransition(
     return {
       allowed: false,
       reason: 'Phiếu đã đóng hoàn tất (CLOSED). Kỹ thuật viên không thể thay đổi trạng thái nữa.',
+      errorCode: 'TERMINAL_STATE',
+    };
+  }
+
+  if (currentStatus === 'CANCELLED') {
+    return {
+      allowed: false,
+      reason: 'Phiếu đã bị hủy (CANCELLED). Kỹ thuật viên không thể thay đổi trạng thái nữa.',
       errorCode: 'TERMINAL_STATE',
     };
   }

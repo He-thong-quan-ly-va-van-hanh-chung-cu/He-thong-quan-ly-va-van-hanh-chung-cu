@@ -1,8 +1,9 @@
 import React, { Suspense, useEffect, useState } from 'react';
-import { Outlet, Navigate, useLocation } from 'react-router-dom';
+import { Outlet, Navigate, Link, useLocation } from 'react-router-dom';
 import { Header } from './Header';
 import { Sidebar } from './Sidebar';
 import { useAuth } from '../../contexts/AuthContext';
+import { useRealtime } from '../../contexts/RealtimeContext';
 import { getActorTheme } from '../../constants/theme';
 import { ResidentSettingsModal } from '../../pages/resident-portal/ResidentSettingsModal';
 
@@ -25,6 +26,7 @@ export const RouteLoadingFallback: React.FC = () => (
 
 export const AppLayout: React.FC = () => {
   const { isAuthenticated, activeUser, activeRole, sessionEpoch, rememberActorPath } = useAuth();
+  const { activeEmergencies, soundEnabled, setSoundEnabled } = useRealtime();
   const location = useLocation();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState<boolean>(false);
   const [isResidentSettingsOpen, setIsResidentSettingsOpen] = useState<boolean>(false);
@@ -65,6 +67,39 @@ export const AppLayout: React.FC = () => {
             activeRole === 'RESIDENT' ? () => setIsResidentSettingsOpen(true) : undefined
           }
         />
+        {activeRole !== 'RESIDENT' && activeEmergencies.length > 0 && (
+          <div
+            role="alert"
+            aria-live="assertive"
+            data-testid="emergency-global-banner"
+            className="bg-red-600 text-white px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 shadow-md"
+          >
+            <div className="flex items-center gap-2 min-w-0 text-sm font-bold">
+              <span className="inline-flex h-2.5 w-2.5 rounded-full bg-white animate-pulse shrink-0" aria-hidden="true" />
+              <span className="truncate">
+                KHẨN CẤP ({activeEmergencies.length}):{' '}
+                {activeEmergencies[0].type === 'FIRE_ALARM' ? 'BÁO CHÁY' : 'SOS'}
+                {activeEmergencies[0].roomNumber ? ` · Phòng ${activeEmergencies[0].roomNumber}` : ''}
+                {activeEmergencies[0].locationNote ? ` · ${activeEmergencies[0].locationNote}` : ''}
+              </span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setSoundEnabled(!soundEnabled)}
+                className="px-2.5 py-1 rounded-lg bg-red-700 hover:bg-red-800 text-xs font-semibold border border-red-400/50"
+              >
+                {soundEnabled ? 'Tắt âm thanh' : 'Bật âm thanh'}
+              </button>
+              <Link
+                to="/emergency"
+                className="px-3 py-1 rounded-lg bg-white text-red-700 hover:bg-red-50 text-xs font-extrabold"
+              >
+                Mở trung tâm xử lý
+              </Link>
+            </div>
+          </div>
+        )}
         <main className="flex-1 p-4 md:p-6 lg:p-8 overflow-y-auto">
           <Suspense fallback={<RouteLoadingFallback />}>
             {/* Key theo user/role/epoch giúp remount sạch mọi trang, polling, timer và Socket khi chuyển phiên */}

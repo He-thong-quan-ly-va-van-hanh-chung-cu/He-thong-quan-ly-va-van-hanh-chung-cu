@@ -31,6 +31,13 @@ export function renderTicketStatusBadge(status: TicketStatusType): React.ReactNo
           Đã đóng
         </span>
       );
+    case 'CANCELLED':
+      return (
+        <span className="badge badge-closed" title="Phiếu đã bị hủy">
+          <span className="badge-dot dot-closed" />
+          Đã hủy
+        </span>
+      );
     default:
       return (
         <span className="badge badge-pending">

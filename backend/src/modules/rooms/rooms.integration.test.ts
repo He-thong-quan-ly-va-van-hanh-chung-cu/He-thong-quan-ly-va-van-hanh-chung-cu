@@ -17,7 +17,7 @@ import { Role, StaffDepartment, RoomStatus } from '@prisma/client';
 import rootRouter from '../../app.module';
 import { hashPassword } from '../../common/utils/security';
 import { getJwtSecret } from '../../common/middleware/auth';
-import { ResourceTracker } from '../../test/integration-setup';
+import { createTestSessionToken, ResourceTracker } from '../../test/integration-setup';
 
 interface TestResult {
   name: string;
@@ -155,18 +155,8 @@ export async function runRoomsIntegrationTests(
 
   const secret = getJwtSecret();
 
-  function makeToken(user: { id: number; role: Role; username: string; fullName: string; roomId?: number | null }): string {
-    return jwt.sign(
-      {
-        id: user.id,
-        role: user.role,
-        username: user.username,
-        fullName: user.fullName,
-        roomId: user.roomId || null,
-      },
-      secret,
-      { expiresIn: '1h', algorithm: 'HS256' }
-    );
+  async function makeToken(user: { id: number; role: Role; department?: StaffDepartment | null; username: string; fullName: string; roomId?: number | null }): Promise<string> {
+    return createTestSessionToken(prisma, user, secret, '1h');
   }
 
   try {
@@ -219,7 +209,7 @@ export async function runRoomsIntegrationTests(
       },
     });
     tracker.trackUser(adminUser.id);
-    adminToken = makeToken(adminUser);
+    adminToken = await makeToken(adminUser);
 
     bqlUser = await prisma.user.create({
       data: {
@@ -232,7 +222,7 @@ export async function runRoomsIntegrationTests(
       },
     });
     tracker.trackUser(bqlUser.id);
-    bqlToken = makeToken(bqlUser);
+    bqlToken = await makeToken(bqlUser);
 
     techUser = await prisma.user.create({
       data: {
@@ -245,7 +235,7 @@ export async function runRoomsIntegrationTests(
       },
     });
     tracker.trackUser(techUser.id);
-    techToken = makeToken(techUser);
+    techToken = await makeToken(techUser);
 
     // Cư dân 1: Đã duyệt và cư trú tại roomOccupied
     residentUser = await prisma.user.create({
@@ -259,7 +249,7 @@ export async function runRoomsIntegrationTests(
       },
     });
     tracker.trackUser(residentUser.id);
-    residentToken = makeToken(residentUser);
+    residentToken = await makeToken(residentUser);
 
     // Cư dân 2: Chưa duyệt và chưa có phòng
     residentUser2 = await prisma.user.create({

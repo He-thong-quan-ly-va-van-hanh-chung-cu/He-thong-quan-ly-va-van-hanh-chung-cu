@@ -1,6 +1,6 @@
 # KIẾN TRÚC DỮ LIỆU MIỀN & KẾ HOẠCH MIGRATION (DOMAIN MODEL & MIGRATION PLAN)
 
-> **Phiên bản baseline mã nguồn:** `e1a47a41a2e047310fd292256913807c53ee5841`
+> **Trạng thái hiện tại:** Đã hoàn tất **Prompt 2/10** và **Prompt 3/10** — Migration #2 `20261226140000_unified_tickets_quotes_emergency` (**21 bảng**, **20 sequences**, **20 CHECK constraints**, **71 mã quyền**).
 > **Database:** PostgreSQL 16 + Prisma ORM `5.14.0` (`backend/src/database/schema.prisma`)
 > **Mục tiêu:** Thiết kế toàn bộ Domain Model cho 1 tòa chung cư quy mô vừa, đảm bảo toàn vẹn khóa ngoại, precision tài chính `Decimal(12,2)`, khả năng truy vết `AuditLog` và migration không mất dữ liệu.
 
@@ -28,7 +28,20 @@
 9. `MediaAsset_resourceType_check` (`resourceType IN ('image', 'video')`)
 10. `MediaAsset_deliveryType_check` (`deliveryType IN ('upload', 'authenticated', 'private')`)
 
-> **Cảnh báo coupling CI:** `.github/workflows/ci.yml` Step 11 (`Run PL/pgSQL ACL Assertions`) hardcode chính xác 3 mảng `expected_tables` (9 bảng), `expected_seqs` (9 sequences) và `expected_checks` (10 CHECK constraints trên). **Mọi migration thêm bảng, sequence hoặc đổi/thêm CHECK constraint BẮT BUỘC phải cập nhật đồng thời `.github/workflows/ci.yml` Step 11.**
+### 1.3. Cập nhật sau Migration #2 (`20261226140000_unified_tickets_quotes_emergency` — Prompt 3/10)
+- **Quy mô thực tế hiện tại:** **21 bảng**, **20 sequences**, **20 PostgreSQL `CHECK` constraints** (đồng bộ 100% với `.github/workflows/ci.yml` Step 11).
+- **4 bảng mới (zero-data-loss, additive):** `TicketHistory`, `TicketQuote`, `TicketQuoteLine`, `EmergencyAlert`.
+- **6 CHECK constraints mới (nâng tổng 14 → 20):**
+  1. `TicketHistory_non_empty_check` (`length(btrim("eventType")) > 0 AND length(btrim("content")) > 0`)
+  2. `TicketQuote_version_positive_check` (`version >= 1`)
+  3. `TicketQuote_totalAmount_non_negative_check` (`totalAmount >= 0`)
+  4. `TicketQuote_maker_checker_check` (`approvedById IS NULL OR approvedById <> createdById`)
+  5. `TicketQuoteLine_amounts_valid_check` (`quantity > 0 AND unitPrice >= 0 AND lineTotal = ROUND(quantity * unitPrice, 2)`)
+  6. `EmergencyAlert_false_alarm_note_check` (`status <> 'FALSE_ALARM' OR (resolutionNote IS NOT NULL AND length(btrim(resolutionNote)) >= 5)`)
+- **Mở rộng `Ticket` không mất dữ liệu:** thêm `ticketType` (default `BUILDING_MAINTENANCE`), `priority` (default `MEDIUM`), `TicketStatus.CANCELLED`, `assignedById`, `slaDueAt`, `firstResponseAt`, `assignedAt`, `startedAt`, `completedAt`, `closedAt`, `cancelledAt`, `cancellationReason`, `lastActivityAt` (backfill từ `updatedAt`). Không tạo model song song `RepairRequest` hay `WorkOrderTask`.
+- **Kiểm chứng Zero-Data-Loss trên PG 16:** Phiếu `CLOSED` cũ giữ nguyên trạng thái, tự nhận `BUILDING_MAINTENANCE` + `MEDIUM`, seed idempotent **71 mã quyền**, 6/6 CHECK constraint mới chặn đúng dữ liệu sai, Shadow DB `prisma migrate diff --exit-code` = 0.
+
+> **Cảnh báo coupling CI:** `.github/workflows/ci.yml` Step 11 (`Run PL/pgSQL ACL Assertions`) kiểm soát chính xác **21 bảng**, **20 sequences** và **20 CHECK constraints**. **Mọi migration tiếp theo thêm bảng, sequence hoặc đổi/thêm CHECK constraint BẮT BUỘC phải cập nhật đồng thời `.github/workflows/ci.yml` Step 11.**
 
 ---
 

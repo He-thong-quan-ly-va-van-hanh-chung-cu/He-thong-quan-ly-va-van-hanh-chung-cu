@@ -48,8 +48,9 @@ flowchart LR
 - **Không bao gồm:** Ticket báo giá, SOS/Báo cháy, hóa đơn `electricFee`.
 - **Definition of Done:** Migration bảo toàn 100% `User.id`/hash/FKs; `ci.yml` Step 11 cập nhật & PASS; negative RBAC tests PASS cho mọi role/department; AuditLog append-only kiểm chứng ở DB (`test_app_user` không UPDATE/DELETE được).
 
-### Prompt 3 — Unified Ticket Workflow (Type A & B + Quote Approval) & Emergency Alerts (SOS / Fire)
+### Prompt 3 — Unified Ticket Workflow (Type A & B + Quote Approval) & Emergency Alerts (SOS / Fire) *(HOÀN TẤT)*
 - **Phụ thuộc:** Prompt 2.
+- **Trạng thái:** Đã triển khai migration `20261226140000_unified_tickets_quotes_emergency` (**21 bảng**, **20 sequences**, **20 CHECK constraints**, **71 mã quyền**), gia cố carry-over bảo mật Prompt 2 (bắt buộc `sid` + `UserSession` + `tokenHash` trên HTTP & Socket.IO, chặn legacy fallback, chỉ `ADMIN` mới quản lý override/department, chặn wildcard & `users.manage_permissions` override, gate `phone`/`email` & search OR sau `residents.view_contact`), mở rộng `Ticket` thống nhất (Type A `BUILDING_MAINTENANCE`, Type B `PAID_REPAIR`, `priority`, SLA, `CANCELLED`, `TicketHistory`, `TicketQuote` + `TicketQuoteLine` với Maker-Checker & `FOR UPDATE` gate), module `EmergencyAlert` độc lập (`SOS`/`FIRE_ALARM`, routing theo bộ phận, không xóa cứng, disclaimer bắt buộc không tự gọi 114/113/115), **1 Socket.IO client dùng chung mỗi tab** (`web/src/utils/realtimeClient.ts` + `RealtimeContext.tsx`), UI `/emergency`, `/resident/emergency`, `/tickets` và panel báo giá/nhật ký dùng chung.
 - **Phạm vi (DB Migration #2):**
   - Mở rộng `Ticket` (`ticketType`, `priority`, `SLA` timestamps, `CANCELLED`, `assignedById`, `cancellationReason`), thêm `TicketHistory` và `TicketQuote` (Loại B sửa chữa có phí).
   - Bắt buộc gate: **chỉ cư dân** duyệt báo giá (`APPROVED`) trước khi bắt đầu việc hoặc sinh khoản phải thu.
@@ -95,7 +96,7 @@ flowchart LR
 - **Phụ thuộc:** Prompt 2, Prompt 3.
 - **Phạm vi (DB Migration #7):**
   - Nâng cấp `Notification` (`targetScope`, `targetDepartment`, `priority`, `entityType`, `entityId`, `targetPath`) thay thế magic string `'TECHNICIAN'`; thêm `NotificationRead` lưu trạng thái đã đọc trên PostgreSQL; thêm index `Feedback.repliedById`.
-  - Sửa dứt điểm `DEF-11`, `DEF-16`: thống nhất quy tắc nhận thông báo cho `TECHNICAL`, dùng `targetRoomId` trong activity feed, triển khai **1 `RealtimeProvider` (Socket.IO) duy nhất** ở cấp App (xóa kết nối kép).
+  - Sửa dứt điểm `DEF-11`, `DEF-16`: thống nhất quy tắc nhận thông báo cho `TECHNICAL`, dùng `targetRoomId` trong activity feed, **tái sử dụng `RealtimeProvider` (`web/src/utils/realtimeClient.ts` + `web/src/contexts/RealtimeContext.tsx`) đã xây dựng từ Prompt 3** để đồng bộ thêm thông báo (`NotificationRead`) — **tuyệt đối không tạo Socket.IO client thứ hai**.
   - Sửa dứt điểm `DEF-06` & `DEF-18`: cấu hình upload constraints, lên lịch `reconcileOrphanedMediaAssets()` + dọn `IdempotencyRecord` và `UserSession` hết hạn định kỳ.
 - **Definition of Done:** Đọc thông báo đồng bộ giữa 2 trình duyệt khác nhau; chỉ 1 Socket.IO connection mỗi tab; orphan cleanup job có unit/integration tests.
 

@@ -53,6 +53,47 @@ enum TicketStatus {
   IN_PROGRESS // Đang sửa: Thợ kỹ thuật đã xác nhận nhận việc và đang tiến hành sửa chữa
   COMPLETED // Đã sửa xong: Thợ đã hoàn thành sửa chữa, kê khai vật tư thay thế và chụp ảnh kết quả
   CLOSED // Đóng phiếu: Cư dân xác nhận hài lòng, nghiệm thu hoàn tất và chấm điểm 1-5 sao
+  CANCELLED // Đã hủy: Yêu cầu bị hủy, không tiếp tục xử lý (tách biệt với CLOSED nghiệm thu)
+}
+
+// 2b. Phân loại trách nhiệm chi phí của phiếu sự cố / sửa chữa
+enum TicketType {
+  BUILDING_MAINTENANCE // Sự cố thuộc trách nhiệm chung cư (miễn phí cho cư dân)
+  PAID_REPAIR // Sửa chữa có phí (bắt buộc báo giá và cư dân chấp nhận trước khi thi công)
+}
+
+// 2c. Mức độ ưu tiên và tính hạn SLA nội bộ
+enum TicketPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+// 2d. Vòng đời báo giá sửa chữa có phí
+enum TicketQuoteStatus {
+  DRAFT
+  PENDING_APPROVAL
+  SENT
+  ACCEPTED
+  REJECTED
+  EXPIRED
+  SUPERSEDED
+}
+
+// 2e. Loại cảnh báo khẩn cấp (độc lập hoàn toàn với Ticket)
+enum EmergencyAlertType {
+  SOS
+  FIRE_ALARM
+}
+
+// 2f. Trạng thái xử lý cảnh báo khẩn cấp
+enum EmergencyAlertStatus {
+  ACTIVE
+  ACKNOWLEDGED
+  RESPONDING
+  RESOLVED
+  FALSE_ALARM
 }
 
 // 3. Trạng thái thanh toán của hóa đơn dịch vụ định kỳ hàng tháng
@@ -91,8 +132,9 @@ model Room {
   users         User[]
   invoices      Invoice[]
   feedbacks     Feedback[]
-  tickets       Ticket[]
-  notifications Notification[]
+  tickets         Ticket[]
+  notifications   Notification[]
+  emergencyAlerts EmergencyAlert[]
 }
 
 // ==========================================
@@ -124,9 +166,18 @@ model User {
   grantedOverrides    UserPermissionOverride[] @relation("GrantedOverrides")
   auditLogs           AuditLog[]               @relation("ActorAuditLogs")
   updatedBuildingCfg  BuildingConfig[]         @relation("BuildingConfigUpdatedBy")
-  createdTickets      Ticket[]                 @relation("ResidentTickets") // Danh sách phiếu do cư dân này tạo
-  assignedTickets     Ticket[]                 @relation("TechnicianTickets") // Danh sách việc được giao cho kỹ thuật viên này
-  feedbacks           Feedback[] // Danh sách góp ý do cư dân này gửi
+  createdTickets           Ticket[]          @relation("ResidentTickets") // Danh sách phiếu do cư dân này tạo
+  assignedTickets          Ticket[]          @relation("TechnicianTickets") // Danh sách việc được giao cho kỹ thuật viên này
+  dispatchedTickets        Ticket[]          @relation("AssignedByTickets") // Danh sách phiếu do nhân sự này phân công
+  ticketHistories          TicketHistory[]   @relation("ActorTicketHistories")
+  createdQuotes            TicketQuote[]     @relation("CreatedTicketQuotes")
+  approvedQuotes           TicketQuote[]     @relation("ApprovedTicketQuotes")
+  sentQuotes               TicketQuote[]     @relation("SentTicketQuotes")
+  respondedQuotes          TicketQuote[]     @relation("RespondedTicketQuotes")
+  triggeredEmergencyAlerts EmergencyAlert[]  @relation("TriggeredEmergencyAlerts")
+  acknowledgedAlerts       EmergencyAlert[]  @relation("AcknowledgedEmergencyAlerts")
+  resolvedAlerts           EmergencyAlert[]  @relation("ResolvedEmergencyAlerts")
+  feedbacks                Feedback[] // Danh sách góp ý do cư dân này gửi
   repliedFeedbacks    Feedback[]               @relation("RepliedFeedbacks") // Danh sách phản ánh đã phản hồi
   notifications       Notification[]           @relation("AuthorNotifications") // Thông báo đã tạo
   mediaAssets         MediaAsset[]             @relation("UserMediaAssets") // Danh sách tài nguyên đa phương tiện đã xác minh
@@ -141,12 +192,14 @@ model User {
 // 3. BẢNG BÁO HỎNG & SỰ CỐ
 // ==========================================
 model Ticket {
-  id          Int          @id @default(autoincrement())
-  title       String? // Tiêu đề ngắn gọn của sự cố (dùng hiển thị bảng điều phối/Kanban)
-  category    String // Phân loại: Điện, Nước, Internet, Thang máy...
-  description String // Mô tả chi tiết sự cố
-  mediaUrl    String? // Đường dẫn ảnh/video sự cố cư dân tải lên (Cloudinary/S3)
-  status      TicketStatus @default(PENDING)
+  id                 Int            @id @default(autoincrement())
+  title              String? // Tiêu đề ngắn gọn của sự cố (dùng hiển thị bảng điều phối/Kanban)
+  category           String // Phân loại: Điện, Nước, Internet, Thang máy...
+  description        String // Mô tả chi tiết sự cố
+  mediaUrl           String? // Đường dẫn ảnh/video sự cố cư dân tải lên (Cloudinary/S3)
+  ticketType         TicketType     @default(BUILDING_MAINTENANCE)
+  priority           TicketPriority @default(MEDIUM)
+  status             TicketStatus   @default(PENDING)
 
   roomId Int? // Căn hộ phát sinh sự cố (dùng cho thuật toán lọc trùng và tra cứu)
   room   Room? @relation(fields: [roomId], references: [id])
@@ -157,17 +210,35 @@ model Ticket {
   technicianId Int? // Khóa ngoại liên kết thợ kỹ thuật (null khi mới gửi)
   technician   User? @relation("TechnicianTickets", fields: [technicianId], references: [id])
 
+  assignedById Int? // Nhân sự thực hiện phân công kỹ thuật viên
+  assignedBy   User? @relation("AssignedByTickets", fields: [assignedById], references: [id], onDelete: SetNull)
+
+  slaDueAt           DateTime? // Hạn SLA nội bộ tính từ BuildingConfig.defaultSlaHours
+  firstResponseAt    DateTime? // Lần phản hồi/phân công/báo giá đầu tiên của BQL
+  assignedAt         DateTime?
+  startedAt          DateTime?
+  completedAt        DateTime?
+  closedAt           DateTime?
+  cancelledAt        DateTime?
+  cancellationReason String?
+  lastActivityAt     DateTime  @default(now())
+
   materials         String? // Kê khai vật tư đã thay thế (JSON hoặc văn bản mô tả)
   completedMediaUrl String? // Đường dẫn ảnh chụp nghiệm thu sau khi sửa xong
   rating            Int? // Đánh giá 1 - 5 sao
   ratingComment     String? // Nhận xét chi tiết của cư dân khi nghiệm thu
   isDuplicate       Boolean @default(false) // Cờ đánh dấu phiếu gửi trùng lặp
-  mediaAssets       MediaAsset[] @relation("TicketMediaAssets") // Danh sách tài sản media liên kết
+  mediaAssets       MediaAsset[]    @relation("TicketMediaAssets") // Danh sách tài sản media liên kết
+  histories         TicketHistory[]
+  quotes            TicketQuote[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@index([status, createdAt])
+  @@index([ticketType, status])
+  @@index([priority, slaDueAt])
+  @@index([technicianId, status])
   @@index([residentId])
   @@index([technicianId])
   @@index([roomId, category])
@@ -463,4 +534,107 @@ model BuildingConfig {
   updatedBy          User?    @relation("BuildingConfigUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
+}
+
+// ==========================================
+// 18. LỊCH SỬ XỬ LÝ TICKET (APPEND-ONLY)
+// ==========================================
+model TicketHistory {
+  id          Int           @id @default(autoincrement())
+  ticketId    Int
+  ticket      Ticket        @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  actorUserId Int?
+  actorUser   User?         @relation("ActorTicketHistories", fields: [actorUserId], references: [id], onDelete: SetNull)
+  eventType   String
+  fromStatus  TicketStatus?
+  toStatus    TicketStatus?
+  content     String
+  metadata    Json?
+  isInternal  Boolean       @default(false)
+  createdAt   DateTime      @default(now())
+
+  @@index([ticketId, createdAt])
+  @@index([actorUserId])
+}
+
+// ==========================================
+// 19. BÁO GIÁ SỬA CHỮA CÓ PHÍ (VERSIONED QUOTE)
+// ==========================================
+model TicketQuote {
+  id            Int               @id @default(autoincrement())
+  ticketId      Int
+  ticket        Ticket            @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  version       Int
+  status        TicketQuoteStatus @default(DRAFT)
+  totalAmount   Decimal           @db.Decimal(12, 2)
+  note          String?
+  validUntil    DateTime?
+  createdById   Int
+  createdBy     User              @relation("CreatedTicketQuotes", fields: [createdById], references: [id], onDelete: Restrict)
+  approvedById  Int?
+  approvedBy    User?             @relation("ApprovedTicketQuotes", fields: [approvedById], references: [id], onDelete: SetNull)
+  approvedAt    DateTime?
+  sentById      Int?
+  sentBy        User?             @relation("SentTicketQuotes", fields: [sentById], references: [id], onDelete: SetNull)
+  sentAt        DateTime?
+  respondedById Int?
+  respondedBy   User?             @relation("RespondedTicketQuotes", fields: [respondedById], references: [id], onDelete: SetNull)
+  respondedAt   DateTime?
+  responseNote  String?
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+
+  lines TicketQuoteLine[]
+
+  @@unique([ticketId, version])
+  @@index([ticketId, status])
+  @@index([status, validUntil])
+}
+
+// ==========================================
+// 20. DÒNG HẠNG MỤC BÁO GIÁ
+// ==========================================
+model TicketQuoteLine {
+  id          Int         @id @default(autoincrement())
+  quoteId     Int
+  quote       TicketQuote @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+  description String
+  category    String?
+  quantity    Decimal     @db.Decimal(10, 2)
+  unit        String
+  unitPrice   Decimal     @db.Decimal(12, 2)
+  lineTotal   Decimal     @db.Decimal(12, 2)
+  createdAt   DateTime    @default(now())
+
+  @@index([quoteId])
+}
+
+// ==========================================
+// 21. CẢNH BÁO KHẨN CẤP (SOS / BÁO CHÁY)
+// ==========================================
+model EmergencyAlert {
+  id               Int                  @id @default(autoincrement())
+  type             EmergencyAlertType
+  status           EmergencyAlertStatus @default(ACTIVE)
+  triggeredById    Int
+  triggeredBy      User                 @relation("TriggeredEmergencyAlerts", fields: [triggeredById], references: [id], onDelete: Restrict)
+  roomId           Int?
+  room             Room?                @relation(fields: [roomId], references: [id], onDelete: SetNull)
+  locationNote     String?
+  message          String?
+  acknowledgedById Int?
+  acknowledgedBy   User?                @relation("AcknowledgedEmergencyAlerts", fields: [acknowledgedById], references: [id], onDelete: SetNull)
+  acknowledgedAt   DateTime?
+  respondingAt     DateTime?
+  resolvedById     Int?
+  resolvedBy       User?                @relation("ResolvedEmergencyAlerts", fields: [resolvedById], references: [id], onDelete: SetNull)
+  resolvedAt       DateTime?
+  resolutionNote   String?
+  createdAt        DateTime             @default(now())
+  updatedAt        DateTime             @updatedAt
+
+  @@index([status, createdAt])
+  @@index([type, status])
+  @@index([triggeredById, createdAt])
+  @@index([roomId])
 }

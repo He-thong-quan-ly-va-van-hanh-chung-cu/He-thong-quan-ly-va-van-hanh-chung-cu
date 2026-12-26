@@ -1,5 +1,5 @@
 import { Request, Response } from 'express';
-import { TicketStatus, Role } from '@prisma/client';
+import { TicketPriority, TicketStatus, TicketType, Role } from '@prisma/client';
 import { hasRequestPermission } from '../../../common/middleware/auth';
 import { sanitizeForLog } from '../../../common/middleware/error-handler';
 import {
@@ -14,6 +14,8 @@ import {
 } from '../tickets.validator';
 import { verifyTicketMediaOwnership } from '../../media/media.service';
 import { emitActivityEvent } from '../../notifications/notifications.socket';
+import { recordTicketHistory } from '../tickets.history';
+import { attachSlaInfo, computeSlaDueAt, getConfiguredSlaHours } from '../tickets.sla';
 
 // Bộ nhớ đệm Debounce chống gửi lặp đồng thời (Concurrent Double-Click / Race Condition Prevention)
 const recentSubmissions = new Map<string, number>();
@@ -52,7 +54,13 @@ export async function createTicketHandler(req: Request, res: Response) {
       });
     }
 
-    const { title, category, description, mediaUrl, mediaUrls, roomId } = req.body;
+    const { title, category, description, mediaUrl, mediaUrls, roomId, ticketType, priority } = req.body;
+    const effectiveTicketType: TicketType =
+      ticketType === TicketType.PAID_REPAIR ? TicketType.PAID_REPAIR : TicketType.BUILDING_MAINTENANCE;
+    const effectivePriority: TicketPriority =
+      priority && Object.values(TicketPriority).includes(priority as TicketPriority)
+        ? (priority as TicketPriority)
+        : TicketPriority.MEDIUM;
     const normalizedMediaUrls = extractNormalizedTicketMediaUrls({ mediaUrl, mediaUrls });
     const primaryMediaUrl = normalizedMediaUrls[0] || null;
     const currentUser = req.user!;
@@ -155,6 +163,8 @@ export async function createTicketHandler(req: Request, res: Response) {
       requestPayload: {
         residentId: effectiveResidentId,
         roomId: effectiveRoomId,
+        ticketType: effectiveTicketType,
+        priority: effectivePriority,
         title: title ? String(title).trim() : null,
         category: category.trim(),
         description: description.trim(),
@@ -260,6 +270,10 @@ export async function createTicketHandler(req: Request, res: Response) {
         const isDuplicate = !!existingSimilarTicket;
 
         const trimmedTitle = typeof title === 'string' ? title.trim() : '';
+        const createdAtNow = new Date();
+        const slaHours = await getConfiguredSlaHours(effectivePriority, tx);
+        const slaDueAt = computeSlaDueAt(createdAtNow, slaHours);
+
         const createdTicket = await tx.ticket.create({
           data: {
             title:
@@ -270,6 +284,10 @@ export async function createTicketHandler(req: Request, res: Response) {
             mediaUrl: primaryMediaUrl,
             roomId: effectiveRoomId,
             residentId: effectiveResidentId,
+            ticketType: effectiveTicketType,
+            priority: effectivePriority,
+            slaDueAt,
+            lastActivityAt: createdAtNow,
             isDuplicate,
             status: TicketStatus.PENDING,
           },
@@ -277,6 +295,24 @@ export async function createTicketHandler(req: Request, res: Response) {
             room: true,
             resident: { select: { id: true, fullName: true, phone: true } },
           },
+        });
+
+        await recordTicketHistory(tx, {
+          ticketId: createdTicket.id,
+          actorUserId: actingUserId,
+          eventType: 'TICKET_CREATED',
+          toStatus: TicketStatus.PENDING,
+          content:
+            effectiveTicketType === TicketType.PAID_REPAIR
+              ? `Tạo yêu cầu sửa chữa có phí (ưu tiên ${effectivePriority}). Chờ khảo sát & báo giá.`
+              : `Tạo phiếu báo sự cố chung cư (ưu tiên ${effectivePriority}).`,
+          metadata: {
+            ticketType: effectiveTicketType,
+            priority: effectivePriority,
+            slaDueAt: slaDueAt.toISOString(),
+            isDuplicate,
+          },
+          isInternal: false,
         });
 
         // Liên kết bền vững toàn bộ MediaAsset với Ticket vừa tạo trong cùng transaction (Atomic Conditional Claim)
@@ -301,10 +337,10 @@ export async function createTicketHandler(req: Request, res: Response) {
           statusCode: 201,
           body: {
             success: true,
-            data: {
+            data: attachSlaInfo({
               ...createdTicket,
               mediaUrls: normalizedMediaUrls,
-            },
+            }),
             message: createdTicket.isDuplicate
               ? 'Phiếu đã được tiếp nhận (Hệ thống ghi nhận có sự cố tương tự cùng căn hộ đang được xử lý trong 24h qua).'
               : 'Gửi phiếu báo hỏng thành công.',

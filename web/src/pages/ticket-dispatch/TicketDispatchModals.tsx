@@ -1,4 +1,7 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
+import axiosClient from '../../api/axiosClient';
+import { API_ENDPOINTS } from '../../api/endpoints';
+import { useAuth } from '../../contexts/AuthContext';
 import {
   AlertBanner,
   Badge,
@@ -7,12 +10,15 @@ import {
   Modal,
   SecureMediaViewer,
 } from '../../components/common';
+import { TicketQuotesHistoryPanel } from '../../components/tickets/TicketQuotesHistoryPanel';
 import { formatTicketCategoryLabel } from '../../constants/ticketCategories';
 import { getTicketIncidentMediaUrls } from '../../utils/mediaUpload';
 import {
   TechnicianUser,
   TicketItem,
+  TicketPriorityValue,
   TicketStatusType,
+  TicketTypeValue,
   isSafeMediaUrl,
 } from './types';
 
@@ -168,6 +174,7 @@ interface DispatchDetailModalProps {
   renderStatusBadge: (status: TicketStatusType) => React.ReactNode;
   onClose: () => void;
   onAssign: (ticket: TicketItem) => void;
+  onUpdated?: () => void;
 }
 
 export const DispatchDetailModal: React.FC<DispatchDetailModalProps> = ({
@@ -176,9 +183,75 @@ export const DispatchDetailModal: React.FC<DispatchDetailModalProps> = ({
   renderStatusBadge,
   onClose,
   onAssign,
+  onUpdated,
 }) => {
+  const { hasPermission } = useAuth();
+  const canAssign = hasPermission('tickets.assign');
+
+  const [editType, setEditType] = useState<TicketTypeValue>('BUILDING_MAINTENANCE');
+  const [editPriority, setEditPriority] = useState<TicketPriorityValue>('MEDIUM');
+  const [classifying, setClassifying] = useState(false);
+  const [cancelReason, setCancelReason] = useState('');
+  const [cancelling, setCancelling] = useState(false);
+  const [modalNotice, setModalNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  useEffect(() => {
+    if (!ticket) return;
+    setEditType(ticket.ticketType ?? 'BUILDING_MAINTENANCE');
+    setEditPriority(ticket.priority ?? 'MEDIUM');
+    setCancelReason('');
+    setModalNotice(null);
+  }, [ticket]);
+
   if (!isOpen || !ticket) return null;
   const incidentMediaUrls = getTicketIncidentMediaUrls(ticket);
+  const isClosedOrCancelled = ticket.status === 'CLOSED' || ticket.status === 'CANCELLED';
+
+  const handleSaveClassification = async () => {
+    if (classifying) return;
+    setClassifying(true);
+    setModalNotice(null);
+    try {
+      await axiosClient.patch(API_ENDPOINTS.TICKETS.CLASSIFICATION(ticket.id), {
+        ticketType: editType,
+        priority: editPriority,
+      });
+      setModalNotice({ type: 'success', text: 'Đã cập nhật phân loại & hạn SLA.' });
+      onUpdated?.();
+    } catch (err: unknown) {
+      setModalNotice({
+        type: 'error',
+        text: (err as { message?: string })?.message || 'Không thể cập nhật phân loại.',
+      });
+    } finally {
+      setClassifying(false);
+    }
+  };
+
+  const handleCancelTicket = async () => {
+    if (cancelling) return;
+    if (ticket.status === 'IN_PROGRESS' && cancelReason.trim().length < 5) {
+      setModalNotice({ type: 'error', text: 'Hủy phiếu đang xử lý cần nhập lý do tối thiểu 5 ký tự.' });
+      return;
+    }
+    setCancelling(true);
+    setModalNotice(null);
+    try {
+      await axiosClient.post(API_ENDPOINTS.TICKETS.CANCEL(ticket.id), {
+        reason: cancelReason.trim() || 'Ban quản lý hủy phiếu từ bảng điều phối.',
+      });
+      setModalNotice({ type: 'success', text: 'Đã hủy phiếu (CANCELLED).' });
+      onUpdated?.();
+      onClose();
+    } catch (err: unknown) {
+      setModalNotice({
+        type: 'error',
+        text: (err as { message?: string })?.message || 'Không thể hủy phiếu.',
+      });
+    } finally {
+      setCancelling(false);
+    }
+  };
 
   return (
     <Modal
@@ -187,6 +260,13 @@ export const DispatchDetailModal: React.FC<DispatchDetailModalProps> = ({
       title={`Chi Tiết Sự Cố #${ticket.id} - ${formatTicketCategoryLabel(ticket.category)}`}
     >
       <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', maxHeight: '75vh', overflowY: 'auto' }}>
+        {modalNotice && (
+          <AlertBanner
+            type={modalNotice.type}
+            message={modalNotice.text}
+            onClose={() => setModalNotice(null)}
+          />
+        )}
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', fontSize: '0.875rem' }}>
           <div>
             <span style={{ color: 'var(--text-secondary)', display: 'block', fontSize: '0.75rem' }}>
@@ -284,7 +364,7 @@ export const DispatchDetailModal: React.FC<DispatchDetailModalProps> = ({
                   </div>
                 )}
               </div>
-              {ticket.status !== 'COMPLETED' && ticket.status !== 'CLOSED' && (
+              {ticket.status !== 'COMPLETED' && ticket.status !== 'CLOSED' && ticket.status !== 'CANCELLED' && canAssign && (
                 <Button
                   variant="secondary"
                   size="sm"
@@ -312,7 +392,7 @@ export const DispatchDetailModal: React.FC<DispatchDetailModalProps> = ({
               <span style={{ fontSize: '0.875rem', color: 'var(--text-secondary)' }}>
                 Chưa phân công thợ kỹ thuật.
               </span>
-              {ticket.status !== 'COMPLETED' && ticket.status !== 'CLOSED' && (
+              {ticket.status !== 'COMPLETED' && ticket.status !== 'CLOSED' && ticket.status !== 'CANCELLED' && canAssign && (
                 <Button
                   variant="primary"
                   size="sm"
@@ -359,6 +439,68 @@ export const DispatchDetailModal: React.FC<DispatchDetailModalProps> = ({
             />
           </div>
         )}
+
+        {canAssign && !isClosedOrCancelled && (
+          <div
+            style={{
+              padding: '0.75rem',
+              borderRadius: '0.5rem',
+              border: '1px solid var(--border-color)',
+              backgroundColor: 'var(--bg-muted, #f8fafc)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '0.625rem',
+            }}
+          >
+            <div style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+              Phân loại & SLA / Hủy phiếu
+            </div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', alignItems: 'center' }}>
+              <select
+                value={editType}
+                onChange={(e) => setEditType(e.target.value as TicketTypeValue)}
+                style={{ padding: '0.375rem 0.5rem', fontSize: '0.75rem', borderRadius: '0.375rem', border: '1px solid var(--border-color)' }}
+              >
+                <option value="BUILDING_MAINTENANCE">Sự cố chung cư (Loại A)</option>
+                <option value="PAID_REPAIR">Sửa chữa có phí (Loại B)</option>
+              </select>
+              <select
+                value={editPriority}
+                onChange={(e) => setEditPriority(e.target.value as TicketPriorityValue)}
+                style={{ padding: '0.375rem 0.5rem', fontSize: '0.75rem', borderRadius: '0.375rem', border: '1px solid var(--border-color)' }}
+              >
+                <option value="LOW">Ưu tiên Thấp</option>
+                <option value="MEDIUM">Ưu tiên Trung bình</option>
+                <option value="HIGH">Ưu tiên Cao</option>
+                <option value="URGENT">Khẩn cấp</option>
+              </select>
+              <Button variant="secondary" size="sm" isLoading={classifying} onClick={() => void handleSaveClassification()}>
+                Lưu phân loại
+              </Button>
+            </div>
+            {ticket.status !== 'COMPLETED' && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', alignItems: 'center' }}>
+                <input
+                  type="text"
+                  value={cancelReason}
+                  onChange={(e) => setCancelReason(e.target.value)}
+                  placeholder="Lý do hủy phiếu (bắt buộc >= 5 ký tự nếu đang sửa)..."
+                  style={{ flex: 1, minWidth: '180px', padding: '0.375rem 0.5rem', fontSize: '0.75rem', borderRadius: '0.375rem', border: '1px solid var(--border-color)' }}
+                />
+                <Button variant="danger" size="sm" isLoading={cancelling} onClick={() => void handleCancelTicket()}>
+                  Hủy phiếu
+                </Button>
+              </div>
+            )}
+          </div>
+        )}
+
+        <TicketQuotesHistoryPanel
+          ticketId={ticket.id}
+          ticketType={ticket.ticketType ?? 'BUILDING_MAINTENANCE'}
+          ticketStatus={ticket.status}
+          onChanged={onUpdated}
+        />
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', paddingTop: '0.5rem' }}>
           <Button variant="secondary" onClick={onClose}>

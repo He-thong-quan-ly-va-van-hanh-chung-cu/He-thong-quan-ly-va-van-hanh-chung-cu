@@ -13,6 +13,7 @@ const STATUS_META: Record<TicketStatusType, { label: string; badgeClass: string 
   IN_PROGRESS: { label: 'Đang sửa chữa', badgeClass: 'bg-sky-100 text-sky-800 border-sky-200' },
   COMPLETED: { label: 'Chờ nghiệm thu', badgeClass: 'bg-emerald-100 text-emerald-800 border-emerald-200' },
   CLOSED: { label: 'Đã đóng', badgeClass: 'bg-slate-100 text-slate-700 border-slate-200' },
+  CANCELLED: { label: 'Đã hủy', badgeClass: 'bg-slate-100 text-slate-500 border-slate-200' },
 };
 
 export const TechnicianTaskCard: React.FC<TechnicianTaskCardProps> = ({
@@ -58,6 +59,33 @@ export const TechnicianTaskCard: React.FC<TechnicianTaskCardProps> = ({
         >
           {statusMeta.label}
         </span>
+      </div>
+      <div className="flex flex-wrap items-center gap-1 mt-1.5">
+        <span
+          className={`px-1.5 py-0.5 rounded text-[10px] font-bold border ${
+            ticket.ticketType === 'PAID_REPAIR'
+              ? 'bg-amber-50 text-amber-800 border-amber-200'
+              : 'bg-slate-50 text-slate-600 border-slate-200'
+          }`}
+        >
+          {ticket.ticketType === 'PAID_REPAIR' ? 'Có phí (B)' : 'Chung cư (A)'}
+        </span>
+        {ticket.priority && (
+          <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
+            {ticket.priority === 'URGENT'
+              ? 'Khẩn'
+              : ticket.priority === 'HIGH'
+              ? 'Cao'
+              : ticket.priority === 'LOW'
+              ? 'Thấp'
+              : 'TB'}
+          </span>
+        )}
+        {ticket.slaStatus === 'OVERDUE' && (
+          <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-red-50 text-red-700 border border-red-200">
+            Quá hạn SLA
+          </span>
+        )}
       </div>
       <p className="text-xs text-slate-600 line-clamp-2 mt-1.5 mb-0">
         {ticket.title || ticket.description}

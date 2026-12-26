@@ -9,7 +9,7 @@ import jwt from 'jsonwebtoken';
 import { Role, StaffDepartment, InvoiceStatus, PaymentMethod, Prisma } from '@prisma/client';
 import invoicesRouter from './invoices.controller';
 import { getJwtSecret } from '../../common/middleware/auth';
-import { ResourceTracker } from '../../test/integration-setup';
+import { createTestSessionToken, ResourceTracker } from '../../test/integration-setup';
 
 interface TestResult {
   name: string;
@@ -90,18 +90,8 @@ function invokeInvoices(options: {
 /**
  * Tạo token JWT chuẩn với chữ ký HS256 thật cho phiên test
  */
-function createAuthToken(user: { id: number; role: Role; username: string; fullName: string; roomId?: number | null }): string {
-  return jwt.sign(
-    {
-      id: user.id,
-      role: user.role,
-      username: user.username,
-      fullName: user.fullName,
-      roomId: user.roomId || null,
-    },
-    getJwtSecret(),
-    { expiresIn: '1d', algorithm: 'HS256' }
-  );
+async function createAuthToken(prisma: any, user: { id: number; role: Role; department?: StaffDepartment | null; username: string; fullName: string; roomId?: number | null }): Promise<string> {
+  return createTestSessionToken(prisma, user, getJwtSecret(), '1d');
 }
 
 /**
@@ -174,7 +164,7 @@ export async function runInvoicesIntegrationTests(
       },
     });
     tracker.trackUser(bqlUser.id);
-    const bqlToken = createAuthToken(bqlUser);
+    const bqlToken = await createAuthToken(prisma, bqlUser);
     console.log(`  -> Đã tạo User BQL (ID: ${bqlUser.id}, Username: ${bqlUser.username})`);
 
     // Cư dân phòng 1
@@ -190,7 +180,7 @@ export async function runInvoicesIntegrationTests(
       },
     });
     tracker.trackUser(residentUser1.id);
-    const resident1Token = createAuthToken(residentUser1);
+    const resident1Token = await createAuthToken(prisma, residentUser1);
     console.log(`  -> Đã tạo Cư dân phòng 1 (ID: ${residentUser1.id}, Username: ${residentUser1.username})`);
 
     // Cư dân phòng 2 (Căn hộ khác)
@@ -206,7 +196,7 @@ export async function runInvoicesIntegrationTests(
       },
     });
     tracker.trackUser(residentUser2.id);
-    const resident2Token = createAuthToken(residentUser2);
+    const resident2Token = await createAuthToken(prisma, residentUser2);
     console.log(`  -> Đã tạo Cư dân phòng 2 (ID: ${residentUser2.id}, Username: ${residentUser2.username})\n`);
 
     // -----------------------------------------------------------------------
@@ -778,7 +768,7 @@ export async function runInvoicesIntegrationTests(
       delete process.env.BQL_ACCOUNT_NO;
       process.env.JWT_SECRET = 'ProdIntegrationSecretAtLeast32CharsLong987654';
       process.env.NODE_ENV = 'production';
-      const prodResident1Token = createAuthToken(residentUser1);
+      const prodResident1Token = await createAuthToken(prisma, residentUser1);
       const qrProdMissingRes = await invokeInvoices({
         method: 'GET',
         url: `/${invoiceOverRemaining.id}/vietqr`,

@@ -1,5 +1,13 @@
-import { TicketStatus, Role, StaffDepartment } from '@prisma/client';
+import { TicketStatus, TicketType, TicketPriority, Role, StaffDepartment } from '@prisma/client';
 import { isValidMediaUrl, sanitizeMaterials, containsBase64Payload } from '../../common/utils/validation';
+
+export function isValidTicketType(val: unknown): val is TicketType {
+  return typeof val === 'string' && Object.values(TicketType).includes(val as TicketType);
+}
+
+export function isValidTicketPriority(val: unknown): val is TicketPriority {
+  return typeof val === 'string' && Object.values(TicketPriority).includes(val as TicketPriority);
+}
 
 /**
  * Kiểm tra xem một giá trị có phải là TicketStatus hợp lệ hay không
@@ -99,13 +107,18 @@ export function canTransitionTicketStatus(
     }
   }
 
-  // Không cho phép đính kèm/ghi đè completedMediaUrl trên phiếu đã CLOSED hoặc khi chuyển về PENDING
+  // Không cho phép đính kèm/ghi đè completedMediaUrl trên phiếu đã CLOSED/CANCELLED hoặc khi chuyển về PENDING
   if (options.hasCompletedMediaUrl) {
-    if (currentStatus === TicketStatus.CLOSED || targetStatus === TicketStatus.CLOSED) {
+    if (
+      currentStatus === TicketStatus.CLOSED ||
+      targetStatus === TicketStatus.CLOSED ||
+      currentStatus === TicketStatus.CANCELLED ||
+      targetStatus === TicketStatus.CANCELLED
+    ) {
       return {
         allowed: false,
         errorType: 'INVALID_TRANSITION',
-        reason: 'Phiếu đã đóng (CLOSED), không thể cập nhật hoặc thay đổi ảnh nghiệm thu.',
+        reason: 'Phiếu đã kết thúc (CLOSED/CANCELLED), không thể cập nhật hoặc thay đổi ảnh nghiệm thu.',
       };
     }
     if (targetStatus !== TicketStatus.IN_PROGRESS && targetStatus !== TicketStatus.COMPLETED) {
@@ -169,8 +182,8 @@ export function canTransitionTicketStatus(
         }
         return { allowed: true };
       }
-      // PENDING -> CLOSED: Hủy phiếu khi chưa xử lý (Cư dân tự hủy hoặc điều phối viên hủy)
-      if (targetStatus === TicketStatus.CLOSED) {
+      // PENDING -> CANCELLED: Hủy phiếu khi chưa xử lý (Cư dân tự hủy hoặc điều phối viên hủy)
+      if (targetStatus === TicketStatus.CANCELLED) {
         if (!isManager && !isCreator) {
           return {
             allowed: false,
@@ -180,10 +193,14 @@ export function canTransitionTicketStatus(
         }
         return { allowed: true };
       }
+      // Không dùng CLOSED để thay thế CANCELLED cho phiếu chưa hoàn thành
       return {
         allowed: false,
         errorType: 'INVALID_TRANSITION',
-        reason: `Không thể chuyển trực tiếp từ PENDING sang ${targetStatus}. Cần gán thợ trước.`,
+        reason:
+          targetStatus === TicketStatus.CLOSED
+            ? 'Không dùng CLOSED để hủy phiếu chưa xử lý. Vui lòng chuyển sang CANCELLED.'
+            : `Không thể chuyển trực tiếp từ PENDING sang ${targetStatus}. Cần gán thợ trước.`,
       };
 
     case TicketStatus.ASSIGNED:
@@ -209,8 +226,8 @@ export function canTransitionTicketStatus(
         }
         return { allowed: true };
       }
-      // ASSIGNED -> CLOSED: Hủy phiếu
-      if (targetStatus === TicketStatus.CLOSED) {
+      // ASSIGNED -> CANCELLED: Hủy phiếu
+      if (targetStatus === TicketStatus.CANCELLED) {
         if (!isManager) {
           return {
             allowed: false,
@@ -223,7 +240,10 @@ export function canTransitionTicketStatus(
       return {
         allowed: false,
         errorType: 'INVALID_TRANSITION',
-        reason: `Chuyển đổi trạng thái từ ASSIGNED sang ${targetStatus} không hợp lệ.`,
+        reason:
+          targetStatus === TicketStatus.CLOSED
+            ? 'Không dùng CLOSED để hủy phiếu đang xử lý. Vui lòng chuyển sang CANCELLED.'
+            : `Chuyển đổi trạng thái từ ASSIGNED sang ${targetStatus} không hợp lệ.`,
       };
 
     case TicketStatus.IN_PROGRESS:
@@ -245,6 +265,17 @@ export function canTransitionTicketStatus(
             allowed: false,
             errorType: 'FORBIDDEN',
             reason: 'Chỉ nhân sự có quyền điều phối mới có thể điều phối lại phiếu đang sửa.',
+          };
+        }
+        return { allowed: true };
+      }
+      // IN_PROGRESS -> CANCELLED: Chỉ điều phối viên mới được hủy phiếu đang sửa
+      if (targetStatus === TicketStatus.CANCELLED) {
+        if (!isManager) {
+          return {
+            allowed: false,
+            errorType: 'FORBIDDEN',
+            reason: 'Chỉ nhân sự có quyền điều phối mới có quyền hủy phiếu đang sửa chữa.',
           };
         }
         return { allowed: true };
@@ -307,6 +338,13 @@ export function canTransitionTicketStatus(
         allowed: false,
         errorType: 'INVALID_TRANSITION',
         reason: 'Phiếu đã đóng (CLOSED). Không thể thay đổi trạng thái trừ khi người có quyền mở lại.',
+      };
+
+    case TicketStatus.CANCELLED:
+      return {
+        allowed: false,
+        errorType: 'INVALID_TRANSITION',
+        reason: 'Phiếu đã bị hủy (CANCELLED) là trạng thái kết thúc, không thể chuyển trạng thái tiếp.',
       };
 
     default:
@@ -462,6 +500,18 @@ export function validateTicketInput(data: any): { isValid: boolean; errors: stri
     const limitMsg = `Chỉ được đính kèm tối đa ${MAX_TICKET_IMAGES} ảnh cho mỗi phiếu sự cố.`;
     if (!errors.includes(limitMsg)) {
       errors.push(limitMsg);
+    }
+  }
+
+  if (data.ticketType !== undefined && data.ticketType !== null && data.ticketType !== '') {
+    if (!isValidTicketType(data.ticketType)) {
+      errors.push(`Loại yêu cầu (ticketType) không hợp lệ. Chỉ chấp nhận: ${Object.values(TicketType).join(', ')}.`);
+    }
+  }
+
+  if (data.priority !== undefined && data.priority !== null && data.priority !== '') {
+    if (!isValidTicketPriority(data.priority)) {
+      errors.push(`Mức độ ưu tiên (priority) không hợp lệ. Chỉ chấp nhận: ${Object.values(TicketPriority).join(', ')}.`);
     }
   }
 

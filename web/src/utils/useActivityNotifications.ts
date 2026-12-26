@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { io, type Socket } from 'socket.io-client';
-import axiosClient, { getApiBaseUrl } from '../api/axiosClient';
+import axiosClient from '../api/axiosClient';
 import { API_ENDPOINTS } from '../api/endpoints';
 import { type ApiEnvelope, getStoredToken, getStoredUser, subscribeAuthSessionChanges } from './auth';
+import { subscribeRealtimeEvent } from './realtimeClient';
 import {
   ACTIVITY_READ_STORAGE_PREFIX,
   type ActivityEventType,
@@ -17,8 +17,6 @@ import {
 const MAX_ACTIVITY_ITEMS = 30;
 const HARD_MAX_ACTIVITY_ITEMS = 50;
 const MAX_READ_IDS = 120;
-const MAX_SERVER_DISCONNECT_RETRIES = 3;
-const SOCKET_STABILITY_WINDOW_MS = 30_000;
 
 const activityReadListeners = new Set<() => void>();
 
@@ -170,132 +168,46 @@ export function useActivityNotifications(rawLimit: number = MAX_ACTIVITY_ITEMS) 
     void fetchActivity();
   }, [fetchActivity]);
 
-  // Socket.IO realtime cho cả 4 actor
+  // Đăng ký sự kiện qua single-socket RealtimeClient dùng chung (không tạo kết nối Socket thứ 2)
   useEffect(() => {
-    let disposed = false;
-    let generation = 0;
-    let socket: Socket | null = null;
-    let stabilityTimer: ReturnType<typeof setTimeout> | null = null;
+    const role = sessionState.role;
+    if (!sessionState.token || !role) return;
 
-    const clearStability = () => {
-      if (stabilityTimer) {
-        clearTimeout(stabilityTimer);
-        stabilityTimer = null;
-      }
-    };
-
-    const stop = () => {
-      generation += 1;
-      clearStability();
-      socket?.removeAllListeners();
-      socket?.disconnect();
-      socket = null;
-    };
-
-    const start = () => {
-      if (disposed) return;
-      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-      const token = sessionState.token;
-      const role = sessionState.role;
-      const baseUrl = getApiBaseUrl() || (typeof window !== 'undefined' ? window.location.origin : '');
-      if (!token || !role || !baseUrl) {
-        stop();
-        return;
-      }
-
-      stop();
-      const attempt = generation;
-
-      try {
-        const client = io(baseUrl.replace(/\/+$/, ''), {
-          autoConnect: false,
-          auth: { token },
-          transports: ['websocket', 'polling'],
-          reconnectionAttempts: 5,
-          timeout: 10_000,
-        });
-
-        socket = client;
-        let serverDisconnects = 0;
-        let exhausted = false;
-
-        client.on('connect', () => {
-          if (disposed || socket !== client || attempt !== generation) return;
-          clearStability();
-          stabilityTimer = setTimeout(() => {
-            if (!disposed && socket === client && attempt === generation) {
-              serverDisconnects = 0;
-            }
-          }, SOCKET_STABILITY_WINDOW_MS);
-        });
-
-        client.on('activity:new', (payload: IncomingActivitySocketPayload) => {
-          if (disposed || socket !== client || attempt !== generation) return;
-          if (!payload || typeof payload.id !== 'string') return;
-          const resolvedPath =
-            (payload.targetPathByRole && role && payload.targetPathByRole[role]) ||
-            getActivitySeeAllPath(role);
-          const nextItem: ActivityItem = {
-            id: payload.id,
-            type: payload.type,
-            title: payload.title,
-            description: payload.description,
-            ...(typeof payload.detail === 'string' ? { detail: payload.detail } : {}),
-            createdAt: payload.createdAt || new Date().toISOString(),
-            actorUserId: payload.actorUserId ?? null,
-            targetPath: resolvedPath,
-          };
-          setItems((prev) => {
-            const deduped = prev.filter((it) => it.id !== nextItem.id);
-            return [nextItem, ...deduped].slice(0, effectiveLimit);
-          });
-        });
-
-        client.on('auth:revoked', () => {
-          if (disposed || socket !== client || attempt !== generation) return;
-          exhausted = true;
-          stop();
-        });
-
-        client.on('disconnect', (reason: string) => {
-          clearStability();
-          if (disposed || socket !== client || attempt !== generation) return;
-          if (reason === 'io server disconnect') {
-            if (exhausted || serverDisconnects >= MAX_SERVER_DISCONNECT_RETRIES) {
-              exhausted = true;
-              return;
-            }
-            serverDisconnects += 1;
-            client.connect();
-          }
-        });
-
-        client.connect();
-      } catch {
-        // Ignore socket connection errors in restricted environments
-      }
-    };
+    const unsubActivity = subscribeRealtimeEvent('activity:new', (payload: IncomingActivitySocketPayload) => {
+      if (!payload || typeof payload.id !== 'string') return;
+      const resolvedPath =
+        (payload.targetPathByRole && role && payload.targetPathByRole[role]) ||
+        getActivitySeeAllPath(role);
+      const nextItem: ActivityItem = {
+        id: payload.id,
+        type: payload.type,
+        title: payload.title,
+        description: payload.description,
+        ...(typeof payload.detail === 'string' ? { detail: payload.detail } : {}),
+        createdAt: payload.createdAt || new Date().toISOString(),
+        actorUserId: payload.actorUserId ?? null,
+        targetPath: resolvedPath,
+      };
+      setItems((prev) => {
+        const deduped = prev.filter((it) => it.id !== nextItem.id);
+        return [nextItem, ...deduped].slice(0, effectiveLimit);
+      });
+    });
 
     const handleVisibility = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
-        start();
         void fetchActivity();
-      } else {
-        stop();
       }
     };
-
-    start();
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', handleVisibility);
     }
 
     return () => {
-      disposed = true;
+      unsubActivity();
       if (typeof document !== 'undefined') {
         document.removeEventListener('visibilitychange', handleVisibility);
       }
-      stop();
     };
   }, [effectiveLimit, fetchActivity, sessionState.role, sessionState.token, sessionState.userId]);
 

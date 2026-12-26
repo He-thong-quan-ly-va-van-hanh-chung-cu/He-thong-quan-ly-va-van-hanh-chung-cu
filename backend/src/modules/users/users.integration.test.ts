@@ -15,7 +15,7 @@ import { Role, StaffDepartment } from '@prisma/client';
 import rootRouter from '../../app.module';
 import { hashPassword, comparePassword } from '../../common/utils/security';
 import { getJwtSecret } from '../../common/middleware/auth';
-import { ResourceTracker } from '../../test/integration-setup';
+import { createTestSessionToken, ResourceTracker } from '../../test/integration-setup';
 
 interface TestResult {
   name: string;
@@ -164,18 +164,8 @@ export async function runUsersIntegrationTests(
 
   const secret = getJwtSecret();
 
-  function makeToken(user: { id: number; role: Role; username: string; fullName: string; roomId?: number | null }): string {
-    return jwt.sign(
-      {
-        id: user.id,
-        role: user.role,
-        username: user.username,
-        fullName: user.fullName,
-        roomId: user.roomId || null,
-      },
-      secret,
-      { expiresIn: '1h', algorithm: 'HS256' }
-    );
+  async function makeToken(user: { id: number; role: Role; department?: StaffDepartment | null; username: string; fullName: string; roomId?: number | null }): Promise<string> {
+    return createTestSessionToken(prisma, user, secret, '1h');
   }
 
   try {
@@ -220,7 +210,7 @@ export async function runUsersIntegrationTests(
       },
     });
     tracker.trackUser(adminUser.id);
-    adminToken = makeToken(adminUser);
+    adminToken = await makeToken(adminUser);
 
     bqlUser = await prisma.user.create({
       data: {
@@ -234,7 +224,7 @@ export async function runUsersIntegrationTests(
       },
     });
     tracker.trackUser(bqlUser.id);
-    bqlToken = makeToken(bqlUser);
+    bqlToken = await makeToken(bqlUser);
 
     techUser1 = await prisma.user.create({
       data: {
@@ -248,7 +238,7 @@ export async function runUsersIntegrationTests(
       },
     });
     tracker.trackUser(techUser1.id);
-    techToken = makeToken(techUser1);
+    techToken = await makeToken(techUser1);
 
     techUser2 = await prisma.user.create({
       data: {
@@ -274,7 +264,7 @@ export async function runUsersIntegrationTests(
       },
     });
     tracker.trackUser(residentApproved.id);
-    residentToken = makeToken(residentApproved);
+    residentToken = await makeToken(residentApproved);
 
     residentPending1 = await prisma.user.create({
       data: {

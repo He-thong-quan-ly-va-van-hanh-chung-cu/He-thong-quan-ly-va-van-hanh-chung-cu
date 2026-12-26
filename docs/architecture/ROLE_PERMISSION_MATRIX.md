@@ -1,6 +1,6 @@
 # MA TRẬN PHÂN QUYỀN & MÔ HÌNH TỔ CHỨC (ROLE & PERMISSION MATRIX)
 
-> **Phiên bản baseline mã nguồn:** `e1a47a41a2e047310fd292256913807c53ee5841`
+> **Trạng thái hiện tại:** Đã hoàn tất **Prompt 2/10** và **Prompt 3/10** — tổng cộng **71 mã quyền** chuẩn hóa trong `Permission` (bổ sung 13 mã quyền ở Prompt 3).
 > **Mục tiêu:** Chuyển đổi an toàn từ mô hình Role thô (`ADMIN`, `BQL`, `TECHNICIAN`, `RESIDENT`) sang mô hình **Tổ chức Ban quản lý đa bộ phận + Permission-based RBAC**, thực thi nghiêm ngặt ở Backend.
 
 ---
@@ -165,7 +165,13 @@ Ký hiệu trong bảng:
 | `audit_logs.view` / `audit_logs.export` | ✓ | — | — | — | — | — | — | ✓ (tóm tắt view) | — |
 | `settings.view` / `settings.manage_settings` | ✓ | — | — | — | — | — | — | ✓ (view) | — |
 
-> **Quy tắc Least Privilege cho `ADMIN` (hiệu chỉnh tại Prompt 2):**
+- **Quy tắc bổ sung & khóa bảo mật Prompt 3/10 (71 mã quyền):**
+  - **13 mã quyền mới (từ 58 → 71):** `residents.view_contact`, `quotes.{view,estimate,create,update,approve,send,respond}`, `emergency.{trigger,view,acknowledge,respond,resolve}`.
+  - **Xác thực phiên bắt buộc (`sid`):** Mọi JWT truy cập HTTP API và Socket.IO bắt buộc có `sid` hợp lệ khớp `UserSession` (`revokedAt IS NULL`, `expiresAt > now()`, SHA-256 `tokenHash` so sánh `timingSafeEqual`). Không còn nhánh fallback JWT legacy không có `sid`.
+  - **Siết `UserPermissionOverride` & phòng ban:** Chỉ **`ADMIN`** mới được gọi endpoint cấp/thu hồi override và đổi phòng ban; chặn tuyệt đối wildcard (`*`, `ALL_PERMISSIONS`), chặn override quyền nhạy cảm `users.manage_permissions` (`NON_OVERRIDABLE_PERMISSIONS` → `403`), chặn gán override cho tài khoản đã vô hiệu hóa (`400`).
+  - **Bảo vệ PII cư dân (`residents.view_contact`):** Chỉ trả `phone`/`email` và cho phép tìm kiếm theo `phone`/`email` trên Residents API khi người gọi có `residents.view_contact`; trên Tickets API, chỉ chủ phiếu hoặc người có `residents.view_contact` xem đầy đủ (kỹ thuật viên được phân công chỉ nhận `phone` ở trạng thái đang xử lý `ASSIGNED`/`IN_PROGRESS`/`COMPLETED`; `ACCOUNTING` không nhận `phone`/`email`).
+  - **Quyền sở hữu Ticket nghiêm ngặt:** Cư dân chỉ xem/tương tác/đính kèm ảnh với phiếu do chính mình tạo (`ticket.residentId === currentUser.id`); đồng cư dân cùng phòng không còn đường bypass.
+  - **Quy tắc Least Privilege cho `ADMIN` (hiệu chỉnh tại Prompt 2):**
 > - **Không dùng `*` hay `ALL_PERMISSIONS` wildcard** cho `ADMIN`.
 > - `ADMIN` **KHÔNG mặc nhiên** có các quyền thao tác nghiệp vụ hàng ngày của phòng ban (`invoices.create`, `invoices.reconcile`, `expenses.create`, `tickets.assign`, `workorders.update`, `feedback.reply`, `residents.create`, `residents.move_in_out`, `inventory.issue`, `meters.record`, `shifts.manage`, ...).
 > - Khi cần hỗ trợ khẩn cấp một phòng ban, phải cấp `UserPermissionOverride` có thời hạn (`expiresAt`), lý do bắt buộc (`reason`), và ghi `AuditLog` mức `CRITICAL`.

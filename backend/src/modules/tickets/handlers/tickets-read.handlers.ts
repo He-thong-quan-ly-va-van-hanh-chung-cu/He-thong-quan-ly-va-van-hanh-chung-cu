@@ -8,7 +8,10 @@ import {
   TICKET_MEDIA_ASSETS_INCLUDE,
   attachTicketMediaUrls,
   isValidTicketStatus,
+  isValidTicketType,
+  isValidTicketPriority,
 } from '../tickets.validator';
+import { attachSlaInfo } from '../tickets.sla';
 
 // =========================================================================
 // 2. CƯ DÂN XEM DANH SÁCH PHIẾU CỦA CHÍNH MÌNH
@@ -42,7 +45,7 @@ export async function getMyTicketsHandler(req: Request, res: Response) {
       });
     }
 
-    const { status, page = '1', limit = '20' } = req.query;
+    const { status, ticketType, priority, page = '1', limit = '20' } = req.query;
     const pag = parsePaginationParams(page, limit);
     if (!pag.isValid) {
       return res.status(400).json({ success: false, data: null, message: pag.error });
@@ -52,6 +55,12 @@ export async function getMyTicketsHandler(req: Request, res: Response) {
     const where: any = { residentId: targetResidentId };
     if (status && isValidTicketStatus(status)) {
       where.status = status;
+    }
+    if (ticketType && isValidTicketType(ticketType)) {
+      where.ticketType = ticketType;
+    }
+    if (priority && isValidTicketPriority(priority)) {
+      where.priority = priority;
     }
 
     const [total, tickets] = await Promise.all([
@@ -71,7 +80,7 @@ export async function getMyTicketsHandler(req: Request, res: Response) {
 
     res.json({
       success: true,
-      data: tickets.map((t) => attachTicketMediaUrls(t)),
+      data: tickets.map((t) => attachSlaInfo(attachTicketMediaUrls(t))),
       pagination: {
         page: pageNum,
         limit: limitNum,

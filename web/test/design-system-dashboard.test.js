@@ -139,8 +139,8 @@ describe('2. DASHBOARD BQL CALCULATIONS & STATE MANAGEMENT', () => {
 });
 
 describe('3. PRODUCTION MENU & RBAC CONTRACT VERIFICATION', () => {
-  it('MN-01: MENU_ITEMS có đúng 16 danh mục chức năng phân quyền (12 quản trị/vận hành/BQT + 4 cư dân)', () => {
-    assert.strictEqual(MENU_ITEMS.length, 16);
+  it('MN-01: MENU_ITEMS có đúng 18 danh mục chức năng phân quyền (13 quản trị/vận hành/BQT + 5 cư dân)', () => {
+    assert.strictEqual(MENU_ITEMS.length, 18);
   });
 
   it('MN-01B: activityNotifications đếm đúng chưa đọc, bỏ qua thao tác của chính mình và format thời gian', () => {
@@ -183,7 +183,13 @@ describe('3. PRODUCTION MENU & RBAC CONTRACT VERIFICATION', () => {
   });
 
   it('MN-04: Tách biệt tuyệt đối menu Quản lý/Kỹ thuật với menu Cư dân (RESIDENT)', () => {
-    const residentPaths = ['/resident/notifications', '/resident/tickets', '/resident/invoices', '/resident/feedback'];
+    const residentPaths = [
+      '/resident/notifications',
+      '/resident/tickets',
+      '/resident/emergency',
+      '/resident/invoices',
+      '/resident/feedback',
+    ];
     const residentItems = MENU_ITEMS.filter((item) => item.roles.includes('RESIDENT'));
     assert.strictEqual(residentItems[0]?.path, '/resident/notifications', 'Bảng tin tòa nhà phải đứng đầu menu cư dân');
     MENU_ITEMS.forEach((item) => {

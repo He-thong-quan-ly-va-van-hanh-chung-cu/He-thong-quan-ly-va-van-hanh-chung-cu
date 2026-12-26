@@ -60,6 +60,12 @@ const ResidentFeedbackPage = React.lazy(() =>
 const ResidentNotificationsPage = React.lazy(() =>
   import('../pages/resident-portal/ResidentNotificationsPage').then((m) => ({ default: m.ResidentNotificationsPage }))
 );
+const ResidentEmergencyPage = React.lazy(() =>
+  import('../pages/resident-portal/ResidentEmergencyPage').then((m) => ({ default: m.ResidentEmergencyPage }))
+);
+const EmergencyCenterPage = React.lazy(() =>
+  import('../pages/EmergencyCenterPage').then((m) => ({ default: m.EmergencyCenterPage }))
+);
 
 export const AppRoutes: React.FC = () => {
   return (
@@ -149,14 +155,27 @@ export const AppRoutes: React.FC = () => {
             <Route path="/residents" element={<ResidentsPage />} />
           </Route>
 
+          {/* Trung tâm Cảnh báo Khẩn cấp (Prompt 3) */}
+          <Route
+            element={
+              <RequirePermission
+                allowedRoles={['ADMIN', 'STAFF', 'BQT']}
+                requiredAnyPermissions={['emergency.view']}
+              />
+            }
+          >
+            <Route path="/emergency" element={<EmergencyCenterPage />} />
+          </Route>
+
           <Route
             element={
               <RequirePermission
                 allowedRoles={['STAFF', 'ADMIN', 'BQT']}
-                requiredAnyPermissions={['tickets.view_all', 'tickets.assign']}
+                requiredAnyPermissions={['tickets.view_all', 'tickets.assign', 'quotes.create', 'quotes.view']}
               />
             }
           >
+            <Route path="/tickets" element={<TicketDispatchPage />} />
             <Route path="/tickets/dispatch" element={<TicketDispatchPage />} />
           </Route>
 
@@ -214,6 +233,7 @@ export const AppRoutes: React.FC = () => {
           <Route element={<RequireRole allowedRoles={['RESIDENT']} />}>
             <Route path="/resident/profile" element={<Navigate to="/resident/notifications" replace />} />
             <Route path="/resident/tickets" element={<ResidentTicketsPage />} />
+            <Route path="/resident/emergency" element={<ResidentEmergencyPage />} />
             <Route path="/resident/invoices" element={<ResidentInvoicesPage />} />
             <Route path="/resident/feedback" element={<ResidentFeedbackPage />} />
             <Route path="/resident/notifications" element={<ResidentNotificationsPage />} />

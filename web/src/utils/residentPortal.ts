@@ -5,7 +5,17 @@
 
 import { validateWebPassword } from './auth.ts';
 
-export type ResidentTicketStatus = 'PENDING' | 'ASSIGNED' | 'IN_PROGRESS' | 'COMPLETED' | 'CLOSED';
+export type ResidentTicketStatus =
+  | 'PENDING'
+  | 'ASSIGNED'
+  | 'IN_PROGRESS'
+  | 'COMPLETED'
+  | 'CLOSED'
+  | 'CANCELLED';
+
+export type TicketTypeValue = 'BUILDING_MAINTENANCE' | 'PAID_REPAIR';
+export type TicketPriorityValue = 'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT';
+export type TicketSlaStatusValue = 'ON_TRACK' | 'AT_RISK' | 'OVERDUE' | 'MET' | 'NONE';
 
 export interface ResidentRoomInfo {
   id: number;
@@ -89,6 +99,11 @@ export interface ResidentTicket {
   mediaAssets?: Array<{ id?: number; publicId?: string; url: string; resourceType?: string; purpose?: string }>;
   completedMediaUrl?: string | null;
   status: ResidentTicketStatus;
+  ticketType?: TicketTypeValue;
+  priority?: TicketPriorityValue;
+  slaDueAt?: string | null;
+  slaStatus?: TicketSlaStatusValue;
+  cancellationReason?: string | null;
   residentId: number;
   roomId: number | null;
   isDuplicate: boolean;
@@ -118,6 +133,26 @@ export const RESIDENT_TICKET_STEPS: { status: ResidentTicketStatus; label: strin
   { status: 'COMPLETED', label: 'Đã sửa xong' },
   { status: 'CLOSED', label: 'Đóng phiếu' },
 ];
+
+export const TICKET_TYPE_LABELS: Record<TicketTypeValue, string> = {
+  BUILDING_MAINTENANCE: 'Sự cố chung cư (Miễn phí)',
+  PAID_REPAIR: 'Sửa chữa có phí (Cần báo giá)',
+};
+
+export const TICKET_PRIORITY_LABELS: Record<TicketPriorityValue, string> = {
+  LOW: 'Thấp',
+  MEDIUM: 'Trung bình',
+  HIGH: 'Cao',
+  URGENT: 'Khẩn cấp',
+};
+
+export const TICKET_SLA_LABELS: Record<TicketSlaStatusValue, string> = {
+  ON_TRACK: 'Đúng hạn',
+  AT_RISK: 'Sắp đến hạn',
+  OVERDUE: 'Quá hạn SLA',
+  MET: 'Đạt SLA',
+  NONE: 'Không áp dụng',
+};
 
 export const RESIDENT_INVOICE_STATUS_LABELS: Record<string, string> = {
   UNPAID: 'Chưa thanh toán',
@@ -180,6 +215,7 @@ export function computeResidentRemainingAmount(
 }
 
 export function getResidentTicketStatusLabel(status: string): string {
+  if (status === 'CANCELLED') return 'Đã hủy';
   return RESIDENT_TICKET_STEPS.find((step) => step.status === status)?.label ?? status;
 }
 

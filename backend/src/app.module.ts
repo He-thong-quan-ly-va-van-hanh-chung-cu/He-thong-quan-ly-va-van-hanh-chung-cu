@@ -19,10 +19,11 @@ import feedbackRoutes from './modules/feedback/feedback.controller';
 // 3. Modules Tải lên Đa phương tiện Cloudinary của Việt Hoàng
 import mediaRoutes from './modules/media/media.controller';
 
-// 4. Modules RBAC, Audit Log & Building Settings (Prompt 2/10)
+// 4. Modules RBAC, Audit Log, Building Settings & Emergency (Prompt 2–3/10)
 import rbacRoutes from './modules/rbac/rbac.controller';
 import auditRoutes from './modules/audit/audit.controller';
 import settingsRoutes from './modules/settings/settings.controller';
+import emergencyRoutes from './modules/emergency/emergency.controller';
 
 const rootRouter = Router();
 
@@ -36,6 +37,7 @@ rootRouter.use('/media', mediaRoutes);
 rootRouter.use('/admin/rbac', rbacRoutes);
 rootRouter.use('/admin/audit-logs', auditRoutes);
 rootRouter.use('/settings/building', settingsRoutes);
+rootRouter.use('/emergency-alerts', emergencyRoutes);
 
 rootRouter.use('/tickets', ticketsRoutes);
 rootRouter.use('/technician/tickets', technicianTicketsRouter);

@@ -2,7 +2,10 @@
 // KIỂU DỮ LIỆU & HELPER CHO TRANG ĐIỀU PHỐI SỰ CỐ (TICKET DISPATCH)
 // =========================================================================
 
-export type TicketStatusType = 'PENDING' | 'ASSIGNED' | 'IN_PROGRESS' | 'COMPLETED' | 'CLOSED';
+export type TicketStatusType = 'PENDING' | 'ASSIGNED' | 'IN_PROGRESS' | 'COMPLETED' | 'CLOSED' | 'CANCELLED';
+export type TicketTypeValue = 'BUILDING_MAINTENANCE' | 'PAID_REPAIR';
+export type TicketPriorityValue = 'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT';
+export type TicketSlaStatusValue = 'ON_TRACK' | 'AT_RISK' | 'OVERDUE' | 'MET' | 'NONE';
 
 export interface TicketRoomRelation {
   id: number;
@@ -35,6 +38,11 @@ export interface TicketItem {
   mediaAssets?: Array<{ id?: number; publicId?: string; url: string; resourceType?: string; purpose?: string }>;
   completedMediaUrl?: string | null;
   status: TicketStatusType;
+  ticketType?: TicketTypeValue;
+  priority?: TicketPriorityValue;
+  slaDueAt?: string | null;
+  slaStatus?: TicketSlaStatusValue;
+  cancellationReason?: string | null;
   roomId?: number | null;
   residentId: number;
   technicianId?: number | null;

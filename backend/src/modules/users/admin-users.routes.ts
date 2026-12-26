@@ -1,8 +1,10 @@
 import { Router } from 'express';
+import { Role } from '@prisma/client';
 import {
   extractUser,
   requireAnyPermissions,
   requirePermissions,
+  requireRoles,
 } from '../../common/middleware/auth';
 import { sensitiveActionRateLimiter } from '../../common/middleware/rate-limit';
 import { approveResidentHandler } from './resident-actions.handlers';
@@ -30,7 +32,7 @@ adminUsersRouter.get('/summary', requirePermissions('users.view'), getAdminUsers
 adminUsersRouter.get('/', requireAnyPermissions('users.view', 'tickets.assign'), listAdminUsersHandler);
 adminUsersRouter.post('/', requirePermissions('users.create'), sensitiveActionRateLimiter, createStaffUserHandler);
 adminUsersRouter.put('/:id/approve', requirePermissions('residents.approve'), approveResidentHandler);
-adminUsersRouter.patch('/:id/department', requirePermissions('staff.manage_departments'), sensitiveActionRateLimiter, updateStaffDepartmentHandler);
+adminUsersRouter.patch('/:id/department', requireRoles(Role.ADMIN), requirePermissions('staff.manage_departments'), sensitiveActionRateLimiter, updateStaffDepartmentHandler);
 adminUsersRouter.put('/:id', requirePermissions('users.update'), updateAdminUserHandler);
 adminUsersRouter.post('/:id/reset-password', requirePermissions('users.reset_password'), sensitiveActionRateLimiter, resetAdminUserPasswordHandler);
 adminUsersRouter.patch('/:id/status', requirePermissions('users.archive'), sensitiveActionRateLimiter, updateAdminUserStatusHandler);

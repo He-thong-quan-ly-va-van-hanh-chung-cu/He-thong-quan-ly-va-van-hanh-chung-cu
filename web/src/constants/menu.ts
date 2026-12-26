@@ -81,6 +81,15 @@ export const MENU_ITEMS: MenuItem[] = [
   },
   // Nhóm Vận hành tòa nhà
   {
+    title: 'Trung tâm Khẩn cấp',
+    path: '/emergency',
+    roles: ['ADMIN', 'STAFF', 'BQT'],
+    requiredAnyPermissions: ['emergency.view'],
+    accent: 'rose',
+    group: 'Tổng quan',
+    badgeIcon: '',
+  },
+  {
     title: 'Cư dân & Căn hộ',
     path: '/residents',
     roles: ['STAFF', 'ADMIN', 'BQT'],
@@ -90,10 +99,10 @@ export const MENU_ITEMS: MenuItem[] = [
     badgeIcon: '',
   },
   {
-    title: 'Điều phối sự cố',
+    title: 'Điều phối sự cố & Báo giá',
     path: '/tickets/dispatch',
     roles: ['STAFF', 'ADMIN', 'BQT'],
-    requiredAnyPermissions: ['tickets.view_all', 'tickets.assign'],
+    requiredAnyPermissions: ['tickets.view_all', 'tickets.assign', 'quotes.create', 'quotes.view'],
     accent: 'orange',
     group: 'Vận hành tòa nhà',
     badgeIcon: '',
@@ -159,6 +168,14 @@ export const MENU_ITEMS: MenuItem[] = [
     path: '/resident/tickets',
     roles: ['RESIDENT'],
     accent: 'orange',
+    group: 'Cổng cư dân',
+    badgeIcon: '',
+  },
+  {
+    title: 'Khẩn cấp (SOS / Cháy)',
+    path: '/resident/emergency',
+    roles: ['RESIDENT'],
+    accent: 'rose',
     group: 'Cổng cư dân',
     badgeIcon: '',
   },

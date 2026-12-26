@@ -14,7 +14,7 @@ import {
 import { hashPassword, comparePassword } from '../../common/utils/security';
 import { extractUser, requireAuth, getJwtSecret } from '../../common/middleware/auth';
 import prisma from '../../database/prisma';
-import { installUnitTestRbacStubs } from '../../test/mock-rbac';
+import { installUnitTestRbacStubs, signMockSessionJwt } from '../../test/mock-rbac';
 installUnitTestRbacStubs(prisma);
 
 let passCount = 0;
@@ -456,7 +456,7 @@ async function runAllTests() {
   console.log('\n6. Kiểm thử Đồng bộ Danh tính CSDL & Fail-Closed Middleware:');
 
   const callExtractAndAuth = async (tokenPayload: any) => {
-    const token = jwt.sign(tokenPayload, getJwtSecret(), { algorithm: 'HS256', expiresIn: '1h' });
+    const token = signMockSessionJwt(tokenPayload, getJwtSecret(), { algorithm: 'HS256', expiresIn: '1h' });
     const req: any = { headers: { authorization: `Bearer ${token}` } };
     let statusCode = 200;
     let jsonBody: any = null;

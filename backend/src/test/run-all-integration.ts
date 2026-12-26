@@ -93,6 +93,14 @@ async function main() {
 
     totalPassed += rbacResult.passed;
     totalFailed += rbacResult.failed;
+
+    // BƯỚC 2J: DYNAMIC IMPORT VÀ CHẠY EMERGENCY SOS/FIRE & QUOTE CONCURRENCY INTEGRATION TESTS
+    console.log('📦 BƯỚC 2J: Nạp và chạy phân hệ Emergency SOS/Fire & Ticket Quotes Integration Tests...');
+    const { runEmergencyIntegrationTests } = await import('../modules/emergency/emergency.integration.test');
+    const emergencyResult = await runEmergencyIntegrationTests(prisma, tracker);
+
+    totalPassed += emergencyResult.passed;
+    totalFailed += emergencyResult.failed;
   } catch (testError: any) {
     console.error('❌ Ngoại lệ nghiêm trọng trong quá trình chạy test:', testError);
     totalFailed++;

@@ -1,7 +1,7 @@
 import { Router, Request, Response } from 'express';
 import { Role } from '@prisma/client';
 import prisma from '../../database/prisma';
-import { extractUser, requireAuth, requirePermissions } from '../../common/middleware/auth';
+import { extractUser, hasRequestPermission, requireAuth, requirePermissions } from '../../common/middleware/auth';
 import { sanitizeForLog } from '../../common/middleware/error-handler';
 import { residentsRateLimiter } from '../../common/middleware/rate-limit';
 import { validateResidentsQuery } from './users.validator';
@@ -67,13 +67,19 @@ residentsRouter.get('/', requirePermissions('residents.view'), async (req: Reque
       whereCondition.isApproved = isApproved;
     }
 
+    const canViewContact = hasRequestPermission(req.user, 'residents.view_contact');
+
     if (search) {
-      whereCondition.OR = [
+      const searchConditions: any[] = [
         { fullName: { contains: search, mode: 'insensitive' } },
         { username: { contains: search, mode: 'insensitive' } },
-        { phone: { contains: search } },
-        { email: { contains: search, mode: 'insensitive' } },
       ];
+      // Chỉ cho phép tìm theo phone/email khi caller có quyền xem thông tin liên hệ (chống oracle PII)
+      if (canViewContact) {
+        searchConditions.push({ phone: { contains: search } });
+        searchConditions.push({ email: { contains: search, mode: 'insensitive' } });
+      }
+      whereCondition.OR = searchConditions;
     }
 
     const skip = (page - 1) * limit;
@@ -89,8 +95,7 @@ residentsRouter.get('/', requirePermissions('residents.view'), async (req: Reque
           id: true,
           username: true,
           fullName: true,
-          phone: true,
-          email: true,
+          ...(canViewContact ? { phone: true, email: true } : {}),
           role: true,
           roomId: true,
           isApproved: true,

@@ -6,7 +6,7 @@
 import express from 'express';
 import { Role, StaffDepartment, TicketStatus } from '@prisma/client';
 import rootRouter from '../../app.module';
-import { ResourceTracker } from '../../test/integration-setup';
+import { createTestSessionToken, ResourceTracker } from '../../test/integration-setup';
 import { getJwtSecret } from '../../common/middleware/auth';
 import jwt from 'jsonwebtoken';
 import { v2 as cloudinary } from 'cloudinary';
@@ -129,8 +129,8 @@ export async function runMediaIntegrationTests(
   console.log('============================================================\n');
 
   const secret = getJwtSecret();
-  function signToken(payload: { id: number; role: Role; department?: StaffDepartment | null; username: string; fullName: string; roomId?: number | null }) {
-    return jwt.sign(payload, secret, { expiresIn: '1h' });
+  async function signToken(payload: { id: number; role: Role; department?: StaffDepartment | null; username: string; fullName: string; roomId?: number | null }) {
+    return createTestSessionToken(prisma, payload, secret, '1h');
   }
 
   // Thiết lập biến môi trường test Cloudinary tạm thời
@@ -220,21 +220,21 @@ export async function runMediaIntegrationTests(
     });
     tracker.trackTicket(testTicket.id);
 
-    const tokenResident1 = signToken({
+    const tokenResident1 = await signToken({
       id: resident1.id,
       role: Role.RESIDENT,
       username: resident1.username,
       fullName: resident1.fullName,
       roomId: testRoom.id,
     });
-    const tokenTechAssigned = signToken({
+    const tokenTechAssigned = await signToken({
       id: techAssigned.id,
       role: Role.STAFF,
       department: StaffDepartment.TECHNICAL,
       username: techAssigned.username,
       fullName: techAssigned.fullName,
     });
-    const tokenTechOther = signToken({
+    const tokenTechOther = await signToken({
       id: techOther.id,
       role: Role.STAFF,
       department: StaffDepartment.TECHNICAL,
@@ -449,7 +449,7 @@ export async function runMediaIntegrationTests(
     });
     tracker.trackUser(concurrentUser.id);
 
-    const tokenConcurrentUser = signToken({
+    const tokenConcurrentUser = await signToken({
       id: concurrentUser.id,
       role: Role.RESIDENT,
       username: concurrentUser.username,
@@ -555,7 +555,7 @@ export async function runMediaIntegrationTests(
       },
     });
     tracker.trackUser(resResident2.id);
-    const tokenResident2 = signToken({
+    const tokenResident2 = await signToken({
       id: resResident2.id,
       role: Role.RESIDENT,
       username: resResident2.username,

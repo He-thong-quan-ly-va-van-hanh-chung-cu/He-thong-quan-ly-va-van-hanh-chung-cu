@@ -1,5 +1,5 @@
 import { Request, Response } from 'express';
-import { AuditSeverity, TicketStatus, Role, StaffDepartment } from '@prisma/client';
+import { AuditSeverity, TicketStatus, TicketType, Role, StaffDepartment } from '@prisma/client';
 import prisma from '../../../database/prisma';
 import { hasRequestPermission } from '../../../common/middleware/auth';
 import { sanitizeForLog } from '../../../common/middleware/error-handler';
@@ -7,6 +7,9 @@ import { parsePositiveInt } from '../../../common/utils/validation';
 import { validateRatingInput } from '../tickets.validator';
 import { emitActivityEvent } from '../../notifications/notifications.socket';
 import { buildAuditContextFromRequest, writeAuditLog } from '../../audit/audit.service';
+import { recordTicketHistory } from '../tickets.history';
+import { attachSlaInfo } from '../tickets.sla';
+import { hasAcceptedQuoteForTicket } from '../tickets.quotes.service';
 
 // =========================================================================
 // 5. BAN QUẢN LÝ GÁN VIỆC CHO THỢ KỸ THUẬT (ACID Transaction + FOR UPDATE)
@@ -41,11 +44,21 @@ export async function assignTicketHandler(req: Request, res: Response) {
       if (!ticket) {
         throw new Error('NOT_FOUND: Không tìm thấy phiếu sự cố.');
       }
-      if (ticket.status === TicketStatus.CLOSED) {
-        throw new Error('CLOSED_TICKET: Phiếu này đã đóng hoàn tất (CLOSED). Không thể gán việc lại.');
+      if (ticket.status === TicketStatus.CLOSED || ticket.status === TicketStatus.CANCELLED) {
+        throw new Error(`CLOSED_TICKET: Phiếu này đã kết thúc (${ticket.status}). Không thể gán việc lại.`);
       }
       if (ticket.status === TicketStatus.COMPLETED) {
         throw new Error('INVALID_STATUS: Phiếu đã hoàn thành sửa chữa (COMPLETED). Không thể phân công lùi về ASSIGNED.');
+      }
+
+      // GATE BẮT BUỘC (Prompt 3 §7.1): PAID_REPAIR không được phân công thi công khi chưa có báo giá ACCEPTED
+      if (ticket.ticketType === TicketType.PAID_REPAIR) {
+        const accepted = await hasAcceptedQuoteForTicket(ticketId, tx);
+        if (!accepted) {
+          throw new Error(
+            'QUOTE_ACCEPTANCE_REQUIRED: Yêu cầu sửa chữa có phí (PAID_REPAIR) bắt buộc phải có báo giá được cư dân chấp nhận (ACCEPTED) trước khi phân công kỹ thuật viên.'
+          );
+        }
       }
 
       // 2. Kiểm tra tài khoản thợ có đúng Role STAFF + Department TECHNICAL và đang hoạt động không
@@ -62,17 +75,36 @@ export async function assignTicketHandler(req: Request, res: Response) {
         throw new Error(`INVALID_ROLE: Tài khoản thợ [${technician.fullName}] hiện đã bị vô hiệu hóa.`);
       }
 
+      const now = new Date();
+      const isReassign = ticket.technicianId !== null && ticket.technicianId !== technicianIdNum;
       const nextTicket = await tx.ticket.update({
         where: { id: ticketId },
         data: {
           technicianId: technicianIdNum,
+          assignedById: req.user?.id ?? null,
           status: TicketStatus.ASSIGNED,
+          assignedAt: ticket.assignedAt || now,
+          firstResponseAt: ticket.firstResponseAt || now,
+          lastActivityAt: now,
         },
         include: {
           room: true,
           resident: { select: { id: true, fullName: true, phone: true } },
           technician: { select: { id: true, fullName: true, phone: true } },
         },
+      });
+
+      await recordTicketHistory(tx, {
+        ticketId,
+        actorUserId: req.user?.id ?? null,
+        eventType: isReassign ? 'TICKET_REASSIGNED' : 'TICKET_ASSIGNED',
+        fromStatus: ticket.status,
+        toStatus: TicketStatus.ASSIGNED,
+        content: isReassign
+          ? `Tái phân công kỹ thuật viên sang ${technician.fullName}.`
+          : `Phân công kỹ thuật viên ${technician.fullName}.`,
+        metadata: { previousTechnicianId: ticket.technicianId, technicianId: technicianIdNum },
+        isInternal: false,
       });
 
       await writeAuditLog(
@@ -121,10 +153,18 @@ export async function assignTicketHandler(req: Request, res: Response) {
 
     res.json({
       success: true,
-      data: updated,
+      data: attachSlaInfo(updated),
       message: `Đã phân công thành công cho thợ kỹ thuật: ${updated.technician?.fullName}`,
     });
   } catch (error: any) {
+    if (error.message?.startsWith('QUOTE_ACCEPTANCE_REQUIRED:')) {
+      return res.status(409).json({
+        success: false,
+        data: null,
+        code: 'QUOTE_ACCEPTANCE_REQUIRED',
+        message: error.message.replace(/^[A-Z0-9_]+:\s*/, ''),
+      });
+    }
     if (error.message?.startsWith('NOT_FOUND')) {
       return res.status(404).json({ success: false, data: null, message: error.message.replace(/^[A-Z0-9_]+:\s*/, '') });
     }
@@ -189,14 +229,30 @@ export async function rateTicketHandler(req: Request, res: Response) {
         throw new Error(`INVALID_STATUS: Chỉ có thể nghiệm thu chấm điểm khi Thợ đã hoàn thành sửa chữa (COMPLETED). Hiện tại: ${ticket.status}.`);
       }
 
-      return tx.ticket.update({
+      const now = new Date();
+      const ratedTicket = await tx.ticket.update({
         where: { id: ticketId },
         data: {
           rating: Number(rating),
           ratingComment: ratingComment ? String(ratingComment).trim().slice(0, 500) : null,
           status: TicketStatus.CLOSED,
+          closedAt: now,
+          lastActivityAt: now,
         },
       });
+
+      await recordTicketHistory(tx, {
+        ticketId,
+        actorUserId: currentUser.id,
+        eventType: 'TICKET_RATED',
+        fromStatus: ticket.status,
+        toStatus: TicketStatus.CLOSED,
+        content: `Cư dân nghiệm thu và đánh giá ${Number(rating)}/5 sao.${ratingComment ? ` Nhận xét: ${String(ratingComment).trim().slice(0, 200)}` : ''}`,
+        metadata: { rating: Number(rating) },
+        isInternal: false,
+      });
+
+      return ratedTicket;
     });
 
     try {

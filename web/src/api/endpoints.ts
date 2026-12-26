@@ -61,6 +61,31 @@ export const API_ENDPOINTS = {
     UPDATE_STATUS: (id: string | number) => `/api/technician/tickets/${id}/status`,
     SUBMIT_MATERIALS: (id: string | number) => `/api/technician/tickets/${id}/materials`,
     RATE: (id: string | number) => `/api/tickets/${id}/rate`,
+    HISTORY: (id: string | number) => `/api/tickets/${id}/history`,
+    NOTES: (id: string | number) => `/api/tickets/${id}/notes`,
+    CLASSIFICATION: (id: string | number) => `/api/tickets/${id}/classification`,
+    CANCEL: (id: string | number) => `/api/tickets/${id}/cancel`,
+    QUOTES: (id: string | number) => `/api/tickets/${id}/quotes`,
+    QUOTE_DETAIL: (id: string | number, quoteId: string | number) =>
+      `/api/tickets/${id}/quotes/${quoteId}`,
+    QUOTE_SUBMIT: (id: string | number, quoteId: string | number) =>
+      `/api/tickets/${id}/quotes/${quoteId}/submit`,
+    QUOTE_APPROVE: (id: string | number, quoteId: string | number) =>
+      `/api/tickets/${id}/quotes/${quoteId}/approve`,
+    QUOTE_SEND: (id: string | number, quoteId: string | number) =>
+      `/api/tickets/${id}/quotes/${quoteId}/send`,
+    QUOTE_RESPOND: (id: string | number, quoteId: string | number) =>
+      `/api/tickets/${id}/quotes/${quoteId}/respond`,
+  },
+
+  // 2b. Phân hệ Cảnh báo Khẩn cấp SOS / Báo cháy (độc lập với Ticket)
+  EMERGENCY: {
+    LIST: '/api/emergency-alerts',
+    TRIGGER: '/api/emergency-alerts',
+    DETAIL: (id: string | number) => `/api/emergency-alerts/${id}`,
+    ACKNOWLEDGE: (id: string | number) => `/api/emergency-alerts/${id}/acknowledge`,
+    RESPOND: (id: string | number) => `/api/emergency-alerts/${id}/respond`,
+    RESOLVE: (id: string | number) => `/api/emergency-alerts/${id}/resolve`,
   },
 
   // 3. Phân hệ Hóa đơn & Biểu phí (Phụ trách: Hiếu)

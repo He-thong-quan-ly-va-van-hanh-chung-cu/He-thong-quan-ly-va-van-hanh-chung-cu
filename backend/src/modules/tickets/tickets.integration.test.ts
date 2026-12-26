@@ -15,7 +15,7 @@ import ticketsRouter from './tickets.controller';
 import mediaRouter from '../media/media.controller';
 import { getJwtSecret } from '../../common/middleware/auth';
 import { getCloudinaryConfig } from '../media/media.config';
-import { ResourceTracker } from '../../test/integration-setup';
+import { createTestSessionToken, ResourceTracker } from '../../test/integration-setup';
 
 interface TestResult {
   name: string;
@@ -99,18 +99,8 @@ function invokeTickets(options: {
 /**
  * Tạo token JWT chuẩn với chữ ký HS256 thật cho người dùng test
  */
-function createAuthToken(user: { id: number; role: Role; username: string; fullName: string; roomId?: number | null }): string {
-  return jwt.sign(
-    {
-      id: user.id,
-      role: user.role,
-      username: user.username,
-      fullName: user.fullName,
-      roomId: user.roomId || null,
-    },
-    getJwtSecret(),
-    { expiresIn: '1d', algorithm: 'HS256' }
-  );
+async function createAuthToken(prisma: any, user: { id: number; role: Role; department?: StaffDepartment | null; username: string; fullName: string; roomId?: number | null }): Promise<string> {
+  return createTestSessionToken(prisma, user, getJwtSecret(), '1d');
 }
 
 /**
@@ -181,7 +171,7 @@ export async function runTicketsIntegrationTests(
       },
     });
     tracker.trackUser(bqlUser.id);
-    const bqlToken = createAuthToken(bqlUser);
+    const bqlToken = await createAuthToken(prisma, bqlUser);
 
     // Quản trị viên (ADMIN)
     const adminUser = await prisma.user.create({
@@ -195,7 +185,7 @@ export async function runTicketsIntegrationTests(
       },
     });
     tracker.trackUser(adminUser.id);
-    const adminToken = createAuthToken(adminUser);
+    const adminToken = await createAuthToken(prisma, adminUser);
 
     // Thợ kỹ thuật 1 (Được phân công)
     const techUser1 = await prisma.user.create({
@@ -210,7 +200,7 @@ export async function runTicketsIntegrationTests(
       },
     });
     tracker.trackUser(techUser1.id);
-    const techToken1 = createAuthToken(techUser1);
+    const techToken1 = await createAuthToken(prisma, techUser1);
 
     // Thợ kỹ thuật 2 (Không được phân công - Dùng để kiểm thử phân quyền thợ)
     const techUser2 = await prisma.user.create({
@@ -225,7 +215,7 @@ export async function runTicketsIntegrationTests(
       },
     });
     tracker.trackUser(techUser2.id);
-    const techToken2 = createAuthToken(techUser2);
+    const techToken2 = await createAuthToken(prisma, techUser2);
 
     // Cư dân 1 (Thuộc Phòng 1)
     const residentUser1 = await prisma.user.create({
@@ -240,7 +230,7 @@ export async function runTicketsIntegrationTests(
       },
     });
     tracker.trackUser(residentUser1.id);
-    const residentToken1 = createAuthToken(residentUser1);
+    const residentToken1 = await createAuthToken(prisma, residentUser1);
 
     // Cư dân 2 (Cùng Phòng 1 - Dùng cho kiểm thử lọc trùng lặp 24h giữa 2 người cùng phòng)
     const residentUser2InRoom1 = await prisma.user.create({
@@ -255,7 +245,7 @@ export async function runTicketsIntegrationTests(
       },
     });
     tracker.trackUser(residentUser2InRoom1.id);
-    const residentToken2InRoom1 = createAuthToken(residentUser2InRoom1);
+    const residentToken2InRoom1 = await createAuthToken(prisma, residentUser2InRoom1);
 
     // Cư dân 3 (Thuộc Phòng 2 - Căn hộ khác)
     const residentUser3InRoom2 = await prisma.user.create({
@@ -270,7 +260,7 @@ export async function runTicketsIntegrationTests(
       },
     });
     tracker.trackUser(residentUser3InRoom2.id);
-    const residentToken3InRoom2 = createAuthToken(residentUser3InRoom2);
+    const residentToken3InRoom2 = await createAuthToken(prisma, residentUser3InRoom2);
 
     // Cư dân 4 (Chưa được gán phòng - Dùng để kiểm thử HIEU-001 phân quyền căn hộ)
     const residentUserUnassigned = await prisma.user.create({
@@ -285,7 +275,7 @@ export async function runTicketsIntegrationTests(
       },
     });
     tracker.trackUser(residentUserUnassigned.id);
-    const residentTokenUnassigned = createAuthToken(residentUserUnassigned);
+    const residentTokenUnassigned = await createAuthToken(prisma, residentUserUnassigned);
 
     console.log(`  -> Đã tạo 2 Phòng, 1 BQL, 2 Thợ kỹ thuật, và 4 Cư dân test thành công.\n`);
 

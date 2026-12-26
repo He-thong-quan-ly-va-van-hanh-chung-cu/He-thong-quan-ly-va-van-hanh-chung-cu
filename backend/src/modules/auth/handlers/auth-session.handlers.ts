@@ -19,7 +19,11 @@ import {
 import { comparePassword, hashPassword, normalizePhone } from '../../../common/utils/security';
 import { writeAuditLogSafe } from '../../audit/audit.service';
 import { resolveEffectivePermissions } from '../../rbac/rbac.service';
-import { disconnectUserSockets, emitActivityEvent } from '../../notifications/notifications.socket';
+import {
+  disconnectSessionSockets,
+  disconnectUserSockets,
+  emitActivityEvent,
+} from '../../notifications/notifications.socket';
 import { validateLoginInput, validateRegisterInput } from '../auth.validator';
 
 const DUMMY_HASH = '$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy';
@@ -378,14 +382,14 @@ export async function logoutHandler(req: Request, res: Response) {
         where: { sessionId: currentUser.sessionId, userId: currentUser.id, revokedAt: null },
         data: { revokedAt: new Date(), revokeReason: 'USER_LOGOUT' },
       });
+      await disconnectSessionSockets(currentUser.sessionId, 'SESSION_REVOKED');
     } else {
       await prisma.user.update({
         where: { id: currentUser.id },
         data: { tokenVersion: { increment: 1 } },
       });
+      await disconnectUserSockets(currentUser.id, 'SESSION_REVOKED');
     }
-
-    await disconnectUserSockets(currentUser.id, 'SESSION_REVOKED');
 
     void writeAuditLogSafe({
       actorUserId: currentUser.id,

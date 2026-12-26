@@ -69,37 +69,25 @@ export async function validateMediaPermission(
 
     if (purpose === 'tickets') {
       if (currentUser.role === Role.RESIDENT) {
-        const isCreator = ticket.residentId === currentUser.id;
-        const creatorStillInRoom = !ticket.resident || ticket.resident.roomId === ticket.roomId;
-        const isSameRoom = !!(
-          ticket.roomId &&
-          currentUser.roomId &&
-          ticket.roomId === currentUser.roomId &&
-          creatorStillInRoom
-        );
-        const roomStillValid =
-          ticket.roomId === null
-            ? isCreator
-            : isSameRoom || (isCreator && currentUser.roomId === undefined);
-
-        if ((!isCreator && !isSameRoom) || !roomStillValid) {
+        // Prompt 3 §9: Cư dân CHỈ được truy cập/tải ảnh cho phiếu do chính mình tạo (không chia sẻ tự động đồng cư dân)
+        if (ticket.residentId !== currentUser.id) {
           throw new Error(
-            'FORBIDDEN_TICKET_ACCESS: Bạn không có quyền tải ảnh sự cố cho phiếu của căn hộ khác.'
+            'FORBIDDEN_TICKET_ACCESS: Bạn không có quyền tải ảnh sự cố cho phiếu của cư dân khác.'
           );
         }
 
-        if (ticket.status === TicketStatus.CLOSED) {
+        if (ticket.status === TicketStatus.CLOSED || ticket.status === TicketStatus.CANCELLED) {
           throw new Error(
-            `INVALID_TICKET_STATUS: Không thể tải hoặc xác nhận ảnh sự cố cho phiếu đã đóng (${ticket.status}).`
+            `INVALID_TICKET_STATUS: Không thể tải hoặc xác nhận ảnh sự cố cho phiếu đã kết thúc (${ticket.status}).`
           );
         }
       } else if (currentUser.role === Role.STAFF && !userHasPermission(principal, 'tickets.view_all')) {
         throw new Error(
           'FORBIDDEN_TECH_PURPOSE: Nhân viên không có quyền quản lý phiếu toàn tòa nhà không thể tải ảnh báo hỏng sự cố. Vui lòng sử dụng mục đích materials.'
         );
-      } else if (ticket.status === TicketStatus.CLOSED) {
+      } else if (ticket.status === TicketStatus.CLOSED || ticket.status === TicketStatus.CANCELLED) {
         throw new Error(
-          `INVALID_TICKET_STATUS: Không thể tải hoặc xác nhận ảnh sự cố cho phiếu đã đóng (${ticket.status}).`
+          `INVALID_TICKET_STATUS: Không thể tải hoặc xác nhận ảnh sự cố cho phiếu đã kết thúc (${ticket.status}).`
         );
       }
     } else if (purpose === 'materials') {
@@ -118,9 +106,9 @@ export async function validateMediaPermission(
         throw new Error(
           'FORBIDDEN_RESIDENT_MATERIALS: Cư dân không có quyền tải ảnh kê khai vật tư kỹ thuật.'
         );
-      } else if (ticket.status === TicketStatus.CLOSED) {
+      } else if (ticket.status === TicketStatus.CLOSED || ticket.status === TicketStatus.CANCELLED) {
         throw new Error(
-          `INVALID_TICKET_STATUS: Không thể tải ảnh vật tư/nghiệm thu cho phiếu đã đóng (${ticket.status}).`
+          `INVALID_TICKET_STATUS: Không thể tải ảnh vật tư/nghiệm thu cho phiếu đã kết thúc (${ticket.status}).`
         );
       }
     }

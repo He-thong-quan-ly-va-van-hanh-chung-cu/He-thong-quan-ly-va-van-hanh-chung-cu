@@ -16,7 +16,7 @@ import {
   validateRoomIdParam,
 } from './rooms.validator';
 import prisma from '../../database/prisma';
-import { installUnitTestRbacStubs } from '../../test/mock-rbac';
+import { installUnitTestRbacStubs, signMockSessionJwt } from '../../test/mock-rbac';
 installUnitTestRbacStubs(prisma);
 import { getJwtSecret } from '../../common/middleware/auth';
 
@@ -66,7 +66,7 @@ function invokeRootApp(options: {
     const headers: Record<string, string> = { ...(options.headers || {}) };
     if (options.user) {
       const secret = getJwtSecret();
-      const token = jwt.sign(options.user, secret, { expiresIn: '1h', algorithm: 'HS256' });
+      const token = signMockSessionJwt(options.user, secret, { expiresIn: '1h', algorithm: 'HS256' });
       headers['authorization'] = `Bearer ${token}`;
     }
 
@@ -156,7 +156,7 @@ function invokeRoomsRouter(options: {
     const headers: Record<string, string> = { ...(options.headers || {}) };
     if (options.user) {
       const secret = getJwtSecret();
-      const token = jwt.sign(options.user, secret, { expiresIn: '1h', algorithm: 'HS256' });
+      const token = signMockSessionJwt(options.user, secret, { expiresIn: '1h', algorithm: 'HS256' });
       headers['authorization'] = `Bearer ${token}`;
     }
 

@@ -19,7 +19,7 @@ import { Role, StaffDepartment } from '@prisma/client';
 import rootRouter from '../../app.module';
 import { hashPassword } from '../../common/utils/security';
 import { getJwtSecret } from '../../common/middleware/auth';
-import { ResourceTracker } from '../../test/integration-setup';
+import { createTestSessionToken, ResourceTracker } from '../../test/integration-setup';
 
 interface TestResult {
   name: string;
@@ -118,19 +118,8 @@ function invokeApi(options: {
   });
 }
 
-function makeToken(user: { id: number; role: Role; username: string; fullName: string; roomId?: number | null }): string {
-  const secret = getJwtSecret();
-  return jwt.sign(
-    {
-      id: user.id,
-      role: user.role,
-      username: user.username,
-      fullName: user.fullName,
-      roomId: user.roomId || null,
-    },
-    secret,
-    { algorithm: 'HS256', expiresIn: '1d' }
-  );
+async function makeToken(prisma: any, user: { id: number; role: Role; department?: StaffDepartment | null; username: string; fullName: string; roomId?: number | null }): Promise<string> {
+  return createTestSessionToken(prisma, user, getJwtSecret(), '1d');
 }
 
 export async function runNotificationsIntegrationTests(
@@ -189,7 +178,7 @@ export async function runNotificationsIntegrationTests(
     },
   });
   tracker.trackUser(adminUser.id);
-  const adminToken = makeToken(adminUser);
+  const adminToken = await makeToken(prisma, adminUser);
 
   const bqlUser = await prisma.user.create({
     data: {
@@ -202,7 +191,7 @@ export async function runNotificationsIntegrationTests(
     },
   });
   tracker.trackUser(bqlUser.id);
-  const bqlToken = makeToken(bqlUser);
+  const bqlToken = await makeToken(prisma, bqlUser);
 
   const techUser = await prisma.user.create({
     data: {
@@ -215,7 +204,7 @@ export async function runNotificationsIntegrationTests(
     },
   });
   tracker.trackUser(techUser.id);
-  const techToken = makeToken(techUser);
+  const techToken = await makeToken(prisma, techUser);
 
   const res1User = await prisma.user.create({
     data: {
@@ -228,7 +217,7 @@ export async function runNotificationsIntegrationTests(
     },
   });
   tracker.trackUser(res1User.id);
-  const res1Token = makeToken(res1User);
+  const res1Token = await makeToken(prisma, res1User);
 
   const res2User = await prisma.user.create({
     data: {
@@ -241,7 +230,7 @@ export async function runNotificationsIntegrationTests(
     },
   });
   tracker.trackUser(res2User.id);
-  const res2Token = makeToken(res2User);
+  const res2Token = await makeToken(prisma, res2User);
 
   // -------------------------------------------------------------
   // TEST CASES

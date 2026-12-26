@@ -28,6 +28,7 @@ export const PERMISSION_CATALOG: PermissionDefinition[] = [
   { key: 'rooms.update', module: 'rooms', action: 'update', description: 'Cập nhật thông tin căn hộ', isSensitive: false },
   { key: 'rooms.archive', module: 'rooms', action: 'archive', description: 'Lưu trữ căn hộ', isSensitive: true },
   { key: 'residents.view', module: 'residents', action: 'view', description: 'Xem thông tin cư dân', isSensitive: true },
+  { key: 'residents.view_contact', module: 'residents', action: 'view_contact', description: 'Xem số điện thoại và email cá nhân của cư dân', isSensitive: true },
   { key: 'residents.create', module: 'residents', action: 'create', description: 'Tạo tài khoản cư dân mới', isSensitive: false },
   { key: 'residents.update', module: 'residents', action: 'update', description: 'Cập nhật hồ sơ cư dân', isSensitive: false },
   { key: 'residents.approve', module: 'residents', action: 'approve', description: 'Phê duyệt cư dân tự đăng ký', isSensitive: true },
@@ -73,9 +74,27 @@ export const PERMISSION_CATALOG: PermissionDefinition[] = [
   { key: 'settings.view', module: 'settings', action: 'view', description: 'Xem cấu hình tòa nhà', isSensitive: false },
   { key: 'settings.manage_settings', module: 'settings', action: 'manage_settings', description: 'Cập nhật cấu hình tòa nhà', isSensitive: true },
   { key: 'sessions.manage_own', module: 'sessions', action: 'manage_own', description: 'Xem và thu hồi phiên đăng nhập cá nhân', isSensitive: false },
+  // Prompt 3/10: Quotes & Emergency Alerts
+  { key: 'quotes.view', module: 'quotes', action: 'view', description: 'Xem báo giá sửa chữa có phí theo phạm vi', isSensitive: false },
+  { key: 'quotes.estimate', module: 'quotes', action: 'estimate', description: 'Lập ước tính kỹ thuật và vật tư cho sửa chữa có phí', isSensitive: false },
+  { key: 'quotes.create', module: 'quotes', action: 'create', description: 'Lập báo giá sửa chữa có phí chính thức', isSensitive: true },
+  { key: 'quotes.update', module: 'quotes', action: 'update', description: 'Chỉnh sửa bản nháp báo giá sửa chữa', isSensitive: true },
+  { key: 'quotes.approve', module: 'quotes', action: 'approve', description: 'Phê duyệt nội bộ báo giá sửa chữa (Maker-Checker)', isSensitive: true },
+  { key: 'quotes.send', module: 'quotes', action: 'send', description: 'Gửi báo giá đã duyệt cho cư dân xác nhận', isSensitive: true },
+  { key: 'quotes.respond', module: 'quotes', action: 'respond', description: 'Cư dân chấp nhận hoặc từ chối báo giá sửa chữa', isSensitive: false },
+  { key: 'emergency.trigger', module: 'emergency', action: 'trigger', description: 'Cư dân kích hoạt cảnh báo SOS hoặc Báo cháy', isSensitive: false },
+  { key: 'emergency.view', module: 'emergency', action: 'view', description: 'Xem danh sách cảnh báo khẩn cấp theo phạm vi', isSensitive: true },
+  { key: 'emergency.acknowledge', module: 'emergency', action: 'acknowledge', description: 'Xác nhận tiếp nhận cảnh báo khẩn cấp', isSensitive: true },
+  { key: 'emergency.respond', module: 'emergency', action: 'respond', description: 'Cập nhật đang xử lý cảnh báo khẩn cấp', isSensitive: true },
+  { key: 'emergency.resolve', module: 'emergency', action: 'resolve', description: 'Hoàn tất hoặc đánh dấu báo nhầm cảnh báo khẩn cấp', isSensitive: true },
 ];
 
 export const PERMISSION_KEY_SET = new Set(PERMISSION_CATALOG.map((p) => p.key));
+
+/**
+ * Các quyền tuyệt đối KHÔNG được phép cấp qua UserPermissionOverride (chống leo thang phân quyền).
+ */
+export const NON_OVERRIDABLE_PERMISSIONS = new Set<string>(['users.manage_permissions']);
 
 /**
  * Quyền mặc định theo vai trò (ADMIN tuyệt đối KHÔNG dùng wildcard và KHÔNG có quyền nghiệp vụ hàng ngày).
@@ -85,7 +104,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<Role, string[]> = {
     'users.view', 'users.create', 'users.update', 'users.archive',
     'users.reset_password', 'users.manage_permissions',
     'staff.view', 'staff.manage_departments',
-    'rooms.view', 'residents.view',
+    'rooms.view', 'residents.view', 'residents.view_contact',
     'tickets.view', 'tickets.view_all', 'tickets.reopen',
     'workorders.view', 'workorders.view_all',
     'invoices.view', 'invoices.view_all', 'invoices.approve',
@@ -97,6 +116,8 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<Role, string[]> = {
     'audit_logs.view', 'audit_logs.export',
     'settings.view', 'settings.manage_settings',
     'sessions.manage_own',
+    'quotes.view', 'quotes.approve',
+    'emergency.view', 'emergency.acknowledge', 'emergency.respond', 'emergency.resolve',
   ],
   [Role.STAFF]: [], // Luôn lấy theo DEFAULT_DEPARTMENT_PERMISSIONS[department]
   [Role.RESIDENT]: [
@@ -107,6 +128,8 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<Role, string[]> = {
     'notifications.view',
     'media.upload_tickets',
     'sessions.manage_own',
+    'quotes.view', 'quotes.respond',
+    'emergency.trigger', 'emergency.view',
   ],
   [Role.BQT]: [
     'staff.view', 'rooms.view',
@@ -117,6 +140,8 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<Role, string[]> = {
     'reports.view', 'reports.export', 'finance.export',
     'audit_logs.view', 'settings.view',
     'sessions.manage_own',
+    'quotes.view',
+    'emergency.view',
   ],
 };
 
@@ -128,7 +153,7 @@ export const DEFAULT_DEPARTMENT_PERMISSIONS: Record<StaffDepartment, string[]> =
   [StaffDepartment.RECEPTION]: [
     'staff.view',
     'rooms.view', 'rooms.create', 'rooms.update', 'rooms.archive',
-    'residents.view', 'residents.create', 'residents.update', 'residents.approve',
+    'residents.view', 'residents.view_contact', 'residents.create', 'residents.update', 'residents.approve',
     'residents.revoke', 'residents.assign_room', 'residents.move_in_out',
     'tickets.view', 'tickets.view_all', 'tickets.create', 'tickets.update', 'tickets.assign',
     'workorders.view',
@@ -137,6 +162,8 @@ export const DEFAULT_DEPARTMENT_PERMISSIONS: Record<StaffDepartment, string[]> =
     'media.upload_tickets', 'media.upload_announcements', 'media.view_all',
     'reports.view',
     'sessions.manage_own',
+    'quotes.view', 'quotes.send',
+    'emergency.view', 'emergency.acknowledge', 'emergency.respond',
   ],
   [StaffDepartment.TECHNICAL]: [
     'staff.view', 'rooms.view',
@@ -146,10 +173,13 @@ export const DEFAULT_DEPARTMENT_PERMISSIONS: Record<StaffDepartment, string[]> =
     'media.upload_materials',
     'reports.view',
     'sessions.manage_own',
+    'quotes.view', 'quotes.estimate',
+    'emergency.view',
   ],
   [StaffDepartment.SECURITY]: [
     'staff.view', 'rooms.view', 'residents.view',
     'notifications.view', 'reports.view', 'sessions.manage_own',
+    'emergency.view', 'emergency.acknowledge', 'emergency.respond', 'emergency.resolve',
   ],
   [StaffDepartment.ACCOUNTING]: [
     'staff.view', 'rooms.view', 'residents.view',
@@ -159,6 +189,7 @@ export const DEFAULT_DEPARTMENT_PERMISSIONS: Record<StaffDepartment, string[]> =
     'notifications.view',
     'reports.view', 'reports.export', 'finance.export',
     'sessions.manage_own',
+    'quotes.view', 'quotes.create', 'quotes.update', 'quotes.send',
   ],
   [StaffDepartment.OPERATIONS]: [
     'staff.view', 'rooms.view',

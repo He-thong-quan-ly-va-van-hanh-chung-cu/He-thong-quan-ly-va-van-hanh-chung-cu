@@ -28,7 +28,7 @@ import {
   confirmedAssetsStore,
 } from './media.service';
 import prisma from '../../database/prisma';
-import { installUnitTestRbacStubs } from '../../test/mock-rbac';
+import { installUnitTestRbacStubs, signMockSessionJwt } from '../../test/mock-rbac';
 installUnitTestRbacStubs(prisma);
 import { getJwtSecret } from '../../common/middleware/auth';
 
@@ -41,7 +41,7 @@ function check(condition: boolean, message: string) {
 }
 
 function generateTestToken(payload: { id: number; role: Role; username: string; fullName: string; roomId?: number | null }): string {
-  return jwt.sign(payload, getJwtSecret(), { expiresIn: '1h' });
+  return signMockSessionJwt(payload, getJwtSecret(), { expiresIn: '1h' });
 }
 
 async function runMediaUnitTests() {
@@ -665,27 +665,22 @@ async function runMediaUnitTests() {
         status: TicketStatus.IN_PROGRESS,
       };
 
-      // 6B.4: Resident chuyển phòng khiến quan hệ ticket không còn hợp lệ -> confirm bị từ chối
-      const residentSig = await createUploadSignature(
-        { id: 102, role: Role.RESIDENT, roomId: 1 }, // Đồng cư dân phòng 1
-        { purpose: 'tickets', resourceType: 'image', ticketId: 10 }
-      );
-      const residentFullPublicId = `${residentSig.folder}/${residentSig.publicId}`;
-      let movedCoResidentRejected = false;
+      // 6B.4: Prompt 3 §9 — Đồng cư dân cùng phòng không phải chủ phiếu bị chặn ngay từ /signature và /confirm
+      let coResidentSigRejected = false;
       try {
-        await confirmUploadedAsset(
-          { id: 102, role: Role.RESIDENT, roomId: 2 }, // Đã chuyển sang phòng 2
-          { publicId: residentFullPublicId, intentToken: residentSig.intentToken, resourceType: 'image' }
+        await createUploadSignature(
+          { id: 102, role: Role.RESIDENT, roomId: 1 }, // Đồng cư dân phòng 1
+          { purpose: 'tickets', resourceType: 'image', ticketId: 10 }
         );
       } catch (err: any) {
-        movedCoResidentRejected = err.message.includes('FORBIDDEN_TICKET_ACCESS');
+        coResidentSigRejected = err.message.includes('FORBIDDEN_TICKET_ACCESS');
       }
       check(
-        movedCoResidentRejected === true && upsertCalledCount === 0,
-        'REVALIDATION: Đồng cư dân chuyển sang phòng khác -> /confirm tickets bị từ chối'
+        coResidentSigRejected === true && upsertCalledCount === 0,
+        'PROMPT 3 §9: Đồng cư dân cùng phòng bị chặn tải ảnh sự cố cho phiếu của cư dân khác'
       );
 
-      // Cũng chặn nếu chính người tạo ticket ban đầu đã chuyển sang phòng khác (khác ticket.roomId)
+      // Chủ phiếu vẫn xác nhận được hợp lệ dù có đổi phòng (ownership gắn theo residentId)
       const creatorIntentToken = generateIntentToken({
         userId: 101,
         userRole: Role.RESIDENT,
@@ -700,10 +695,10 @@ async function runMediaUnitTests() {
         timestamp: now,
         exp: now + 900,
       });
-      let movedCreatorRejected = false;
+      let coResidentConfirmRejected = false;
       try {
         await confirmUploadedAsset(
-          { id: 101, role: Role.RESIDENT, roomId: 2 },
+          { id: 102, role: Role.RESIDENT, roomId: 1 },
           {
             publicId: 'apartment/tickets/ticket_10/tickets_u101_room_moved',
             intentToken: creatorIntentToken,
@@ -711,11 +706,11 @@ async function runMediaUnitTests() {
           }
         );
       } catch (err: any) {
-        movedCreatorRejected = err.message.includes('FORBIDDEN_TICKET_ACCESS');
+        coResidentConfirmRejected = err.message.includes('FORBIDDEN') || err.message.includes('ownership');
       }
       check(
-        movedCreatorRejected === true && upsertCalledCount === 0,
-        'REVALIDATION: Chủ phiếu đã chuyển phòng khác với căn hộ trên phiếu -> /confirm tickets bị từ chối'
+        coResidentConfirmRejected === true && upsertCalledCount === 0,
+        'PROMPT 3 §9: Đồng cư dân bị chặn /confirm ảnh ticket thuộc chủ phiếu khác'
       );
 
       // 6B.5: User vẫn có quyền hợp lệ (TECHNICIAN, BQL, ADMIN) -> confirm tiếp tục hoạt động với cả folder/publicId

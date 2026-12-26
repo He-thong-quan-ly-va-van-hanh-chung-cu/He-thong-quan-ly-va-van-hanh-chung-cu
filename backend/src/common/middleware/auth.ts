@@ -109,6 +109,7 @@ export interface DbPrincipalSyncResult {
     | 'ACCOUNT_DEACTIVATED'
     | 'ACCOUNT_NOT_APPROVED'
     | 'TOKEN_REVOKED'
+    | 'SESSION_MISSING'
     | 'SESSION_REVOKED'
     | 'SESSION_EXPIRED'
     | 'AUTH_DB_UNAVAILABLE';
@@ -173,50 +174,55 @@ export async function syncAuthenticatedPrincipalFromDb(
       return { ok: false, errorCode: 'TOKEN_REVOKED' };
     }
 
-    // Xác minh UserSession nếu JWT có sid hoặc bảng UserSession khả dụng
-    if (sessionId && typeof (prisma as any)?.userSession?.findUnique === 'function') {
-      const session = await prisma.userSession.findUnique({
-        where: { sessionId },
-        select: {
-          userId: true,
-          tokenHash: true,
-          revokedAt: true,
-          expiresAt: true,
-          lastActiveAt: true,
-        },
-      });
+    // BẮT BUỘC xác minh UserSession (sid + tokenHash) — KHÔNG fallback sang JWT legacy thiếu sid
+    const normalizedSid = typeof sessionId === 'string' ? sessionId.trim() : '';
+    if (!normalizedSid || !rawToken) {
+      return { ok: false, errorCode: 'SESSION_MISSING' };
+    }
 
-      if (!session || session.userId !== dbUser.id) {
-        return { ok: false, errorCode: 'SESSION_REVOKED' };
-      }
-      if (session.revokedAt) {
-        return { ok: false, errorCode: 'SESSION_REVOKED' };
-      }
-      if (session.expiresAt && new Date(session.expiresAt).getTime() <= Date.now()) {
-        return { ok: false, errorCode: 'SESSION_EXPIRED' };
-      }
-      if (rawToken) {
-        const expectedHash = hashSessionToken(rawToken);
-        const bufA = Buffer.from(session.tokenHash, 'utf8');
-        const bufB = Buffer.from(expectedHash, 'utf8');
-        if (bufA.length !== bufB.length || !crypto.timingSafeEqual(bufA, bufB)) {
-          return { ok: false, errorCode: 'SESSION_REVOKED' };
-        }
-      }
+    if (typeof (prisma as any)?.userSession?.findUnique !== 'function') {
+      return { ok: false, errorCode: 'AUTH_DB_UNAVAILABLE' };
+    }
 
-      // Cập nhật lastActiveAt best-effort khi đã quá 60 giây
-      if (
-        session.lastActiveAt &&
-        Date.now() - new Date(session.lastActiveAt).getTime() > 60_000 &&
-        typeof (prisma as any)?.userSession?.update === 'function'
-      ) {
-        void prisma.userSession
-          .update({
-            where: { sessionId },
-            data: { lastActiveAt: new Date() },
-          })
-          .catch(() => {});
-      }
+    const session = await prisma.userSession.findUnique({
+      where: { sessionId: normalizedSid },
+      select: {
+        userId: true,
+        tokenHash: true,
+        revokedAt: true,
+        expiresAt: true,
+        lastActiveAt: true,
+      },
+    });
+
+    if (!session || session.userId !== dbUser.id) {
+      return { ok: false, errorCode: 'SESSION_REVOKED' };
+    }
+    if (session.revokedAt) {
+      return { ok: false, errorCode: 'SESSION_REVOKED' };
+    }
+    if (session.expiresAt && new Date(session.expiresAt).getTime() <= Date.now()) {
+      return { ok: false, errorCode: 'SESSION_EXPIRED' };
+    }
+    const expectedHash = hashSessionToken(rawToken);
+    const bufA = Buffer.from(String(session.tokenHash || ''), 'utf8');
+    const bufB = Buffer.from(expectedHash, 'utf8');
+    if (bufA.length !== bufB.length || !crypto.timingSafeEqual(bufA, bufB)) {
+      return { ok: false, errorCode: 'SESSION_REVOKED' };
+    }
+
+    // Cập nhật lastActiveAt best-effort khi đã quá 60 giây
+    if (
+      session.lastActiveAt &&
+      Date.now() - new Date(session.lastActiveAt).getTime() > 60_000 &&
+      typeof (prisma as any)?.userSession?.update === 'function'
+    ) {
+      void prisma.userSession
+        .update({
+          where: { sessionId: normalizedSid },
+          data: { lastActiveAt: new Date() },
+        })
+        .catch(() => {});
     }
 
     // Phân giải quyền hiệu lực trực tiếp từ DB (fallback về catalog tĩnh chỉ khi mock thiếu bảng RBAC)
@@ -237,7 +243,7 @@ export async function syncAuthenticatedPrincipalFromDb(
         fullName: dbUser.fullName,
         roomId: dbUser.roomId ?? null,
         mustChangePassword: Boolean(dbUser.mustChangePassword),
-        ...(sessionId ? { sessionId } : {}),
+        ...(normalizedSid ? { sessionId: normalizedSid } : {}),
         permissions: resolved.effectivePermissions,
       },
     };
@@ -268,11 +274,11 @@ function respondAuthError(res: Response, authError?: string): void {
     return;
   }
 
-  if (authError === 'TOKEN_REVOKED' || authError === 'SESSION_REVOKED') {
+  if (authError === 'TOKEN_REVOKED' || authError === 'SESSION_REVOKED' || authError === 'SESSION_MISSING') {
     res.status(401).json({
       success: false,
       data: null,
-      message: 'Phiên đăng nhập đã bị thu hồi. Vui lòng đăng nhập lại.',
+      message: 'Phiên đăng nhập không hợp lệ hoặc đã bị thu hồi. Vui lòng đăng nhập lại.',
     });
     return;
   }
