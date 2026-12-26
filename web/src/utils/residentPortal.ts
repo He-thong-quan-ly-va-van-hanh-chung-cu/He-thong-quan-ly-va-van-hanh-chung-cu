@@ -107,6 +107,14 @@ export interface ResidentNotice {
   title: string;
   content: string;
   targetRoom: string | null;
+  targetRoomId?: number | null;
+  targetScope?: string;
+  targetDepartment?: string | null;
+  priority?: string;
+  entityType?: string | null;
+  targetPath?: string | null;
+  isRead?: boolean;
+  readAt?: string | null;
   createdAt: string;
   author?: {
     id?: number;

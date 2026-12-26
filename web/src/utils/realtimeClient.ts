@@ -14,6 +14,9 @@ export type RealtimeEventName =
   | 'connect'
   | 'disconnect'
   | 'notification:new'
+  | 'notification:read'
+  | 'notification:read-all'
+  | 'notification:updated'
   | 'activity:new'
   | 'permissions:updated'
   | 'auth:revoked'
@@ -138,6 +141,9 @@ export function ensureRealtimeConnection(token: string | null, userId: number | 
 
     const forwardedEvents: RealtimeEventName[] = [
       'notification:new',
+      'notification:read',
+      'notification:read-all',
+      'notification:updated',
       'activity:new',
       'permissions:updated',
       'emergency:alert',

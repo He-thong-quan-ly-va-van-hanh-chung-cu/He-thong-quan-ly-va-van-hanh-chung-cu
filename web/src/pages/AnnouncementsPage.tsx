@@ -182,6 +182,7 @@ export const AnnouncementsPage: React.FC = () => {
           const params = new URLSearchParams();
           params.append('page', String(pageToLoad));
           params.append('limit', String(pagination.limit));
+          params.append('view', 'managed');
 
           const url = `${API_ENDPOINTS.NOTIFICATIONS.LIST}?${params.toString()}`;
           const res = (await axiosClient.get(url)) as unknown as ApiEnvelope<NotificationItem[]>;
@@ -207,7 +208,7 @@ export const AnnouncementsPage: React.FC = () => {
           // Backend /api/notifications giới hạn tối đa limit=50 mỗi trang
           const listRes = await fetchAllPaginatedItems<NotificationItem>(
             API_ENDPOINTS.NOTIFICATIONS.LIST,
-            undefined,
+            { view: 'managed' },
             { pageLimit: 50 }
           );
 
@@ -222,17 +223,24 @@ export const AnnouncementsPage: React.FC = () => {
           let list = listRes.items;
 
           if (scopeFilter === 'GENERAL') {
-            list = list.filter((item) => !item.targetRoom || !item.targetRoom.trim());
+            list = list.filter((item) =>
+              item.targetScope
+                ? item.targetScope === 'BUILDING'
+                : !item.targetRoom || !item.targetRoom.trim()
+            );
           } else if (scopeFilter === 'TECHNICIAN') {
             list = list.filter(
-              (item) => item.targetRoom?.trim() === TECHNICIAN_NOTIFICATION_TARGET
+              (item) =>
+                (item.targetScope === 'DEPARTMENT' && item.targetDepartment === 'TECHNICAL') ||
+                item.targetRoom?.trim() === TECHNICIAN_NOTIFICATION_TARGET
             );
           } else if (scopeFilter === 'TARGETED') {
             list = list.filter(
               (item) =>
-                item.targetRoom &&
-                item.targetRoom.trim() &&
-                item.targetRoom.trim() !== TECHNICIAN_NOTIFICATION_TARGET
+                item.targetScope === 'ROOM' ||
+                (item.targetRoom &&
+                  item.targetRoom.trim() &&
+                  item.targetRoom.trim() !== TECHNICIAN_NOTIFICATION_TARGET)
             );
           }
 
@@ -295,18 +303,14 @@ export const AnnouncementsPage: React.FC = () => {
     setCreateError('');
 
     const targetRoomVal =
-      createScope === 'TECHNICIAN'
-        ? TECHNICIAN_NOTIFICATION_TARGET
-        : createScope === 'ROOM'
-          ? createTargetRoom.trim()
-          : null;
+      createScope === 'ROOM' ? createTargetRoom.trim() : null;
 
     if (createScope === 'ROOM' && !targetRoomVal) {
       setCreateError('Vui lòng chọn hoặc nhập số căn hộ nhận thông báo.');
       return;
     }
 
-    // Kiểm định tiền kiểm dữ liệu
+    // Kiểm định tiền kiểm dữ liệu (không gửi magic string TECHNICIAN lên backend)
     const validation = validateAnnouncementPayload({
       title: createTitle,
       content: createContent,
@@ -321,7 +325,36 @@ export const AnnouncementsPage: React.FC = () => {
     setCreateSubmitting(true);
 
     try {
-      await axiosClient.post(API_ENDPOINTS.NOTIFICATIONS.CREATE, validation.data);
+      const matchedRoom =
+        createScope === 'ROOM' && targetRoomVal
+          ? availableRooms.find((r) => r.roomNumber === targetRoomVal)
+          : undefined;
+      const payload =
+        createScope === 'TECHNICIAN'
+          ? {
+              title: validation.data.title,
+              content: validation.data.content,
+              targetScope: 'DEPARTMENT',
+              targetDepartment: 'TECHNICAL',
+              priority: 'NORMAL',
+            }
+          : createScope === 'ROOM'
+            ? {
+                title: validation.data.title,
+                content: validation.data.content,
+                targetScope: 'ROOM',
+                ...(matchedRoom ? { targetRoomId: matchedRoom.id } : {}),
+                targetRoom: targetRoomVal,
+                priority: 'NORMAL',
+              }
+            : {
+                title: validation.data.title,
+                content: validation.data.content,
+                targetScope: 'BUILDING',
+                priority: 'NORMAL',
+              };
+
+      await axiosClient.post(API_ENDPOINTS.NOTIFICATIONS.CREATE, payload);
 
       if (!isMountedRef.current) return;
       setToast({

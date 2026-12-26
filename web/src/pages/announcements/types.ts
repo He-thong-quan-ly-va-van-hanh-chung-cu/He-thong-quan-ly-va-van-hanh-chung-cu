@@ -13,7 +13,17 @@ export interface NotificationItem {
   id: number;
   title: string;
   content: string;
+  targetScope?: 'BUILDING' | 'ROOM' | 'DEPARTMENT' | 'ROLE' | 'USER' | 'MULTI' | 'UNRESOLVED_LEGACY';
+  targetDepartment?: string | null;
+  targetRole?: string | null;
+  targetUserId?: number | null;
   targetRoom?: string | null;
+  targetRoomId?: number | null;
+  priority?: 'LOW' | 'NORMAL' | 'HIGH' | 'URGENT';
+  entityType?: string | null;
+  targetPath?: string | null;
+  isRead?: boolean;
+  readAt?: string | null;
   authorId?: number | null;
   author?: NotificationAuthor | null;
   createdAt: string;

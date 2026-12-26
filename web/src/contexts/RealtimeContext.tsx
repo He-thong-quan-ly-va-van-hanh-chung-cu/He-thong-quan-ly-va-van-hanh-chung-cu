@@ -35,6 +35,7 @@ export interface LiveEmergencyAlert {
 
 export interface RealtimeContextValue {
   connected: boolean;
+  reconnectEpoch: number;
   activeEmergencies: LiveEmergencyAlert[];
   soundEnabled: boolean;
   setSoundEnabled: (enabled: boolean) => void;
@@ -45,6 +46,7 @@ const SOUND_PREF_KEY = 'emergency_sound_enabled_v1';
 
 const RealtimeContext = createContext<RealtimeContextValue>({
   connected: false,
+  reconnectEpoch: 0,
   activeEmergencies: [],
   soundEnabled: false,
   setSoundEnabled: () => {},
@@ -93,6 +95,7 @@ export const RealtimeProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const navigate = useNavigate();
 
   const [connected, setConnected] = useState(false);
+  const [reconnectEpoch, setReconnectEpoch] = useState(0);
   const [activeEmergencies, setActiveEmergencies] = useState<LiveEmergencyAlert[]>([]);
   const [soundEnabled, setSoundEnabledState] = useState<boolean>(() => {
     try {
@@ -159,8 +162,12 @@ export const RealtimeProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   useEffect(() => {
     const unsubConn = subscribeRealtimeConnection(setConnected);
+    const unsubReconnect = subscribeRealtimeEvent('connect', () => {
+      setReconnectEpoch((prev) => prev + 1);
+    });
     return () => {
       unsubConn();
+      unsubReconnect();
     };
   }, []);
 
@@ -253,12 +260,13 @@ export const RealtimeProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const value = useMemo<RealtimeContextValue>(
     () => ({
       connected,
+      reconnectEpoch,
       activeEmergencies,
       soundEnabled,
       setSoundEnabled,
       refreshActiveEmergencies,
     }),
-    [activeEmergencies, connected, refreshActiveEmergencies, setSoundEnabled, soundEnabled]
+    [activeEmergencies, connected, reconnectEpoch, refreshActiveEmergencies, setSoundEnabled, soundEnabled]
   );
 
   return <RealtimeContext.Provider value={value}>{children}</RealtimeContext.Provider>;

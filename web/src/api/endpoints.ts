@@ -310,11 +310,17 @@ export const API_ENDPOINTS = {
     UPDATE_STATUS: (id: string | number) => `/api/feedback/${id}/status`,
   },
 
-  // 5. Phân hệ Thông báo & Push Notification (Phụ trách: Đăng Hoàng)
+  // 5. Phân hệ Thông báo & Trung tâm Thông báo server-side (Prompt 8/10)
   NOTIFICATIONS: {
     CREATE: '/api/notifications',
     LIST: '/api/notifications',
+    UNREAD_COUNT: '/api/notifications/unread-count',
+    MARK_READ: (id: string | number) => `/api/notifications/${id}/read`,
+    READ_ALL: '/api/notifications/read-all',
     ACTIVITY: '/api/notifications/activity',
+    ACTIVITY_MARK_READ: (key: string) => `/api/notifications/activity/${encodeURIComponent(key)}/read`,
+    ACTIVITY_READ_ALL: '/api/notifications/activity/read-all',
+    ACTIVITY_IMPORT_READ_STATE: '/api/notifications/activity/import-read-state',
   },
 
   // 6. Phân hệ Tải lên & Truy cập Media Cloudinary có chữ ký

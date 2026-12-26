@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import axiosClient from '../api/axiosClient';
 import { API_ENDPOINTS } from '../api/endpoints';
 import { ApiEnvelope } from '../utils/auth';
+import { getNotificationPriorityMeta } from '../utils/activityNotifications';
+import { subscribeRealtimeEvent } from '../utils/realtimeClient';
 import { formatResidentDate, ResidentNotice } from '../utils/residentPortal';
 import {
   AlertBanner,
@@ -28,10 +30,12 @@ export const TechnicianNotificationsPage: React.FC = () => {
   const [error, setError] = useState('');
   const [selectedNotice, setSelectedNotice] = useState<ResidentNotice | null>(null);
 
-  const fetchNotices = useCallback(async (targetPage: number) => {
+  const fetchNotices = useCallback(async (targetPage: number, silent = false) => {
     const seq = ++fetchSeqRef.current;
-    setLoading(true);
-    setError('');
+    if (!silent) {
+      setLoading(true);
+      setError('');
+    }
     try {
       const res = (await axiosClient.get(
         `${API_ENDPOINTS.NOTIFICATIONS.LIST}?page=${targetPage}&limit=10`
@@ -43,9 +47,11 @@ export const TechnicianNotificationsPage: React.FC = () => {
       setTotal(res?.pagination?.total ?? 0);
     } catch (err: unknown) {
       if (seq !== fetchSeqRef.current || !isMountedRef.current) return;
-      setError((err as { message?: string })?.message || 'Không thể tải thông báo từ BQL.');
+      if (!silent) {
+        setError((err as { message?: string })?.message || 'Không thể tải thông báo từ BQL.');
+      }
     } finally {
-      if (seq === fetchSeqRef.current && isMountedRef.current) {
+      if (seq === fetchSeqRef.current && isMountedRef.current && !silent) {
         setLoading(false);
       }
     }
@@ -59,13 +65,71 @@ export const TechnicianNotificationsPage: React.FC = () => {
     };
   }, [fetchNotices, page]);
 
+  // Đồng bộ realtime qua singleton RealtimeClient (không tạo Socket.IO client thứ 2)
+  useEffect(() => {
+    const unsubNew = subscribeRealtimeEvent('notification:new', () => {
+      void fetchNotices(1, true);
+    });
+    const unsubRead = subscribeRealtimeEvent('notification:read', (payload: { notificationId?: number; readAt?: string }) => {
+      if (!payload?.notificationId) return;
+      setNotices((prev) =>
+        prev.map((n) =>
+          n.id === payload.notificationId ? { ...n, isRead: true, readAt: payload.readAt || new Date().toISOString() } : n
+        )
+      );
+    });
+    const unsubReadAll = subscribeRealtimeEvent('notification:read-all', () => {
+      void fetchNotices(page, true);
+    });
+    const unsubConnect = subscribeRealtimeEvent('connect', () => {
+      void fetchNotices(page, true);
+    });
+    return () => {
+      unsubNew();
+      unsubRead();
+      unsubReadAll();
+      unsubConnect();
+    };
+  }, [fetchNotices, page]);
+
+  const handleOpenNotice = (notice: ResidentNotice) => {
+    setSelectedNotice(notice);
+    if (!notice.isRead) {
+      setNotices((prev) =>
+        prev.map((n) => (n.id === notice.id ? { ...n, isRead: true, readAt: new Date().toISOString() } : n))
+      );
+      void axiosClient.post(API_ENDPOINTS.NOTIFICATIONS.MARK_READ(notice.id)).catch(() => {
+        void fetchNotices(page, true);
+      });
+    }
+  };
+
+  const handleMarkAllRead = async () => {
+    const before = new Date().toISOString();
+    try {
+      await axiosClient.post(API_ENDPOINTS.NOTIFICATIONS.READ_ALL, { before });
+      void fetchNotices(page, true);
+    } catch {
+      void fetchNotices(page, true);
+    }
+  };
+
+  const hasUnread = notices.some((n) => !n.isRead);
+
   return (
     <div className="max-w-4xl mx-auto space-y-6">
       <FeatureHeader
         accent="emerald"
         eyebrow="Thông báo từ BQL"
         title="Thông báo từ BQL"
-        description="Các thông báo, chỉ đạo và lưu ý công việc từ Ban Quản Lý gửi riêng cho Ban Kỹ Thuật"
+        description="Thông báo chung tòa nhà và chỉ đạo gửi riêng cho bộ phận Kỹ Thuật"
+        actions={
+          hasUnread ? (
+            <Button variant="secondary" size="sm" onClick={() => void handleMarkAllRead()}>
+              Đánh dấu tất cả đã đọc
+            </Button>
+          ) : undefined
+        }
       />
 
       {error && <AlertBanner type="error" message={error} onClose={() => setError('')} />}
@@ -83,29 +147,50 @@ export const TechnicianNotificationsPage: React.FC = () => {
           <CardContent>
             <EmptyState
               title="Chưa có thông báo nào từ BQL"
-              description="Hiện chưa có thông báo nào do Ban Quản Lý gửi riêng cho Ban Kỹ Thuật."
+              description="Hiện chưa có thông báo nào gửi cho bộ phận Kỹ Thuật."
             />
           </CardContent>
         </Card>
       ) : (
         <div className="space-y-4">
-          {notices.map((notice) => (
-            <Card key={notice.id} className="border-l-4 border-l-emerald-500 hover:border-y-emerald-300 hover:border-r-emerald-300">
-              <CardContent className="space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <Badge variant="success">Từ Ban Quản Lý</Badge>
-                  <span className="text-xs text-slate-500">{formatResidentDate(notice.createdAt)}</span>
-                </div>
-                <h3 className="text-base font-bold text-slate-900">{notice.title}</h3>
-                <p className="text-sm text-slate-600 line-clamp-3 whitespace-pre-wrap">{notice.content}</p>
-                <div className="pt-1">
-                  <Button variant="secondary" size="sm" onClick={() => setSelectedNotice(notice)}>
-                    Đọc chi tiết
-                  </Button>
-                </div>
-              </CardContent>
-            </Card>
-          ))}
+          {notices.map((notice) => {
+            const prio = getNotificationPriorityMeta(notice.priority);
+            const isTechScoped = notice.targetScope === 'DEPARTMENT' && notice.targetDepartment === 'TECHNICAL';
+            return (
+              <Card
+                key={notice.id}
+                className={`border-l-4 ${
+                  !notice.isRead ? 'border-l-emerald-600 bg-emerald-50/30' : 'border-l-slate-300'
+                } hover:border-y-emerald-300 hover:border-r-emerald-300`}
+              >
+                <CardContent className="space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge variant={isTechScoped ? 'success' : 'cyan'}>
+                        {isTechScoped ? 'Bộ phận Kỹ thuật' : 'Toàn tòa nhà'}
+                      </Badge>
+                      <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold ${prio.className}`}>
+                        {prio.label}
+                      </span>
+                      {!notice.isRead && (
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-700">
+                          Chưa đọc
+                        </span>
+                      )}
+                    </div>
+                    <span className="text-xs text-slate-500">{formatResidentDate(notice.createdAt)}</span>
+                  </div>
+                  <h3 className="text-base font-bold text-slate-900">{notice.title}</h3>
+                  <p className="text-sm text-slate-600 line-clamp-3 whitespace-pre-wrap">{notice.content}</p>
+                  <div className="pt-1">
+                    <Button variant="secondary" size="sm" onClick={() => handleOpenNotice(notice)}>
+                      Đọc chi tiết
+                    </Button>
+                  </div>
+                </CardContent>
+              </Card>
+            );
+          })}
         </div>
       )}
 
@@ -131,8 +216,10 @@ export const TechnicianNotificationsPage: React.FC = () => {
       >
         {selectedNotice && (
           <div className="space-y-3">
-            <div className="text-xs text-slate-500 flex items-center justify-between">
-              <Badge variant="success">Từ Ban Quản Lý</Badge>
+            <div className="text-xs text-slate-500 flex flex-wrap items-center justify-between gap-2">
+              <Badge variant="success">
+                {selectedNotice.targetScope === 'DEPARTMENT' ? 'Bộ phận Kỹ thuật' : 'Toàn tòa nhà'}
+              </Badge>
               <span>
                 {formatResidentDate(selectedNotice.createdAt)} ·{' '}
                 {selectedNotice.author?.fullName || selectedNotice.author?.username || 'Ban quản lý'}

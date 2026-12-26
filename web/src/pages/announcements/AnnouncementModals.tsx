@@ -238,9 +238,14 @@ export const AnnouncementDetailModal: React.FC<AnnouncementDetailModalProps> = (
         <div className="modal-body">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <div>
-              {item.targetRoom === TECHNICIAN_NOTIFICATION_TARGET ? (
+              {(item.targetScope === 'DEPARTMENT' && item.targetDepartment === 'TECHNICAL') ||
+              item.targetRoom === TECHNICIAN_NOTIFICATION_TARGET ? (
                 <span className="scope-badge badge-tech">
-                  Gửi riêng: Ban Kỹ Thuật (BKT)
+                  Gửi riêng: Bộ phận Kỹ Thuật
+                </span>
+              ) : item.targetScope === 'MULTI' ? (
+                <span className="scope-badge badge-tech">
+                  Nhóm nội bộ ({item.entityType || 'MULTI'})
                 </span>
               ) : item.targetRoom ? (
                 <span className="scope-badge badge-room">
