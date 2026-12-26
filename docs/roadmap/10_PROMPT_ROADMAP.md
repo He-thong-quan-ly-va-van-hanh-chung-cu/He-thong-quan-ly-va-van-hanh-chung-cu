@@ -70,8 +70,9 @@ flowchart LR
   - Xây dựng UI `/finance/{tariffs,debt,expenses,budgets,periods}`, `/meters` và nâng cấp `/billing` + `/resident/invoices`.
 - **Definition of Done:** Kiểm thử Decimal precision, Maker-Checker (tự duyệt bị 403), khóa kỳ kế toán, không xóa cứng giao dịch, liên kết `TicketQuote APPROVED → InvoiceLineItem` PASS trên PG 16.
 
-### Prompt 5 — Apartments, Residents Lifecycle, Households, Vehicles & Documents
+### Prompt 5 — Apartments, Residents Lifecycle, Households, Vehicles & Documents *(ĐÃ TRIỂN KHAI — CHỜ CI PG 16)*
 - **Phụ thuộc:** Prompt 2.
+- **Trạng thái:** Đã triển khai migration #4 `20261228000000_apartments_households_vehicles_documents` (**33 bảng**, **32 sequences**, **37 CHECK constraints**, **104 mã quyền**), `rooms.occupancy.service.ts` (sửa `DEF-12`), soft archive `Room` với 6 blockers + restore, UI tạo/sửa/archive/restore căn hộ & duyệt/thu hồi cư dân (`DEF-07`), `HouseholdMember`, `Vehicle` (unique `activeNormalizedPlate` + `PER_VEHICLE` batch billing), `BuildingDocument` (`DRAFT`/`PUBLISHED`/`ARCHIVED`, versioning, Signed URL PDF `raw`), cổng cư dân `/resident/apartment` & `/resident/documents` (**31 mục menu**), Dataset sync, **14** backend unit suites, **12** PG 16 integration suites, **14** web test suites.
 - **Phạm vi (DB Migration #4):**
   - Mở rộng `Room` (loại phòng, archive mềm) và hoàn thiện UI bị thiếu (`DEF-07`): **tạo căn hộ mới**, **duyệt/thu hồi cư dân tự đăng ký**.
   - Sửa `DEF-12`: vô hiệu hóa cư dân cuối cùng đồng bộ lại `Room.status`; đếm `residentCount` lọc đủ `isActive: true`.

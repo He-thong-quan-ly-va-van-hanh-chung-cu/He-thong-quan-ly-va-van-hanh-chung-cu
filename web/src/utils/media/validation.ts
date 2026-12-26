@@ -17,7 +17,7 @@ export function validateMediaCandidateFile(file: UploadCandidateFile | null | un
     return {
       isValid: false,
       errorCode: 'INVALID_FILE',
-      error: 'Vui lòng chọn tệp ảnh hoặc video hợp lệ từ thiết bị.',
+      error: 'Vui lòng chọn tệp ảnh, video hoặc PDF hợp lệ từ thiết bị.',
     };
   }
 
@@ -35,19 +35,19 @@ export function validateMediaCandidateFile(file: UploadCandidateFile | null | un
     return {
       isValid: false,
       errorCode: 'INVALID_MIME_TYPE',
-      error: 'Định dạng MIME không được hỗ trợ. Chỉ chấp nhận ảnh JPG/PNG/WebP hoặc video MP4/MOV.',
+      error: 'Định dạng MIME không được hỗ trợ. Chỉ chấp nhận ảnh JPG/PNG/WebP, video MP4/MOV hoặc PDF.',
     };
   }
 
   const fileNameParts = file.name.trim().split('.');
   const extension = fileNameParts.length > 1 ? fileNameParts[fileNameParts.length - 1].toLowerCase() : '';
   if (extension) {
-    const allAllowedExts = [...ALLOWED_MEDIA_FORMATS.image, ...ALLOWED_MEDIA_FORMATS.video];
+    const allAllowedExts = [...ALLOWED_MEDIA_FORMATS.image, ...ALLOWED_MEDIA_FORMATS.video, ...ALLOWED_MEDIA_FORMATS.raw];
     if (!allAllowedExts.includes(extension)) {
       return {
         isValid: false,
         errorCode: 'INVALID_EXTENSION',
-        error: `Phần mở rộng .${extension} không được phép. Chỉ chấp nhận JPG, JPEG, PNG, WebP, MP4, MOV.`,
+        error: `Phần mở rộng .${extension} không được phép. Chỉ chấp nhận JPG, JPEG, PNG, WebP, MP4, MOV, PDF.`,
       };
     }
 
@@ -68,7 +68,7 @@ export function validateMediaCandidateFile(file: UploadCandidateFile | null | un
       isValid: false,
       errorCode: 'FILE_TOO_LARGE',
       error: `Dung lượng tệp (${actualMb} MB) vượt quá giới hạn tối đa ${maxMb} MB cho ${
-        mimeInfo.resourceType === 'video' ? 'video' : 'ảnh'
+        mimeInfo.resourceType === 'video' ? 'video' : mimeInfo.resourceType === 'raw' ? 'tài liệu PDF' : 'ảnh'
       }.`,
     };
   }
@@ -88,14 +88,20 @@ export function validateSignaturePayloadForPurpose(params: {
   resourceType: string;
   ticketId?: number;
 }): { isValid: boolean; error?: string } {
-  if (!['tickets', 'materials', 'announcements', 'utility_readings'].includes(params.purpose)) {
+  if (!['tickets', 'materials', 'announcements', 'utility_readings', 'documents'].includes(params.purpose)) {
     return { isValid: false, error: 'Mục đích tải lên (purpose) không hợp lệ.' };
   }
   if (params.purpose === 'utility_readings' && params.resourceType !== 'image') {
     return { isValid: false, error: 'Minh chứng chỉ số điện/nước chỉ chấp nhận tệp ảnh (image).' };
   }
-  if (!['image', 'video'].includes(params.resourceType)) {
-    return { isValid: false, error: 'Loại tệp (resourceType) chỉ hỗ trợ image hoặc video.' };
+  if (params.purpose === 'documents' && !['raw', 'image'].includes(params.resourceType)) {
+    return { isValid: false, error: 'Tài liệu tòa nhà chỉ chấp nhận tệp PDF (raw) hoặc ảnh (image).' };
+  }
+  if (params.resourceType === 'raw' && params.purpose !== 'documents') {
+    return { isValid: false, error: 'Tệp PDF (raw) chỉ hỗ trợ cho mục đích documents.' };
+  }
+  if (!['image', 'video', 'raw'].includes(params.resourceType)) {
+    return { isValid: false, error: 'Loại tệp (resourceType) chỉ hỗ trợ image, video hoặc raw.' };
   }
   if (
     params.purpose === 'materials' &&
@@ -186,7 +192,7 @@ export function isValidCloudinaryHttpsUrl(url: unknown, expectedCloudName?: stri
     if (segments.length < 4) return false;
     const [cloudName, resourceType, deliveryType] = segments;
     if (expectedCloudName && cloudName !== expectedCloudName) return false;
-    if (!['image', 'video'].includes(resourceType)) return false;
+    if (!['image', 'video', 'raw'].includes(resourceType)) return false;
     if (!['upload', 'authenticated', 'private'].includes(deliveryType)) return false;
     return true;
   } catch {

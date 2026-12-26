@@ -33,6 +33,11 @@ import expensesRoutes from './modules/finance/expenses.controller';
 import budgetsRoutes from './modules/finance/budgets.controller';
 import periodsRoutes from './modules/finance/periods.controller';
 
+// 6. Modules Households, Vehicles & Building Documents (Prompt 5/10)
+import householdsRoutes from './modules/households/households.controller';
+import vehiclesRoutes from './modules/vehicles/vehicles.controller';
+import documentsRoutes from './modules/documents/documents.controller';
+
 const rootRouter = Router();
 
 // Link toàn bộ API theo đúng quy ước:
@@ -58,5 +63,9 @@ rootRouter.use('/finance/budgets', budgetsRoutes);
 rootRouter.use('/finance/periods', periodsRoutes);
 rootRouter.use('/finance', financeReportsRoutes);
 rootRouter.use('/meters', metersRoutes);
+
+rootRouter.use('/households', householdsRoutes);
+rootRouter.use('/vehicles', vehiclesRoutes);
+rootRouter.use('/documents', documentsRoutes);
 
 export default rootRouter;

@@ -270,6 +270,37 @@ router.get('/access/:publicId(*)', mediaAccessRateLimiter, async (req: Request, 
     if (!canViewAllMedia) {
       if (asset.purpose === 'announcements') {
         // Tài sản thông báo tòa nhà hợp lệ trong CSDL: mọi người dùng đã xác thực đều được xem
+      } else if (asset.purpose === 'documents') {
+        const docs = await prisma.buildingDocument.findMany({
+          where: { mediaAssetId: asset.id },
+          select: { id: true, visibility: true, status: true },
+        });
+        if (docs.length === 0) {
+          if (asset.uploaderId !== currentUser.id) {
+            return res.status(403).json({
+              success: false,
+              data: null,
+              message: 'Bạn không có quyền truy cập tệp tài liệu chưa phát hành của người khác.',
+            });
+          }
+        } else if (currentUser.role === Role.RESIDENT) {
+          const hasPublishedResidentDoc = docs.some(
+            (d) => d.visibility === 'RESIDENTS' && d.status === 'PUBLISHED'
+          );
+          if (!hasPublishedResidentDoc) {
+            return res.status(403).json({
+              success: false,
+              data: null,
+              message: 'Bạn không có quyền truy cập tài liệu nội bộ hoặc chưa phát hành.',
+            });
+          }
+        } else if (!userHasPermission(principal, 'documents.view') && !userHasPermission(principal, 'documents.manage')) {
+          return res.status(403).json({
+            success: false,
+            data: null,
+            message: 'Bạn không có quyền truy cập tài liệu tòa nhà này.',
+          });
+        }
       } else if (asset.purpose === 'utility_readings') {
         const canInspectMeterPhotos =
           asset.uploaderId === currentUser.id ||
@@ -352,7 +383,12 @@ router.get('/access/:publicId(*)', mediaAccessRateLimiter, async (req: Request, 
       }
     }
 
-    const resourceType = asset.resourceType === 'video' ? 'video' : 'image';
+    const resourceType: 'image' | 'video' | 'raw' =
+      asset.resourceType === 'video'
+        ? 'video'
+        : asset.resourceType === 'raw'
+          ? 'raw'
+          : 'image';
     const deliveryType =
       asset.deliveryType === 'authenticated' || asset.deliveryType === 'private'
         ? asset.deliveryType

@@ -21,6 +21,8 @@ export const API_ENDPOINTS = {
     ADMIN_USER_RESET_PASSWORD: (id: string | number) => `/api/admin/users/${id}/reset-password`,
     ADMIN_USER_STATUS: (id: string | number) => `/api/admin/users/${id}/status`,
     RESIDENTS: '/api/apartments/residents',
+    RESIDENT_DETAIL: (id: string | number) => `/api/apartments/residents/${id}`,
+    RESIDENT_UPDATE: (id: string | number) => `/api/apartments/residents/${id}`,
     APPROVE_RESIDENT: (id: string | number) => `/api/apartments/residents/${id}/approve`,
     REVOKE_RESIDENT: (id: string | number) => `/api/apartments/residents/${id}/revoke`,
     ASSIGN_ROOM: (id: string | number) => `/api/apartments/residents/${id}/room`,
@@ -42,11 +44,41 @@ export const API_ENDPOINTS = {
     BUILDING: '/api/settings/building',
   },
 
-  // 1b. Phân hệ Quản lý Căn hộ (Rooms)
+  // 1b. Phân hệ Quản lý Căn hộ, Hộ gia đình, Phương tiện & Tài liệu (Prompt 5/10)
   ROOMS: {
     LIST: '/api/rooms',
+    DETAIL: (id: string | number) => `/api/rooms/${id}`,
     CREATE: '/api/rooms',
     UPDATE: (id: string | number) => `/api/rooms/${id}`,
+    ARCHIVE: (id: string | number) => `/api/rooms/${id}/archive`,
+    RESTORE: (id: string | number) => `/api/rooms/${id}/restore`,
+  },
+  HOUSEHOLDS: {
+    LIST: '/api/households',
+    DETAIL: (id: string | number) => `/api/households/${id}`,
+    CREATE: '/api/households',
+    UPDATE: (id: string | number) => `/api/households/${id}`,
+    APPROVE: (id: string | number) => `/api/households/${id}/approve`,
+    REJECT: (id: string | number) => `/api/households/${id}/reject`,
+    MOVE_OUT: (id: string | number) => `/api/households/${id}/move-out`,
+  },
+  VEHICLES: {
+    LIST: '/api/vehicles',
+    DETAIL: (id: string | number) => `/api/vehicles/${id}`,
+    CREATE: '/api/vehicles',
+    UPDATE: (id: string | number) => `/api/vehicles/${id}`,
+    APPROVE: (id: string | number) => `/api/vehicles/${id}/approve`,
+    REJECT: (id: string | number) => `/api/vehicles/${id}/reject`,
+    REVOKE: (id: string | number) => `/api/vehicles/${id}/revoke`,
+  },
+  DOCUMENTS: {
+    LIST: '/api/documents',
+    DETAIL: (id: string | number) => `/api/documents/${id}`,
+    DOWNLOAD: (id: string | number) => `/api/documents/${id}/download`,
+    CREATE: '/api/documents',
+    UPDATE: (id: string | number) => `/api/documents/${id}`,
+    PUBLISH: (id: string | number) => `/api/documents/${id}/publish`,
+    ARCHIVE: (id: string | number) => `/api/documents/${id}/archive`,
   },
 
   // 2. Phân hệ Báo hỏng & Luồng Sự cố (Phụ trách: Hiếu)

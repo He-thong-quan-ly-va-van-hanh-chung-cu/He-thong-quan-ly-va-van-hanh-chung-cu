@@ -63,6 +63,21 @@ const ResidentNotificationsPage = React.lazy(() =>
 const ResidentEmergencyPage = React.lazy(() =>
   import('../pages/resident-portal/ResidentEmergencyPage').then((m) => ({ default: m.ResidentEmergencyPage }))
 );
+const ResidentApartmentPage = React.lazy(() =>
+  import('../pages/resident-portal/ResidentApartmentPage').then((m) => ({ default: m.ResidentApartmentPage }))
+);
+const ResidentDocumentsPage = React.lazy(() =>
+  import('../pages/resident-portal/ResidentDocumentsPage').then((m) => ({ default: m.ResidentDocumentsPage }))
+);
+const HouseholdsPage = React.lazy(() =>
+  import('../pages/households/HouseholdsPage').then((m) => ({ default: m.HouseholdsPage }))
+);
+const VehiclesPage = React.lazy(() =>
+  import('../pages/vehicles/VehiclesPage').then((m) => ({ default: m.VehiclesPage }))
+);
+const DocumentsPage = React.lazy(() =>
+  import('../pages/documents/DocumentsPage').then((m) => ({ default: m.DocumentsPage }))
+);
 const EmergencyCenterPage = React.lazy(() =>
   import('../pages/EmergencyCenterPage').then((m) => ({ default: m.EmergencyCenterPage }))
 );
@@ -169,11 +184,55 @@ export const AppRoutes: React.FC = () => {
             element={
               <RequirePermission
                 allowedRoles={['STAFF', 'ADMIN', 'BQT']}
+                requiredAnyPermissions={['rooms.create', 'rooms.update', 'rooms.archive', 'rooms.restore', 'residents.view']}
+              />
+            }
+          >
+            <Route path="/rooms" element={<ResidentsPage initialTab="ROOMS" />} />
+          </Route>
+
+          <Route
+            element={
+              <RequirePermission
+                allowedRoles={['STAFF', 'ADMIN', 'BQT']}
                 requiredAnyPermissions={['residents.view', 'rooms.create']}
               />
             }
           >
             <Route path="/residents" element={<ResidentsPage />} />
+          </Route>
+
+          <Route
+            element={
+              <RequirePermission
+                allowedRoles={['STAFF', 'ADMIN', 'BQT']}
+                requiredAnyPermissions={['households.view', 'households.create', 'households.approve']}
+              />
+            }
+          >
+            <Route path="/households" element={<HouseholdsPage />} />
+          </Route>
+
+          <Route
+            element={
+              <RequirePermission
+                allowedRoles={['STAFF', 'ADMIN', 'BQT']}
+                requiredAnyPermissions={['vehicles.view', 'vehicles.create', 'vehicles.approve', 'vehicles.revoke']}
+              />
+            }
+          >
+            <Route path="/vehicles" element={<VehiclesPage />} />
+          </Route>
+
+          <Route
+            element={
+              <RequirePermission
+                allowedRoles={['STAFF', 'ADMIN', 'BQT']}
+                requiredAnyPermissions={['documents.view', 'documents.manage', 'documents.publish']}
+              />
+            }
+          >
+            <Route path="/documents" element={<DocumentsPage />} />
           </Route>
 
           {/* Trung tâm Cảnh báo Khẩn cấp (Prompt 3) */}
@@ -331,6 +390,8 @@ export const AppRoutes: React.FC = () => {
           {/* Cổng Cư dân (RESIDENT) */}
           <Route element={<RequireRole allowedRoles={['RESIDENT']} />}>
             <Route path="/resident/profile" element={<Navigate to="/resident/notifications" replace />} />
+            <Route path="/resident/apartment" element={<ResidentApartmentPage />} />
+            <Route path="/resident/documents" element={<ResidentDocumentsPage />} />
             <Route path="/resident/tickets" element={<ResidentTicketsPage />} />
             <Route path="/resident/emergency" element={<ResidentEmergencyPage />} />
             <Route path="/resident/invoices" element={<ResidentInvoicesPage />} />

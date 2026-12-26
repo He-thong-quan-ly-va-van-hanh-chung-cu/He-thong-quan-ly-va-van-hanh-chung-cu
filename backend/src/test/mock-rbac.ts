@@ -81,6 +81,13 @@ export function installUnitTestRbacStubs(prisma: any): () => void {
     ticketHistoryFindMany: prisma.ticketHistory?.findMany,
     ticketQuoteFindFirst: prisma.ticketQuote?.findFirst,
     buildingConfigFindUnique: prisma.buildingConfig?.findUnique,
+    householdMemberFindMany: prisma.householdMember?.findMany,
+    householdMemberCount: prisma.householdMember?.count,
+    householdMemberUpdateMany: prisma.householdMember?.updateMany,
+    vehicleFindMany: prisma.vehicle?.findMany,
+    vehicleCount: prisma.vehicle?.count,
+    buildingDocumentFindMany: prisma.buildingDocument?.findMany,
+    buildingDocumentCount: prisma.buildingDocument?.count,
   };
 
   if (prisma.rolePermission) {
@@ -169,6 +176,19 @@ export function installUnitTestRbacStubs(prisma: any): () => void {
   if (prisma.buildingConfig) {
     prisma.buildingConfig.findUnique = async () => null;
   }
+  if (prisma.householdMember) {
+    prisma.householdMember.findMany = async () => [];
+    prisma.householdMember.count = async () => 0;
+    prisma.householdMember.updateMany = async () => ({ count: 0 });
+  }
+  if (prisma.vehicle) {
+    prisma.vehicle.findMany = async () => [];
+    prisma.vehicle.count = async () => 0;
+  }
+  if (prisma.buildingDocument) {
+    prisma.buildingDocument.findMany = async () => [];
+    prisma.buildingDocument.count = async () => 0;
+  }
 
   return () => {
     clearMockSessions();
@@ -194,5 +214,18 @@ export function installUnitTestRbacStubs(prisma: any): () => void {
     }
     if (prisma.ticketQuote) prisma.ticketQuote.findFirst = originals.ticketQuoteFindFirst;
     if (prisma.buildingConfig) prisma.buildingConfig.findUnique = originals.buildingConfigFindUnique;
+    if (prisma.householdMember) {
+      prisma.householdMember.findMany = originals.householdMemberFindMany;
+      prisma.householdMember.count = originals.householdMemberCount;
+      prisma.householdMember.updateMany = originals.householdMemberUpdateMany;
+    }
+    if (prisma.vehicle) {
+      prisma.vehicle.findMany = originals.vehicleFindMany;
+      prisma.vehicle.count = originals.vehicleCount;
+    }
+    if (prisma.buildingDocument) {
+      prisma.buildingDocument.findMany = originals.buildingDocumentFindMany;
+      prisma.buildingDocument.count = originals.buildingDocumentCount;
+    }
   };
 }

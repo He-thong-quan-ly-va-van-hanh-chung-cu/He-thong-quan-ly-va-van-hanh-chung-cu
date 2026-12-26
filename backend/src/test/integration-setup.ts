@@ -71,8 +71,29 @@ export class ResourceTracker {
   private notificationIds: number[] = [];
   private emergencyAlertIds: number[] = [];
   private ticketQuoteIds: number[] = [];
+  private buildingDocumentIds: number[] = [];
+  private vehicleIds: number[] = [];
+  private householdMemberIds: number[] = [];
   private userIds: number[] = [];
   private roomIds: number[] = [];
+
+  trackBuildingDocument(id: number): void {
+    if (id && !this.buildingDocumentIds.includes(id)) {
+      this.buildingDocumentIds.push(id);
+    }
+  }
+
+  trackVehicle(id: number): void {
+    if (id && !this.vehicleIds.includes(id)) {
+      this.vehicleIds.push(id);
+    }
+  }
+
+  trackHouseholdMember(id: number): void {
+    if (id && !this.householdMemberIds.includes(id)) {
+      this.householdMemberIds.push(id);
+    }
+  }
 
   trackEmergencyAlert(id: number): void {
     if (id && !this.emergencyAlertIds.includes(id)) {
@@ -185,6 +206,29 @@ export class ResourceTracker {
     let cleanedNotifications = 0;
     let cleanedUsers = 0;
     let cleanedRooms = 0;
+
+    // 0. Prompt 5 tables referencing MediaAsset / HouseholdMember / Room / User
+    if (this.buildingDocumentIds.length > 0 && typeof prisma.buildingDocument?.deleteMany === 'function') {
+      try {
+        await prisma.buildingDocument.deleteMany({ where: { id: { in: this.buildingDocumentIds } } });
+      } catch (err: any) {
+        failed.push({ type: 'BuildingDocument', id: 'batch', error: err.message });
+      }
+    }
+    if (this.vehicleIds.length > 0 && typeof prisma.vehicle?.deleteMany === 'function') {
+      try {
+        await prisma.vehicle.deleteMany({ where: { id: { in: this.vehicleIds } } });
+      } catch (err: any) {
+        failed.push({ type: 'Vehicle', id: 'batch', error: err.message });
+      }
+    }
+    if (this.householdMemberIds.length > 0 && typeof prisma.householdMember?.deleteMany === 'function') {
+      try {
+        await prisma.householdMember.deleteMany({ where: { id: { in: this.householdMemberIds } } });
+      } catch (err: any) {
+        failed.push({ type: 'HouseholdMember', id: 'batch', error: err.message });
+      }
+    }
 
     // 1. Xóa Payments trước
     for (const id of [...this.paymentIds].reverse()) {
@@ -428,6 +472,11 @@ export class ResourceTracker {
     this.ticketIds = [];
     this.feedbackIds = [];
     this.notificationIds = [];
+    this.emergencyAlertIds = [];
+    this.ticketQuoteIds = [];
+    this.buildingDocumentIds = [];
+    this.vehicleIds = [];
+    this.householdMemberIds = [];
     this.userIds = [];
     this.roomIds = [];
 

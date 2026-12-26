@@ -5,6 +5,7 @@ import { sanitizeForLog } from '../../../common/middleware/error-handler';
 import { clearUserLoginLockouts } from '../../../common/middleware/rate-limit';
 import { hashPassword } from '../../../common/utils/security';
 import { buildAuditContextFromRequest, writeAuditLog } from '../../audit/audit.service';
+import { lockRoomsInOrderTx, recomputeRoomOccupancyTx } from '../../rooms/rooms.occupancy.service';
 import {
   validateCreateStaffInput,
   validateUserIdParam,
@@ -557,11 +558,28 @@ export async function updateAdminUserStatusHandler(req: Request, res: Response) 
         await tx.$queryRaw`SELECT id FROM "User" WHERE role = 'ADMIN' AND "isActive" = true ORDER BY id ASC FOR UPDATE`;
       }
 
+      if (typeof (tx as any).$queryRaw === 'function') {
+        await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${targetUserId} FOR UPDATE`;
+      }
+
       const existing = await tx.user.findUnique({
         where: { id: targetUserId },
-        select: { id: true, username: true, role: true, department: true, isActive: true },
+        select: { id: true, username: true, role: true, department: true, isActive: true, isApproved: true, roomId: true },
       });
       if (!existing) return null;
+
+      if (existing.role === Role.RESIDENT && existing.roomId) {
+        await lockRoomsInOrderTx(tx, [existing.roomId]);
+        if (targetIsActive) {
+          const roomCheck = await tx.room.findUnique({
+            where: { id: existing.roomId },
+            select: { id: true, isArchived: true },
+          });
+          if (roomCheck?.isArchived) {
+            throw new Error('ROOM_ARCHIVED: Không thể kích hoạt lại cư dân đang gắn với căn hộ đã lưu trữ.');
+          }
+        }
+      }
 
       if (!targetIsActive && existing.role === Role.ADMIN && existing.isActive !== false) {
         const remainingActiveAdmins = await tx.user.count({
@@ -604,6 +622,11 @@ export async function updateAdminUserStatusHandler(req: Request, res: Response) 
         });
       }
 
+      // DEF-12: Đồng bộ Room.status khi vô hiệu hóa hoặc kích hoạt lại tài khoản cư dân có phòng
+      if (existing.role === Role.RESIDENT && existing.roomId) {
+        await recomputeRoomOccupancyTx(tx, existing.roomId, { alreadyLocked: true });
+      }
+
       await writeAuditLog(
         {
           ...auditCtx,
@@ -643,6 +666,13 @@ export async function updateAdminUserStatusHandler(req: Request, res: Response) 
   } catch (error: any) {
     if (error?.message?.startsWith('LAST_ACTIVE_ADMIN:')) {
       return res.status(400).json({
+        success: false,
+        data: null,
+        message: error.message.replace(/^[A-Z0-9_]+:\s*/, ''),
+      });
+    }
+    if (error?.message?.startsWith('ROOM_ARCHIVED:')) {
+      return res.status(409).json({
         success: false,
         data: null,
         message: error.message.replace(/^[A-Z0-9_]+:\s*/, ''),

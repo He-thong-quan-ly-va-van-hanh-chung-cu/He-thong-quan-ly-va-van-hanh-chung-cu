@@ -8,7 +8,11 @@ export {
   generateIntentToken,
   verifyIntentToken,
 } from './services/media-intent.service';
-export { verifyTicketMediaOwnership } from './services/media-permission.service';
+export {
+  verifyTicketMediaOwnership,
+  verifyUtilityReadingMediaOwnership,
+  verifyDocumentMediaOwnership,
+} from './services/media-permission.service';
 export {
   createUploadSignature,
   confirmUploadedAsset,

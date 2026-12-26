@@ -118,8 +118,9 @@ router.post('/', requirePermissions('meters.approve'), async (req: Request, res:
     const auditCtx = buildAuditContextFromRequest(req);
     const created = await prisma.$transaction(async (tx) => {
       if (roomId) {
-        const room = await tx.room.findUnique({ where: { id: roomId }, select: { id: true } });
+        const room = await tx.room.findUnique({ where: { id: roomId }, select: { id: true, isArchived: true } });
         if (!room) throw new Error('NOT_FOUND: Không tìm thấy căn hộ.');
+        if (room.isArchived) throw new Error('ROOM_ARCHIVED: Căn hộ đã lưu trữ, không thể gắn đồng hồ mới.');
       }
       const dup = await tx.utilityMeter.findUnique({ where: { meterSerial }, select: { id: true } });
       if (dup) throw new Error('DUPLICATE: Số seri đồng hồ đã tồn tại.');
@@ -152,7 +153,7 @@ router.post('/', requirePermissions('meters.approve'), async (req: Request, res:
   } catch (err: any) {
     const msg = String(err?.message || '');
     if (msg.startsWith('NOT_FOUND:')) return res.status(404).json({ success: false, data: null, message: msg.slice(10).trim() });
-    if (msg.startsWith('DUPLICATE:')) return res.status(409).json({ success: false, data: null, message: msg.slice(10).trim() });
+    if (msg.startsWith('DUPLICATE:') || msg.startsWith('ROOM_ARCHIVED:')) return res.status(409).json({ success: false, data: null, message: msg.replace(/^[A-Z0-9_]+:\s*/, '') });
     console.error('[Create Meter Error]:', sanitizeForLog(msg));
     return res.status(500).json({ success: false, data: null, message: 'Lỗi máy chủ khi tạo đồng hồ.' });
   }
@@ -290,9 +291,15 @@ router.post('/readings', requirePermissions('meters.read'), async (req: Request,
     const created = await prisma.$transaction(async (tx) => {
       await assertPeriodOpen(period, tx);
 
-      const meter = await tx.utilityMeter.findUnique({ where: { id: meterId } });
+      const meter = await tx.utilityMeter.findUnique({
+        where: { id: meterId },
+        include: { room: { select: { id: true, isArchived: true } } },
+      });
       if (!meter || !meter.isActive) {
         throw new Error('NOT_FOUND: Không tìm thấy đồng hồ đang hoạt động.');
+      }
+      if (meter.room?.isArchived) {
+        throw new Error('ROOM_ARCHIVED: Căn hộ đã lưu trữ, không thể ghi chỉ số mới.');
       }
 
       const dupPeriod = await tx.utilityReading.findUnique({
@@ -415,7 +422,7 @@ router.post('/readings', requirePermissions('meters.read'), async (req: Request,
   } catch (err: any) {
     const msg = String(err?.message || '');
     if (msg.startsWith('NOT_FOUND:')) return res.status(404).json({ success: false, data: null, message: msg.slice(10).trim() });
-    if (msg.startsWith('DUPLICATE:')) return res.status(409).json({ success: false, data: null, message: msg.slice(10).trim() });
+    if (msg.startsWith('DUPLICATE:') || msg.startsWith('ROOM_ARCHIVED:')) return res.status(409).json({ success: false, data: null, message: msg.replace(/^[A-Z0-9_]+:\s*/, '') });
     if (msg.startsWith('PERIOD_LOCKED:')) return res.status(409).json({ success: false, data: null, message: msg.slice(14).trim() });
     if (msg.startsWith('READING_DECREASING:') || msg.startsWith('BAD_INPUT:') || msg.startsWith('MEDIA_INVALID:')) {
       return res.status(400).json({ success: false, data: null, message: msg.split(':').slice(1).join(':').trim() });

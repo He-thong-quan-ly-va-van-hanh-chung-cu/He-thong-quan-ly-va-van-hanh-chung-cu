@@ -107,6 +107,21 @@ export const PERMISSION_CATALOG: PermissionDefinition[] = [
   { key: 'accounting_periods.reopen', module: 'accounting_periods', action: 'reopen', description: 'Mở lại kỳ kế toán đã khóa/chốt', isSensitive: true },
   { key: 'finance.approve', module: 'finance', action: 'approve', description: 'Phê duyệt tài chính vượt ngưỡng cấu hình', isSensitive: true },
   { key: 'media.upload_utility_readings', module: 'media', action: 'upload_utility_readings', description: 'Tải ảnh minh chứng chỉ số điện/nước', isSensitive: false },
+  // Prompt 5/10: Rooms restore, Households, Vehicles & Building Documents
+  { key: 'rooms.restore', module: 'rooms', action: 'restore', description: 'Khôi phục căn hộ đã lưu trữ', isSensitive: true },
+  { key: 'households.view', module: 'households', action: 'view', description: 'Xem danh sách thành viên hộ gia đình theo phạm vi', isSensitive: false },
+  { key: 'households.create', module: 'households', action: 'create', description: 'Đăng ký thành viên hộ gia đình mới', isSensitive: false },
+  { key: 'households.update', module: 'households', action: 'update', description: 'Cập nhật hồ sơ thành viên hộ gia đình hoặc gửi yêu cầu chuyển đi', isSensitive: false },
+  { key: 'households.approve', module: 'households', action: 'approve', description: 'Phê duyệt, từ chối hoặc xác nhận chuyển đi thành viên hộ gia đình', isSensitive: true },
+  { key: 'vehicles.view', module: 'vehicles', action: 'view', description: 'Xem danh sách phương tiện theo phạm vi', isSensitive: false },
+  { key: 'vehicles.create', module: 'vehicles', action: 'create', description: 'Đăng ký phương tiện mới', isSensitive: false },
+  { key: 'vehicles.update', module: 'vehicles', action: 'update', description: 'Cập nhật thông tin đăng ký phương tiện chờ duyệt', isSensitive: false },
+  { key: 'vehicles.approve', module: 'vehicles', action: 'approve', description: 'Phê duyệt hoặc từ chối đăng ký phương tiện', isSensitive: true },
+  { key: 'vehicles.revoke', module: 'vehicles', action: 'revoke', description: 'Thu hồi đăng ký phương tiện đang hoạt động', isSensitive: true },
+  { key: 'documents.view', module: 'documents', action: 'view', description: 'Xem và tải tài liệu tòa nhà theo phạm vi hiển thị', isSensitive: false },
+  { key: 'documents.manage', module: 'documents', action: 'manage', description: 'Tạo, chỉnh sửa bản nháp và lưu trữ tài liệu tòa nhà', isSensitive: true },
+  { key: 'documents.publish', module: 'documents', action: 'publish', description: 'Phát hành tài liệu tòa nhà', isSensitive: true },
+  { key: 'media.upload_documents', module: 'media', action: 'upload_documents', description: 'Tải tệp tài liệu tòa nhà lên kho lưu trữ bảo mật', isSensitive: false },
 ];
 
 export const PERMISSION_KEY_SET = new Set(PERMISSION_CATALOG.map((p) => p.key));
@@ -144,6 +159,10 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<Role, string[]> = {
     'payment_reversals.approve',
     'budgets.view', 'budgets.approve',
     'accounting_periods.view', 'accounting_periods.reopen',
+    'rooms.restore',
+    'households.view',
+    'vehicles.view',
+    'documents.view', 'documents.publish',
   ],
   [Role.STAFF]: [], // Luôn lấy theo DEFAULT_DEPARTMENT_PERMISSIONS[department]
   [Role.RESIDENT]: [
@@ -157,6 +176,9 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<Role, string[]> = {
     'quotes.view', 'quotes.respond',
     'emergency.trigger', 'emergency.view',
     'meters.view',
+    'households.view', 'households.create', 'households.update',
+    'vehicles.view', 'vehicles.create', 'vehicles.update',
+    'documents.view',
   ],
   [Role.BQT]: [
     'staff.view', 'rooms.view',
@@ -175,6 +197,9 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<Role, string[]> = {
     'finance.approve',
     'invoices.adjust_approve',
     'payment_reversals.approve',
+    'households.view',
+    'vehicles.view',
+    'documents.view',
   ],
 };
 
@@ -197,6 +222,11 @@ export const DEFAULT_DEPARTMENT_PERMISSIONS: Record<StaffDepartment, string[]> =
     'sessions.manage_own',
     'quotes.view', 'quotes.send',
     'emergency.view', 'emergency.acknowledge', 'emergency.respond',
+    'rooms.restore',
+    'households.view', 'households.create', 'households.update', 'households.approve',
+    'vehicles.view', 'vehicles.create', 'vehicles.update', 'vehicles.approve', 'vehicles.revoke',
+    'documents.view', 'documents.manage', 'documents.publish',
+    'media.upload_documents',
   ],
   [StaffDepartment.TECHNICAL]: [
     'staff.view', 'rooms.view',
@@ -209,11 +239,13 @@ export const DEFAULT_DEPARTMENT_PERMISSIONS: Record<StaffDepartment, string[]> =
     'quotes.view', 'quotes.estimate',
     'emergency.view',
     'meters.view', 'meters.read', 'media.upload_utility_readings',
+    'vehicles.view', 'documents.view',
   ],
   [StaffDepartment.SECURITY]: [
     'staff.view', 'rooms.view', 'residents.view',
     'notifications.view', 'reports.view', 'sessions.manage_own',
     'emergency.view', 'emergency.acknowledge', 'emergency.respond', 'emergency.resolve',
+    'households.view', 'vehicles.view', 'documents.view',
   ],
   [StaffDepartment.ACCOUNTING]: [
     'staff.view', 'rooms.view', 'residents.view',
@@ -228,6 +260,7 @@ export const DEFAULT_DEPARTMENT_PERMISSIONS: Record<StaffDepartment, string[]> =
     'reports.view', 'reports.export', 'finance.export',
     'sessions.manage_own',
     'quotes.view', 'quotes.create', 'quotes.update', 'quotes.send',
+    'households.view', 'vehicles.view', 'documents.view',
   ],
   [StaffDepartment.OPERATIONS]: [
     'staff.view', 'rooms.view',
@@ -239,6 +272,8 @@ export const DEFAULT_DEPARTMENT_PERMISSIONS: Record<StaffDepartment, string[]> =
     'media.upload_announcements',
     'reports.view', 'reports.export',
     'sessions.manage_own',
+    'households.view', 'vehicles.view',
+    'documents.view', 'documents.manage', 'media.upload_documents',
   ],
   [StaffDepartment.OTHER]: [
     'staff.view', 'notifications.view', 'sessions.manage_own',

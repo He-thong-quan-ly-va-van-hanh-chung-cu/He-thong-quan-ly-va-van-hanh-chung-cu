@@ -4,7 +4,7 @@
 // Đặc tả: Sinh đúng 100 Room, tương thích Prisma schema, đơn định theo PRNG seed
 // =========================================================================
 
-import { RoomStatus } from '@prisma/client';
+import { RoomStatus, RoomType } from '@prisma/client';
 import { DATASET_CONFIG } from '../../config/dataset.config';
 import { PRNG } from '../utils/random';
 
@@ -13,7 +13,9 @@ export interface GeneratedRoom {
   roomNumber: string;
   floor: number;
   area: number;
+  type: RoomType;
   status: RoomStatus;
+  isArchived: boolean;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -72,12 +74,25 @@ export function generateRooms(options: RoomGeneratorOptions = {}): GeneratedRoom
     const createdAt = new Date(baseTime + createdOffsetMs);
     const updatedAt = new Date(createdAt.getTime() + updatedOffsetMs);
 
+    const type: RoomType =
+      area < 58
+        ? RoomType.STUDIO
+        : area < 72
+          ? RoomType.ONE_BEDROOM
+          : area < 95
+            ? RoomType.TWO_BEDROOM
+            : area < 112
+              ? RoomType.THREE_BEDROOM
+              : RoomType.PENTHOUSE;
+
     rooms.push({
       id: i + 1,
       roomNumber,
       floor,
       area,
+      type,
       status,
+      isArchived: false,
       createdAt,
       updatedAt,
     });

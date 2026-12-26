@@ -5,16 +5,18 @@
 import { parsePositiveInt } from '../../common/utils/validation';
 import { WHITELISTED_PURPOSES, MediaPurpose, MEDIA_LIMITS } from './media.config';
 
+export type MediaResourceType = 'image' | 'video' | 'raw';
+
 export interface SignatureRequestInput {
   purpose: MediaPurpose;
-  resourceType: 'image' | 'video';
+  resourceType: MediaResourceType;
   ticketId?: number;
 }
 
 export interface ConfirmRequestInput {
   publicId: string;
   intentToken: string;
-  resourceType: 'image' | 'video';
+  resourceType: MediaResourceType;
   bytes?: number;
   format?: string;
 }
@@ -50,15 +52,27 @@ export function validateSignatureRequest(body: any): { isValid: boolean; data?: 
   }
 
   // 3. Kiểm tra resourceType
-  let resolvedResourceType: 'image' | 'video' = 'image';
+  let resolvedResourceType: MediaResourceType = 'image';
   if (resourceType !== undefined && resourceType !== null) {
-    if (typeof resourceType !== 'string' || !['image', 'video'].includes(resourceType.trim().toLowerCase())) {
-      return { isValid: false, error: 'Loại tài nguyên (resourceType) chỉ có thể là "image" hoặc "video".' };
+    if (typeof resourceType !== 'string' || !['image', 'video', 'raw'].includes(resourceType.trim().toLowerCase())) {
+      return { isValid: false, error: 'Loại tài nguyên (resourceType) chỉ có thể là "image", "video" hoặc "raw".' };
     }
-    resolvedResourceType = resourceType.trim().toLowerCase() as 'image' | 'video';
+    resolvedResourceType = resourceType.trim().toLowerCase() as MediaResourceType;
   }
 
-  // 4. Ràng buộc riêng: ảnh đồng hồ điện/nước chỉ chấp nhận image
+  // 4. Ràng buộc riêng theo purpose
+  if (resolvedResourceType === 'raw' && normalizedPurpose !== 'documents') {
+    return {
+      isValid: false,
+      error: 'Loại tài nguyên "raw" (PDF) chỉ được phép cho mục đích tài liệu tòa nhà (documents).',
+    };
+  }
+  if (normalizedPurpose === 'documents' && resolvedResourceType === 'video') {
+    return {
+      isValid: false,
+      error: 'Tài liệu tòa nhà (documents) chỉ chấp nhận tệp PDF ("raw") hoặc ảnh ("image").',
+    };
+  }
   if (normalizedPurpose === 'utility_readings' && resolvedResourceType !== 'image') {
     return {
       isValid: false,
@@ -114,13 +128,13 @@ export function validateConfirmRequest(body: any): { isValid: boolean; data?: Co
     return { isValid: false, error: 'Mã xác thực phiên tải lên (intentToken) là bắt buộc để chứng minh quyền sở hữu.' };
   }
 
-  let resolvedResourceType: 'image' | 'video' = 'image';
+  let resolvedResourceType: MediaResourceType = 'image';
   if (resourceType !== undefined && resourceType !== null) {
     const rType = String(resourceType).trim().toLowerCase();
-    if (rType !== 'image' && rType !== 'video') {
-      return { isValid: false, error: 'resourceType phải là "image" hoặc "video".' };
+    if (rType !== 'image' && rType !== 'video' && rType !== 'raw') {
+      return { isValid: false, error: 'resourceType phải là "image", "video" hoặc "raw".' };
     }
-    resolvedResourceType = rType as 'image' | 'video';
+    resolvedResourceType = rType as MediaResourceType;
   }
 
   let resolvedBytes: number | undefined;
@@ -169,7 +183,7 @@ export function isValidCloudinaryUrl(url: unknown, expectedCloudName?: string): 
       return false;
     }
 
-    if (!['image', 'video'].includes(resourceType)) return false;
+    if (!['image', 'video', 'raw'].includes(resourceType)) return false;
     if (!['upload', 'authenticated', 'private'].includes(deliveryType)) return false;
 
     return true;

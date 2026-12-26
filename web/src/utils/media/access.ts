@@ -54,7 +54,7 @@ export function parseMediaDescriptor(url?: string | null): ParsedMediaDescriptor
 
       const [, rawResourceType, rawDeliveryType, ...rest] = segments;
       if (
-        (rawResourceType !== 'image' && rawResourceType !== 'video') ||
+        (rawResourceType !== 'image' && rawResourceType !== 'video' && rawResourceType !== 'raw') ||
         (rawDeliveryType !== 'upload' &&
           rawDeliveryType !== 'authenticated' &&
           rawDeliveryType !== 'private')

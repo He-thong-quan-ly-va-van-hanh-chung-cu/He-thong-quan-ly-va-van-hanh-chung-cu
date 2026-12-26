@@ -139,8 +139,8 @@ describe('2. DASHBOARD BQL CALCULATIONS & STATE MANAGEMENT', () => {
 });
 
 describe('3. PRODUCTION MENU & RBAC CONTRACT VERIFICATION', () => {
-  it('MN-01: MENU_ITEMS có đúng 25 danh mục chức năng phân quyền (20 quản trị/vận hành/BQT + 5 cư dân)', () => {
-    assert.strictEqual(MENU_ITEMS.length, 25);
+  it('MN-01: MENU_ITEMS có đúng 31 danh mục chức năng phân quyền (24 quản trị/vận hành/BQT + 7 cư dân)', () => {
+    assert.strictEqual(MENU_ITEMS.length, 31);
   });
 
   it('MN-01B: activityNotifications đếm đúng chưa đọc, bỏ qua thao tác của chính mình và format thời gian', () => {
@@ -185,6 +185,8 @@ describe('3. PRODUCTION MENU & RBAC CONTRACT VERIFICATION', () => {
   it('MN-04: Tách biệt tuyệt đối menu Quản lý/Kỹ thuật với menu Cư dân (RESIDENT)', () => {
     const residentPaths = [
       '/resident/notifications',
+      '/resident/apartment',
+      '/resident/documents',
       '/resident/tickets',
       '/resident/emergency',
       '/resident/invoices',

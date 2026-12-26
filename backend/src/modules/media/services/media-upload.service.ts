@@ -44,8 +44,16 @@ export async function createUploadSignature(
   const randomEntropy = crypto.randomBytes(6).toString('hex');
   const publicId = `${purpose}_u${currentUser.id}_${Date.now()}_${randomEntropy}`;
 
-  // 5. Thiết lập giới hạn định dạng và dung lượng theo loại tệp
-  const limits = resourceType === 'video' ? MEDIA_LIMITS.VIDEO : MEDIA_LIMITS.IMAGE;
+  // 5. Thiết lập giới hạn định dạng và dung lượng theo loại tệp & mục đích
+  const limits =
+    purpose === 'documents'
+      ? {
+          MAX_BYTES: MEDIA_LIMITS.DOCUMENT.MAX_BYTES,
+          ALLOWED_FORMATS: resourceType === 'raw' ? ['pdf'] : MEDIA_LIMITS.IMAGE.ALLOWED_FORMATS,
+        }
+      : resourceType === 'video'
+        ? MEDIA_LIMITS.VIDEO
+        : MEDIA_LIMITS.IMAGE;
   const timestamp = Math.floor(Date.now() / 1000);
 
   const tags = `apartment,${purpose},u_${currentUser.id}${ticketId ? `,t_${ticketId}` : ''}`;
@@ -304,7 +312,7 @@ export async function confirmUploadedAsset(
  */
 export function generateSignedAccessUrl(
   publicId: string,
-  resourceType: 'image' | 'video' = 'image',
+  resourceType: 'image' | 'video' | 'raw' = 'image',
   expiresInSeconds = 3600,
   format?: string | null,
   deliveryType?: 'upload' | 'authenticated' | 'private'
@@ -317,7 +325,9 @@ export function generateSignedAccessUrl(
       ? format.trim().toLowerCase()
       : resourceType === 'video'
         ? 'mp4'
-        : 'jpg';
+        : resourceType === 'raw'
+          ? 'pdf'
+          : 'jpg';
 
   const expiresAt = Math.floor(Date.now() / 1000) + expiresInSeconds;
   return cloudinary.utils.private_download_url(publicId, resolvedFormat, {

@@ -10,7 +10,7 @@ export interface UploadIntentPayload {
   ticketId?: number;
   publicId: string;
   folder: string;
-  resourceType: 'image' | 'video';
+  resourceType: 'image' | 'video' | 'raw';
   deliveryType: 'upload' | 'authenticated';
   allowedFormats: string[];
   maxBytes: number;
@@ -25,7 +25,7 @@ export interface SignatureResponseData {
   signature: string;
   folder: string;
   publicId: string;
-  resourceType: 'image' | 'video';
+  resourceType: 'image' | 'video' | 'raw';
   deliveryType: 'upload' | 'authenticated';
   uploadUrl: string;
   allowedFormats: string[];
@@ -38,7 +38,7 @@ export interface SignatureResponseData {
 export interface ConfirmedAssetData {
   publicId: string;
   secureUrl: string;
-  resourceType: 'image' | 'video';
+  resourceType: 'image' | 'video' | 'raw';
   format: string;
   bytes: number;
   purpose: MediaPurpose;

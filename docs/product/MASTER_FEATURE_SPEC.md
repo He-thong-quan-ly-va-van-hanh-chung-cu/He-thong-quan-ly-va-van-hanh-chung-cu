@@ -2,7 +2,7 @@
 
 > **Phiên bản baseline mã nguồn:** `e1a47a41a2e047310fd292256913807c53ee5841` (nhánh `main` / `Hiếu`, sau PR #37, #38, #39)
 > **Loại hệ thống:** Hệ thống quản lý và vận hành **một tòa nhà chung cư quy mô vừa** (Single-Building Operational Web Platform).
-> **Trạng thái tài liệu:** Đã hoàn tất **Prompt 1/10**, **Prompt 2/10**, **Prompt 3/10** và **Prompt 4/10** (30 bảng PostgreSQL, 90 mã quyền, 31 CHECK constraints; Tài sản/Kho/Nhà cung cấp/Hợp đồng thuộc Prompt 6).
+> **Trạng thái tài liệu:** Đã hoàn tất **Prompt 1/10**, **Prompt 2/10**, **Prompt 3/10**, **Prompt 4/10** và triển khai **Prompt 5/10** (**33 bảng** PostgreSQL, **32 sequences**, **37 CHECK constraints**, **104 mã quyền**, **31 mục menu**; Tài sản/Kho/Nhà cung cấp/Hợp đồng thuộc Prompt 6).
 > **Mục tiêu chất lượng nội bộ:** Hướng tới 9.5/10 theo tiêu chí kỹ thuật nội bộ (không phải điểm đánh giá chính thức bên ngoài).
 
 ---
@@ -23,7 +23,7 @@ Hệ thống số hóa toàn bộ hoạt động vận hành, dịch vụ cư d�
 ### 1.3. Kiến trúc công nghệ nền tảng hiện tại (Baseline `e1a47a4`)
 - **Backend:** Node.js, Express `4.19.2`, TypeScript `5.4.5`, Prisma `5.14.0`, PostgreSQL 16, Socket.IO `4.7.5`, JWT HS256 (`jsonwebtoken 9.0.2`), `bcryptjs 2.4.3`, Helmet `9.0.0`, CORS `2.8.5`, Cloudinary `2.11.0`.
 - **Frontend:** React `18.3.1`, TypeScript `5.4.5`, Vite `6.4.6`, React Router DOM `7.18.7`, Axios `1.7.2`, Socket.IO Client `4.8.4`, Tailwind CSS `3.4.19`.
-- **Dataset & Kiểm thử:** Prisma synthetic dataset (`backend/dataset/`), Node built-in test runner (`web/test/` — 11 suites), Backend unit tests (10 suites), PostgreSQL integration tests (8 suites), GitHub Actions CI (`.github/workflows/ci.yml`).
+- **Dataset & Kiểm thử:** Prisma synthetic dataset (`backend/dataset/`), Node built-in test runner (`web/test/` — 14 suites), Backend unit tests (14 suites), PostgreSQL integration tests (12 suites), GitHub Actions CI (`.github/workflows/ci.yml`).
 - **Tài liệu liên quan:**
   - [ROLE_PERMISSION_MATRIX.md](../architecture/ROLE_PERMISSION_MATRIX.md)
   - [DOMAIN_MODEL_AND_MIGRATION_PLAN.md](../architecture/DOMAIN_MODEL_AND_MIGRATION_PLAN.md)
@@ -37,7 +37,7 @@ Hệ thống số hóa toàn bộ hoạt động vận hành, dịch vụ cư d�
 
 > Mọi nhận định dưới đây dựa trực tiếp trên mã nguồn thực tế, không suy luận từ README.
 
-- **Ticket báo sự cố & Sửa chữa có phí (Prompt 3/10):** *Đã triển khai* — Hợp nhất trên model `Ticket` với `ticketType` (`BUILDING_MAINTENANCE` Loại A / `PAID_REPAIR` Loại B), `priority` (`LOW`/`MEDIUM`/`HIGH`/`URGENT`), `slaDueAt`/`slaStatus`, `TicketStatus.CANCELLED` (tách khỏi `CLOSED`), nhật ký `TicketHistory` append-only (ẩn ghi chú nội bộ với cư dân), `TicketQuote` + `TicketQuoteLine` (`Prisma.Decimal`, Maker-Checker `approvedById !== createdById`, `FOR UPDATE` gate chặn phân công/thi công `PAID_REPAIR` khi chưa có báo giá `ACCEPTED`), sở hữu cư dân nghiêm ngặt (`ticket.residentId === currentUser.id`). *(Chưa tạo hóa đơn tự động từ báo giá — thuộc Prompt 4).*
+- **Căn hộ, Cư dân, Hộ gia đình, Phương tiện & Tài liệu (Prompt 5/10):** *Đã triển khai* — Mở rộng `Room` (`type: RoomType`, soft archive `isArchived`/`archivedAt`/`archivedById`/`archiveReason` với 6 blockers an toàn + khôi phục), chuẩn hóa đồng bộ occupancy (`rooms.occupancy.service.ts`, sửa dứt điểm `DEF-12`), bổ sung UI tạo/sửa/archive/restore căn hộ và duyệt/thu hồi/gán/chuyển đi cư dân (`DEF-07`), thêm `HouseholdMember` (`activeLinkedUserKey @unique`, chống double-count occupancy), `Vehicle` (`activeNormalizedPlate @unique`, tích hợp `PER_VEHICLE` vào lập hóa đơn hàng loạt với `FOR UPDATE`), `BuildingDocument` (`DRAFT`/`PUBLISHED`/`ARCHIVED`, versioning, `STAFF_ONLY` isolation, Cloudinary `raw` PDF 10 MB qua Signed URL), và cổng cư dân `/resident/apartment`, `/resident/documents`.
 - **Cảnh báo khẩn cấp SOS & Báo cháy (Prompt 3/10):** *Đã triển khai* — Module `EmergencyAlert` độc lập hoàn toàn khỏi `Ticket` (`SOS` / `FIRE_ALARM`, trạng thái `ACTIVE|ACKNOWLEDGED|RESPONDING|RESOLVED|FALSE_ALARM`, không có API xóa cứng, `Idempotency-Key`, rate limit 5 req/phút/user, `FALSE_ALARM` bắt buộc lý do ≥ 5 ký tự). Routing Socket.IO theo phòng ban (`SOS` → `ADMIN`/`SECURITY`/`RECEPTION`; `FIRE_ALARM` thêm `TECHNICAL`; **không** phát `building:all` hay cư dân khác). UI có tuyên bố bắt buộc hệ thống **KHÔNG tự động gọi 114/113/115 hoặc tủ báo cháy vật lý** kèm liên kết quay số thủ công `tel:114`/`tel:113`/`tel:115`.
 
 ### 2.1. Ma trận trạng thái chức năng hiện tại

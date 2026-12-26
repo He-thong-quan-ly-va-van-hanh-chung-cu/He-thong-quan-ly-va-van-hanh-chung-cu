@@ -222,6 +222,84 @@ enum RoomStatus {
   MAINTENANCE // Đang bảo trì / cải tạo: Căn hộ đang sửa chữa, tạm thời chưa thể cho vào ở
 }
 
+// 4b. Loại căn hộ/phòng (Prompt 5/10)
+enum RoomType {
+  STUDIO
+  ONE_BEDROOM
+  TWO_BEDROOM
+  THREE_BEDROOM
+  PENTHOUSE
+  SHOPHOUSE
+  OTHER
+}
+
+// 4c. Quan hệ thành viên hộ gia đình
+enum HouseholdRelationship {
+  OWNER
+  SPOUSE
+  CHILD
+  RELATIVE
+  TENANT
+  CO_RESIDENT
+  OTHER
+}
+
+// 4d. Phân loại cư trú thành viên hộ gia đình
+enum HouseholdMemberType {
+  PERMANENT
+  TEMPORARY
+  TENANT
+}
+
+// 4e. Trạng thái thành viên hộ gia đình
+enum HouseholdMemberStatus {
+  PENDING_APPROVAL
+  APPROVED
+  REJECTED
+  MOVED_OUT
+}
+
+// 4f. Loại phương tiện đăng ký
+enum VehicleType {
+  MOTORBIKE
+  CAR
+  ELECTRIC_VEHICLE
+  OTHER
+}
+
+// 4g. Trạng thái đăng ký phương tiện
+enum VehicleStatus {
+  PENDING_APPROVAL
+  APPROVED
+  REJECTED
+  REVOKED
+}
+
+// 4h. Danh mục tài liệu tòa nhà
+enum DocumentCategory {
+  REGULATIONS
+  UTILITY_GUIDE
+  VEHICLE_PROCESS
+  MOVE_IN_OUT
+  FIRE_SAFETY
+  RESIDENT_INFO
+  INTERNAL_SOP
+  OTHER
+}
+
+// 4i. Phạm vi hiển thị tài liệu tòa nhà
+enum DocumentVisibility {
+  RESIDENTS
+  STAFF_ONLY
+}
+
+// 4j. Trạng thái vòng đời tài liệu tòa nhà
+enum DocumentStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
 // 5. Phương thức thanh toán được cư dân sử dụng để đóng phí
 enum PaymentMethod {
   VIETQR // Quét mã VietQR: Chuyển khoản ngân hàng tức thời, tự động điền cú pháp hóa đơn
@@ -233,21 +311,32 @@ enum PaymentMethod {
 // 1. BẢNG CĂN HỘ / PHÒNG
 // ==========================================
 model Room {
-  id         Int        @id @default(autoincrement())
-  roomNumber String     @unique // Số phòng: ví dụ "101", "A-201"
-  floor      Int // Tầng
-  area       Float // Diện tích (m2) - dùng tính phí quản lý
-  status     RoomStatus @default(VACANT)
-  createdAt  DateTime   @default(now())
-  updatedAt  DateTime   @updatedAt
+  id            Int        @id @default(autoincrement())
+  roomNumber    String     @unique // Số phòng: ví dụ "101", "A-201"
+  floor         Int // Tầng
+  area          Float // Diện tích (m2) - dùng tính phí quản lý
+  type          RoomType   @default(TWO_BEDROOM)
+  status        RoomStatus @default(VACANT)
+  isArchived    Boolean    @default(false)
+  archivedAt    DateTime?
+  archivedById  Int?
+  archivedBy    User?      @relation("RoomArchivedBy", fields: [archivedById], references: [id], onDelete: SetNull)
+  archiveReason String?
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
 
-  users         User[]
-  invoices      Invoice[]
-  feedbacks     Feedback[]
-  tickets         Ticket[]
-  notifications   Notification[]
-  emergencyAlerts EmergencyAlert[]
-  utilityMeters   UtilityMeter[]
+  users            User[]
+  invoices         Invoice[]
+  feedbacks        Feedback[]
+  tickets          Ticket[]
+  notifications    Notification[]
+  emergencyAlerts  EmergencyAlert[]
+  utilityMeters    UtilityMeter[]
+  householdMembers HouseholdMember[]
+  vehicles         Vehicle[]
+
+  @@index([isArchived, status])
+  @@index([type])
 }
 
 // ==========================================
@@ -315,6 +404,18 @@ model User {
   approvedBudgets         Budget[]             @relation("ApprovedBudgets")
   lockedPeriods           AccountingPeriod[]   @relation("LockedAccountingPeriods")
   unlockedPeriods         AccountingPeriod[]   @relation("UnlockedAccountingPeriods")
+
+  // Quan hệ Căn hộ / Hộ gia đình / Phương tiện / Tài liệu (Prompt 5/10)
+  archivedRooms              Room[]              @relation("RoomArchivedBy")
+  linkedHouseholdMembers     HouseholdMember[]   @relation("LinkedHouseholdMemberUser")
+  registeredHouseholdMembers HouseholdMember[]   @relation("RegisteredHouseholdMembers")
+  approvedHouseholdMembers   HouseholdMember[]   @relation("ApprovedHouseholdMembers")
+  registeredVehicles         Vehicle[]           @relation("RegisteredVehicles")
+  approvedVehicles           Vehicle[]           @relation("ApprovedVehicles")
+  revokedVehicles            Vehicle[]           @relation("RevokedVehicles")
+  createdDocuments           BuildingDocument[]  @relation("CreatedBuildingDocuments")
+  publishedDocuments         BuildingDocument[]  @relation("PublishedBuildingDocuments")
+  archivedDocuments          BuildingDocument[]  @relation("ArchivedBuildingDocuments")
 
   @@index([role, department, isActive])
   @@index([role, isApproved])
@@ -502,9 +603,9 @@ model MediaAsset {
   id           Int      @id @default(autoincrement())
   publicId     String   @unique // Định danh Cloudinary public_id
   url          String   // Đường dẫn bảo mật (Secure URL)
-  resourceType String   @default("image") // "image" | "video"
+  resourceType String   @default("image") // "image" | "video" | "raw"
   deliveryType String   @default("authenticated") // "upload" | "authenticated" | "private"
-  purpose      String   // Mục đích: "tickets" | "materials" | "announcements"
+  purpose      String   // Mục đích: "tickets" | "materials" | "announcements" | "utility_readings" | "documents"
   bytes        Int      // Kích thước tệp thực tế đã xác minh từ Cloudinary Admin API
   format       String   // Định dạng tệp thực tế (png, jpg, mp4...)
   width        Int?     // Chiều rộng
@@ -522,7 +623,8 @@ model MediaAsset {
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
 
-  utilityReadingPhotos UtilityReading[] @relation("UtilityReadingPhoto")
+  utilityReadingPhotos UtilityReading[]   @relation("UtilityReadingPhoto")
+  buildingDocuments    BuildingDocument[] @relation("DocumentMediaAsset")
 
   @@index([uploaderId])
   @@index([purpose, ticketId])
@@ -1049,4 +1151,111 @@ model AccountingPeriod {
   updatedAt    DateTime               @updatedAt
 
   @@index([status])
+}
+
+// ==========================================
+// 31. THÀNH VIÊN HỘ GIA ĐÌNH (HOUSEHOLD MEMBER)
+// ==========================================
+model HouseholdMember {
+  id                  Int                   @id @default(autoincrement())
+  roomId              Int
+  room                Room                  @relation(fields: [roomId], references: [id], onDelete: Restrict)
+  fullName            String
+  relationship        HouseholdRelationship @default(RELATIVE)
+  memberType          HouseholdMemberType   @default(PERMANENT)
+  phone               String?
+  linkedUserId        Int?
+  linkedUser          User?                 @relation("LinkedHouseholdMemberUser", fields: [linkedUserId], references: [id], onDelete: SetNull)
+  activeLinkedUserKey String?               @unique // "<userId>" khi PENDING_APPROVAL/APPROVED, null khi REJECTED/MOVED_OUT
+  status              HouseholdMemberStatus @default(PENDING_APPROVAL)
+  moveInDate          DateTime              @default(now())
+  moveOutDate         DateTime?
+  registeredById      Int
+  registeredBy        User                  @relation("RegisteredHouseholdMembers", fields: [registeredById], references: [id], onDelete: Restrict)
+  approvedById        Int?
+  approvedBy          User?                 @relation("ApprovedHouseholdMembers", fields: [approvedById], references: [id], onDelete: SetNull)
+  approvedAt          DateTime?
+  rejectionReason     String?
+  createdAt           DateTime              @default(now())
+  updatedAt           DateTime              @updatedAt
+
+  vehicles Vehicle[]
+
+  @@index([roomId, status])
+  @@index([linkedUserId, status])
+  @@index([status])
+}
+
+// ==========================================
+// 32. ĐĂNG KÝ PHƯƠNG TIỆN (VEHICLE)
+// ==========================================
+model Vehicle {
+  id                    Int              @id @default(autoincrement())
+  roomId                Int
+  room                  Room             @relation(fields: [roomId], references: [id], onDelete: Restrict)
+  registeredById        Int
+  registeredBy          User             @relation("RegisteredVehicles", fields: [registeredById], references: [id], onDelete: Restrict)
+  householdMemberId     Int?
+  householdMember       HouseholdMember? @relation(fields: [householdMemberId], references: [id], onDelete: SetNull)
+  vehicleType           VehicleType      @default(MOTORBIKE)
+  licensePlate          String
+  normalizedPlate       String
+  activeNormalizedPlate String?          @unique // = normalizedPlate khi PENDING_APPROVAL/APPROVED; NULL khi REJECTED/REVOKED
+  brand                 String?
+  model                 String?
+  color                 String?
+  status                VehicleStatus    @default(PENDING_APPROVAL)
+  effectiveFrom         DateTime?
+  approvedById          Int?
+  approvedBy            User?            @relation("ApprovedVehicles", fields: [approvedById], references: [id], onDelete: SetNull)
+  approvedAt            DateTime?
+  rejectionReason       String?
+  revokedById           Int?
+  revokedBy             User?            @relation("RevokedVehicles", fields: [revokedById], references: [id], onDelete: SetNull)
+  revokedAt             DateTime?
+  revokeReason          String?
+  createdAt             DateTime         @default(now())
+  updatedAt             DateTime         @updatedAt
+
+  @@index([roomId, status])
+  @@index([normalizedPlate])
+  @@index([status, effectiveFrom, revokedAt])
+  @@index([registeredById])
+}
+
+// ==========================================
+// 33. TÀI LIỆU TÒA NHÀ (BUILDING DOCUMENT)
+// ==========================================
+model BuildingDocument {
+  id                Int                @id @default(autoincrement())
+  title             String
+  category          DocumentCategory   @default(OTHER)
+  description       String?
+  content           String?
+  visibility        DocumentVisibility @default(RESIDENTS)
+  status            DocumentStatus     @default(DRAFT)
+  version           Int                @default(1)
+  previousVersionId Int?
+  previousVersion   BuildingDocument?  @relation("DocumentVersions", fields: [previousVersionId], references: [id], onDelete: SetNull)
+  nextVersions      BuildingDocument[] @relation("DocumentVersions")
+  mediaAssetId      Int?
+  mediaAsset        MediaAsset?        @relation("DocumentMediaAsset", fields: [mediaAssetId], references: [id], onDelete: Restrict)
+  createdById       Int
+  createdBy         User               @relation("CreatedBuildingDocuments", fields: [createdById], references: [id], onDelete: Restrict)
+  publishedById     Int?
+  publishedBy       User?              @relation("PublishedBuildingDocuments", fields: [publishedById], references: [id], onDelete: SetNull)
+  publishedAt       DateTime?
+  effectiveFrom     DateTime?
+  effectiveTo       DateTime?
+  archivedById      Int?
+  archivedBy        User?              @relation("ArchivedBuildingDocuments", fields: [archivedById], references: [id], onDelete: SetNull)
+  archivedAt        DateTime?
+  archiveReason     String?
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+
+  @@index([visibility, status])
+  @@index([category, status])
+  @@index([mediaAssetId])
+  @@index([previousVersionId])
 }

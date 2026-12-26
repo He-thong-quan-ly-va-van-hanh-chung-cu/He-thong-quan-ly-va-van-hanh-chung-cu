@@ -14,7 +14,12 @@ Quản lý danh mục các căn hộ trong tòa nhà chung cư.
 | `roomNumber` | `String` | Không | Không | `@unique` | Số phòng duy nhất trong tòa nhà | Sinh theo định dạng: `{floor * 100 + unit}` (vd: 101, 102, 201.. 1010). Đảm bảo 100 số phòng duy nhất. |
 | `floor` | `Int` | Không | Không | Không | Số tầng của căn hộ | Số nguyên từ 1 đến 10. |
 | `area` | `Float` | Không | Không | Không | Diện tích căn hộ ($m^2$) | Số thực từ 50.0 đến 120.0, làm tròn 1 chữ số thập phân (vd: 65.5, 72.0, 95.5). |
-| `status` | `RoomStatus` | Không | `VACANT` | Không | Tình trạng cư trú của căn hộ | Giá trị thuộc Enum `RoomStatus`. Phân bổ tham khảo: ~70 `OCCUPIED`, ~20 `VACANT`, ~10 `MAINTENANCE`. |
+| `type` | `RoomType` | Không | `TWO_BEDROOM` | `@@index([type])` | Phân loại căn hộ / mặt bằng | Giá trị thuộc Enum `RoomType` (`STUDIO`, `ONE_BEDROOM`, `TWO_BEDROOM`, `THREE_BEDROOM`, `PENTHOUSE`, `SHOPHOUSE`, `OTHER`). Dataset sinh mặc định `TWO_BEDROOM` / phân loại cơ bản. |
+| `status` | `RoomStatus` | Không | `VACANT` | `@@index([isArchived, status])` | Tình trạng cư trú của căn hộ | Giá trị thuộc Enum `RoomStatus`. Phân bổ tham khảo: ~70 `OCCUPIED`, ~20 `VACANT`, ~10 `MAINTENANCE`. |
+| `isArchived` | `Boolean` | Không | `false` | `@@index([isArchived, status])` | Cờ lưu trữ mềm (soft archive) | Dataset luôn đặt `false`. Khi `true` trên hệ thống, chặn gán cư dân, lập hóa đơn mới, đăng ký hộ gia đình/xe/đồng hồ. |
+| `archivedAt` | `DateTime` | Có | `null` | Không | Thời điểm lưu trữ căn hộ | `null` trong dataset. |
+| `archivedById` | `Int` | Có | `null` | FK $\rightarrow$ `User.id` | Người thực hiện lưu trữ | `null` trong dataset. |
+| `archiveReason` | `String` | Có | `null` | Không | Lý do lưu trữ căn hộ | `null` trong dataset. |
 | `createdAt` | `DateTime` | Không | `now()` | Không | Thời điểm tạo bản ghi | Mốc đơn định từ `2026-05-01` cộng thêm 0 đến 30 ngày (`room.generator.ts`). |
 | `updatedAt` | `DateTime` | Không | `@updatedAt` | Không | Thời điểm cập nhật cuối | $\ge createdAt$, ngẫu nhiên trước thời điểm hiện tại. |
 
@@ -143,11 +148,11 @@ Bảng metadata quản lý tệp tin đã xác thực từ Cloudinary Admin API.
 | `id` | `Int` | Không | `autoincrement()` | `@id` | Khóa chính tự tăng | Tự động tăng |
 | `publicId` | `String` | Không | Không | `@unique`, `@@index` | Cloudinary public_id | Định danh duy nhất trên Cloudinary |
 | `url` | `String` | Không | Không | `@@index([url])` | HTTPS Secure URL | URL xem tệp |
-| `resourceType`| `String` | Không | `"image"` | Không | Loại tài nguyên | `"image"` hoặc `"video"` |
+| `resourceType`| `String` | Không | `"image"` | Không | Loại tài nguyên | `"image"`, `"video"`, hoặc `"raw"` (PDF cho mục đích `documents`) |
 | `deliveryType`| `String` | Không | `"authenticated"`| Không | Kiểu phân phối CDN | `"upload"`, `"authenticated"`, `"private"` |
-| `purpose` | `String` | Không | Không | `@@index([purpose, ticketId])`| Phân hệ sử dụng | `"tickets"`, `"materials"`, `"announcements"` |
-| `bytes` | `Int` | Không | Không | Không | Dung lượng tệp thực tế | Số nguyên dương $\le 5,242,880$ (ảnh) hoặc $\le 20,971,520$ (video) |
-| `format` | `String` | Không | Không | Không | Đuôi định dạng tệp | `jpg`, `jpeg`, `png`, `webp`, `mp4`, `mov` |
+| `purpose` | `String` | Không | Không | `@@index([purpose, ticketId])`| Phân hệ sử dụng | `"tickets"`, `"materials"`, `"announcements"`, `"utility_readings"`, `"documents"` |
+| `bytes` | `Int` | Không | Không | Không | Dung lượng tệp thực tế | Số nguyên dương $\le 5,242,880$ (ảnh), $\le 20,971,520$ (video) hoặc $\le 10,485,760$ (PDF `raw`) |
+| `format` | `String` | Không | Không | Không | Đuôi định dạng tệp | `jpg`, `jpeg`, `png`, `webp`, `mp4`, `mov`, `pdf` |
 | `width` | `Int` | Có | `null` | Không | Chiều rộng ảnh/video | Pixels |
 | `height` | `Int` | Có | `null` | Không | Chiều cao ảnh/video | Pixels |
 | `duration` | `Float` | Có | `null` | Không | Thời lượng video (giây) | Số thực |
@@ -165,3 +170,14 @@ Bảng metadata quản lý tệp tin đã xác thực từ Cloudinary Admin API.
 Bảng kỹ thuật của `schema.prisma` dùng để lưu `Idempotency-Key` cho các request `POST` quan trọng (`POST /api/tickets`, `POST /api/invoices/:id/pay`).
 
 - **Quy tắc Dataset:** Không nằm trong snapshot dữ liệu nghiệp vụ của Dataset (`0` bản ghi được seed sẵn; chỉ phát sinh trong quá trình Backend xử lý request HTTP).
+
+---
+
+## 10. THỰC THỂ NGHIỆP VỤ PROMPT 5 (KHÔNG DO DATASET LEGACY SINH SẴN)
+Từ Prompt 5/10, `schema.prisma` có tổng cộng **33 bảng** (32 sequences, 37 CHECK constraints). Ba model nghiệp vụ mới phục vụ vòng đời căn hộ được vận hành qua API & kiểm thử tích hợp PostgreSQL 16 (chưa sinh tự động bởi Dataset legacy 8 models):
+
+| Thực thể | Ràng buộc cốt lõi | Quy tắc Dataset |
+| :--- | :--- | :--- |
+| `HouseholdMember` | `activeLinkedUserKey @unique` (chống 1 tài khoản gắn nhiều hồ sơ đang hoạt động), FK `roomId` $\rightarrow$ `Room.id`, `linkedUserId` $\rightarrow$ `User.id`, không lưu CCCD/ngày sinh thừa. | `0` bản ghi mặc định |
+| `Vehicle` | `activeNormalizedPlate @unique` (chỉ khóa biển số khi `PENDING_APPROVAL`/`APPROVED`, cho phép đăng ký lại sau `REJECTED`/`REVOKED`), FK `roomId` $\rightarrow$ `Room.id`. | `0` bản ghi mặc định |
+| `BuildingDocument` | Lifecycle `DRAFT` $\rightarrow$ `PUBLISHED` $\rightarrow$ `ARCHIVED`, `visibility` (`RESIDENTS`/`STAFF_ONLY`), `previousVersionId` self-relation versioning, `mediaAssetId` (PDF `raw`/ảnh `authenticated`). | `0` bản ghi mặc định |

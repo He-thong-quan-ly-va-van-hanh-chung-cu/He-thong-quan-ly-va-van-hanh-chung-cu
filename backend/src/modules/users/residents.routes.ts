@@ -1,10 +1,11 @@
 import { Router, Request, Response } from 'express';
-import { Role } from '@prisma/client';
+import { AuditSeverity, Role } from '@prisma/client';
 import prisma from '../../database/prisma';
 import { extractUser, hasRequestPermission, requireAuth, requirePermissions } from '../../common/middleware/auth';
 import { sanitizeForLog } from '../../common/middleware/error-handler';
 import { residentsRateLimiter } from '../../common/middleware/rate-limit';
-import { validateResidentsQuery } from './users.validator';
+import { buildAuditContextFromRequest, writeAuditLog } from '../audit/audit.service';
+import { validateResidentsQuery, validateUpdateAdminUserInput, validateUserIdParam } from './users.validator';
 import {
   approveResidentHandler,
   assignResidentRoomHandler,
@@ -38,7 +39,7 @@ residentsRouter.get('/', requirePermissions('residents.view'), async (req: Reque
       });
     }
 
-    const { roomId, isApproved, page, limit, search } = validation.parsed;
+    const { roomId, isApproved, isActive, page, limit, search } = validation.parsed;
 
     // Nếu có truyền roomId, kiểm tra phòng có tồn tại trên hệ thống không
     if (roomId !== undefined) {
@@ -65,6 +66,10 @@ residentsRouter.get('/', requirePermissions('residents.view'), async (req: Reque
 
     if (isApproved !== undefined) {
       whereCondition.isApproved = isApproved;
+    }
+
+    if (isActive !== undefined) {
+      whereCondition.isActive = isActive;
     }
 
     const canViewContact = hasRequestPermission(req.user, 'residents.view_contact');
@@ -137,6 +142,108 @@ residentsRouter.get('/', requirePermissions('residents.view'), async (req: Reque
       data: null,
       message: 'Lỗi máy chủ khi lấy danh sách cư dân.',
     });
+  }
+});
+
+/**
+ * GET /api/apartments/residents/:id
+ * Chi tiết cư dân (ẩn PII nếu thiếu residents.view_contact)
+ */
+residentsRouter.get('/:id', requirePermissions('residents.view'), async (req: Request, res: Response) => {
+  try {
+    const idVal = validateUserIdParam(req.params.id);
+    if (!idVal.isValid || !idVal.userId) {
+      return res.status(400).json({ success: false, data: null, message: idVal.error });
+    }
+    const canViewContact = hasRequestPermission(req.user, 'residents.view_contact');
+    const resident = await prisma.user.findFirst({
+      where: { id: idVal.userId, role: Role.RESIDENT },
+      select: {
+        id: true,
+        username: true,
+        fullName: true,
+        ...(canViewContact ? { phone: true, email: true } : {}),
+        role: true,
+        roomId: true,
+        isApproved: true,
+        isActive: true,
+        lastLoginAt: true,
+        createdAt: true,
+        updatedAt: true,
+        room: {
+          select: { id: true, roomNumber: true, floor: true, area: true, type: true, status: true, isArchived: true },
+        },
+      },
+    });
+    if (!resident) {
+      return res.status(404).json({ success: false, data: null, message: 'Không tìm thấy hồ sơ cư dân.' });
+    }
+    return res.status(200).json({ success: true, data: resident, message: 'Lấy chi tiết cư dân thành công.' });
+  } catch (error: any) {
+    console.error('[Residents Router Error - GET /:id]:', sanitizeForLog(String(error?.message || 'Unknown error')));
+    return res.status(500).json({ success: false, data: null, message: 'Lỗi máy chủ khi lấy chi tiết cư dân.' });
+  }
+});
+
+/**
+ * PUT /api/apartments/residents/:id
+ * Cập nhật thông tin cơ bản cư dân (residents.update)
+ */
+residentsRouter.put('/:id', requirePermissions('residents.update'), async (req: Request, res: Response) => {
+  try {
+    const idVal = validateUserIdParam(req.params.id);
+    if (!idVal.isValid || !idVal.userId) {
+      return res.status(400).json({ success: false, data: null, message: idVal.error });
+    }
+    const bodyVal = validateUpdateAdminUserInput(req.body);
+    if (!bodyVal.isValid || !bodyVal.parsed) {
+      return res.status(400).json({ success: false, data: null, message: bodyVal.errors.join('; ') });
+    }
+    const targetId = idVal.userId;
+    const auditCtx = buildAuditContextFromRequest(req);
+    const updated = await prisma.$transaction(async (tx) => {
+      const existing = await tx.user.findUnique({ where: { id: targetId } });
+      if (!existing || existing.role !== Role.RESIDENT) return null;
+      const resUser = await tx.user.update({
+        where: { id: targetId },
+        data: bodyVal.parsed!,
+        select: {
+          id: true,
+          username: true,
+          fullName: true,
+          phone: true,
+          email: true,
+          role: true,
+          roomId: true,
+          isApproved: true,
+          isActive: true,
+          updatedAt: true,
+        },
+      });
+      await writeAuditLog(
+        {
+          ...auditCtx,
+          action: 'RESIDENT_UPDATED',
+          entityType: 'User',
+          entityId: targetId,
+          severity: AuditSeverity.INFO,
+          beforeData: { fullName: existing.fullName },
+          afterData: { fullName: resUser.fullName },
+        },
+        tx
+      );
+      return resUser;
+    });
+    if (!updated) {
+      return res.status(404).json({ success: false, data: null, message: 'Không tìm thấy hồ sơ cư dân.' });
+    }
+    return res.status(200).json({ success: true, data: updated, message: 'Cập nhật hồ sơ cư dân thành công.' });
+  } catch (error: any) {
+    if (error?.code === 'P2002') {
+      return res.status(409).json({ success: false, data: null, message: 'Email đã tồn tại trên hệ thống.' });
+    }
+    console.error('[Residents Router Error - PUT /:id]:', sanitizeForLog(String(error?.message || 'Unknown error')));
+    return res.status(500).json({ success: false, data: null, message: 'Lỗi máy chủ khi cập nhật hồ sơ cư dân.' });
   }
 });
 

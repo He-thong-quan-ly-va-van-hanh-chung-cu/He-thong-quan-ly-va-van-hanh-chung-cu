@@ -1,6 +1,6 @@
 # MA TRẬN PHÂN QUYỀN & MÔ HÌNH TỔ CHỨC (ROLE & PERMISSION MATRIX)
 
-> **Trạng thái hiện tại:** Đã hoàn tất **Prompt 2/10**, **Prompt 3/10** và **Prompt 4/10** — tổng cộng **90 mã quyền** chuẩn hóa trong `Permission` (bổ sung 19 mã quyền tài chính, biểu phí, đồng hồ tiện ích, ngân sách, kỳ kế toán & `media.upload_utility_readings` ở Prompt 4).
+> **Trạng thái hiện tại:** Đã hoàn tất **Prompt 2/10**, **Prompt 3/10**, **Prompt 4/10** và triển khai **Prompt 5/10** — tổng cộng **104 mã quyền** chuẩn hóa trong `Permission` (bổ sung 14 mã quyền Prompt 5: `rooms.restore`, `households.{view,create,update,approve}`, `vehicles.{view,create,update,approve,revoke}`, `documents.{view,manage,publish}`, `media.upload_documents`). `GET /api/rooms` không mở rộng bằng `'rooms.view'` để chặn `RESIDENT`/`TECHNICAL` liệt kê toàn bộ căn hộ (chỉ dùng `'rooms.view'` trên `GET /api/rooms/:id` kèm room isolation).
 > **Mục tiêu:** Chuyển đổi an toàn từ mô hình Role thô (`ADMIN`, `BQL`, `TECHNICIAN`, `RESIDENT`) sang mô hình **Tổ chức Ban quản lý đa bộ phận + Permission-based RBAC**, thực thi nghiêm ngặt ở Backend.
 
 ---

@@ -4,7 +4,7 @@
 // Đặc tả: Milestone 10 — Hỗ trợ 8 nhóm kiểm định tính toàn vẹn và bảo mật dữ liệu
 // =========================================================================
 
-import { Role, StaffDepartment, TicketStatus, InvoiceStatus, RoomStatus, PaymentMethod, Prisma } from '@prisma/client';
+import { Role, StaffDepartment, TicketStatus, InvoiceStatus, RoomStatus, RoomType, PaymentMethod, Prisma } from '@prisma/client';
 
 export interface CheckResult {
   name: string;
@@ -37,7 +37,9 @@ export interface SnapshotRoom {
   roomNumber: string;
   floor: number;
   area: number;
+  type?: RoomType;
   status: RoomStatus;
+  isArchived?: boolean;
   createdAt: Date;
   updatedAt?: Date;
 }

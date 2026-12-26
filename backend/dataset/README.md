@@ -104,19 +104,22 @@ backend/dataset/
    - **Quy trình Media Upload & Xác thực hợp lệ của Backend**:
      Tài sản MediaAsset thật chỉ được tạo ra thông qua luồng nghiệp vụ chính thống của backend application:
      1. **Cấp chữ ký & Intent Token (`POST /api/media/signature`)**:
-        - **Phân quyền vai trò (RBAC)**:
-          - `tickets`: `RESIDENT`, `BQL`, `ADMIN`. Nếu có `ticketId`: Cư dân chỉ được tải ảnh cho phiếu của chính mình hoặc cùng căn hộ; thợ kỹ thuật bị cấm (`FORBIDDEN_TECH_PURPOSE`).
-          - `materials`: `TECHNICIAN`, `BQL`, `ADMIN`. Bắt buộc phải có `ticketId` (`MISSING_TICKET_ID`); cư dân bị cấm (`FORBIDDEN_RESIDENT_MATERIALS`).
-          - `announcements`: `BQL`, `ADMIN` (thông báo tòa nhà).
+        - **Phân quyền vai trò / permission (RBAC)**:
+          - `tickets`: `RESIDENT`, `STAFF`/`ADMIN` có quyền. Nếu có `ticketId`: Cư dân chỉ được tải ảnh cho phiếu của chính mình hoặc cùng căn hộ; thợ kỹ thuật bị cấm (`FORBIDDEN_TECH_PURPOSE`).
+          - `materials`: `STAFF` (kỹ thuật)/`ADMIN`. Bắt buộc phải có `ticketId` (`MISSING_TICKET_ID`); cư dân bị cấm (`FORBIDDEN_RESIDENT_MATERIALS`).
+          - `announcements`: `STAFF`/`ADMIN` có quyền đăng thông báo tòa nhà.
+          - `utility_readings`: nhân viên ghi chỉ số điện/nước (chỉ nhận ảnh).
+          - `documents`: nhân viên có `media.upload_documents` (PDF `raw` tối đa 10 MB hoặc ảnh tối đa 5 MB, `deliveryType = 'authenticated'`).
         - **Ràng buộc phân công thợ & trạng thái Ticket đối với `materials`**:
           - Thợ kỹ thuật bắt buộc phải là người được chỉ định phụ trách phiếu sự cố đó (`ticket.technicianId === currentUser.id`).
           - Phiếu sự cố bắt buộc phải đang ở trạng thái `IN_PROGRESS` hoặc `COMPLETED`.
         - **Chính sách Delivery Type**:
           - `announcements`: `'upload'` (công khai CDN cho toàn cư dân).
-          - `tickets` & `materials`: `'authenticated'` (riêng tư, chỉ truy cập qua Signed URL).
+          - `tickets`, `materials`, `utility_readings` & `documents`: `'authenticated'` (riêng tư, chỉ truy cập qua Signed URL).
         - **Giới hạn tệp**:
           - Ảnh: Tối đa 5 MB (5,242,880 bytes), định dạng: `jpg`, `jpeg`, `png`, `webp`.
           - Video: Tối đa 20 MB (20,971,520 bytes), định dạng: `mp4`, `mov`.
+          - PDF (`raw`, chỉ cho `documents`): Tối đa 10 MB (10,485,760 bytes), định dạng: `pdf`.
         - Máy chủ sinh Upload Intent Token (HMAC-SHA256) có thời hạn 15 phút (900 giây) kèm chữ ký Cloudinary Direct Upload.
      2. **Tải lên trực tiếp**: Client tải tệp trực tiếp từ thiết bị lên Cloudinary qua URL đã ký.
      3. **Xác nhận & Kiểm duyệt qua Admin API (`POST /api/media/confirm`)**:

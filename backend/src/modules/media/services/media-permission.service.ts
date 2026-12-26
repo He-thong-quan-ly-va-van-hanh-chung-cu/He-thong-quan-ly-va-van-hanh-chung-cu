@@ -281,3 +281,53 @@ export async function verifyUtilityReadingMediaOwnership(options: {
 
   return { isValid: true, assetId: asset.id };
 }
+
+/**
+ * 6. XÁC MINH TỆP ĐÍNH KÈM TÀI LIỆU TÒA NHÀ (purpose = 'documents')
+ * Bắt buộc: tồn tại trong PostgreSQL MediaAsset, isConfirmed=true, purpose='documents',
+ *           resourceType in ('raw', 'image'), đúng người tải (hoặc media.view_all khi giữ nguyên tệp cũ), chưa gắn ticket.
+ */
+export async function verifyDocumentMediaOwnership(options: {
+  mediaAssetId: number;
+  userId: number;
+  allowExistingSharedByPermission?: boolean;
+  dbClient?: any;
+}): Promise<{ isValid: boolean; error?: string; assetId?: number }> {
+  const client = options.dbClient ?? prisma;
+  if (!Number.isInteger(options.mediaAssetId) || options.mediaAssetId <= 0) {
+    return { isValid: false, error: 'Mã tệp đính kèm tài liệu (mediaAssetId) không hợp lệ.' };
+  }
+
+  const asset = await client.mediaAsset.findUnique({
+    where: { id: options.mediaAssetId },
+    select: {
+      id: true,
+      uploaderId: true,
+      purpose: true,
+      resourceType: true,
+      isConfirmed: true,
+      ticketId: true,
+    },
+  });
+
+  if (!asset) {
+    return { isValid: false, error: 'Không tìm thấy tệp tài liệu đã xác minh trên hệ thống.' };
+  }
+  if (!asset.isConfirmed) {
+    return { isValid: false, error: 'Tệp tài liệu chưa hoàn tất xác nhận (/api/media/confirm).' };
+  }
+  if (asset.purpose !== 'documents') {
+    return { isValid: false, error: 'Tệp đính kèm không thuộc mục đích tài liệu tòa nhà (documents).' };
+  }
+  if (!['raw', 'image'].includes(asset.resourceType)) {
+    return { isValid: false, error: 'Tài liệu tòa nhà chỉ chấp nhận tệp PDF (raw) hoặc ảnh (image).' };
+  }
+  if (asset.ticketId !== null) {
+    return { isValid: false, error: 'Tệp này đang liên kết với phiếu sự cố, không thể gắn vào tài liệu tòa nhà.' };
+  }
+  if (!options.allowExistingSharedByPermission && asset.uploaderId !== options.userId) {
+    return { isValid: false, error: 'Bạn không được phép sử dụng tệp tài liệu do người dùng khác tải lên.' };
+  }
+
+  return { isValid: true, assetId: asset.id };
+}

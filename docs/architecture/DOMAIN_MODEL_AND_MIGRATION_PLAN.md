@@ -1,6 +1,6 @@
 # KIẾN TRÚC DỮ LIỆU MIỀN & KẾ HOẠCH MIGRATION (DOMAIN MODEL & MIGRATION PLAN)
 
-> **Trạng thái hiện tại:** Đã hoàn tất **Prompt 2/10**, **Prompt 3/10** và **Prompt 4/10** — Migration #3 `20261227000000_billing_core_finance_utility` (**30 bảng**, **29 sequences**, **31 CHECK constraints**, **90 mã quyền**).
+> **Trạng thái hiện tại:** Đã hoàn tất **Prompt 2/10**, **Prompt 3/10**, **Prompt 4/10** và triển khai **Prompt 5/10** — Migration #4 `20261228000000_apartments_households_vehicles_documents` (**33 bảng**, **32 sequences**, **37 CHECK constraints**, **104 mã quyền**).
 > **Database:** PostgreSQL 16 + Prisma ORM `5.14.0` (`backend/src/database/schema.prisma`)
 > **Mục tiêu:** Thiết kế toàn bộ Domain Model cho 1 tòa chung cư quy mô vừa, đảm bảo toàn vẹn khóa ngoại, precision tài chính `Decimal(12,2)`, khả năng truy vết `AuditLog` và migration không mất dữ liệu.
 
@@ -41,14 +41,20 @@
 - **Mở rộng `Ticket` không mất dữ liệu:** thêm `ticketType` (default `BUILDING_MAINTENANCE`), `priority` (default `MEDIUM`), `TicketStatus.CANCELLED`, `assignedById`, `slaDueAt`, `firstResponseAt`, `assignedAt`, `startedAt`, `completedAt`, `closedAt`, `cancelledAt`, `cancellationReason`, `lastActivityAt` (backfill từ `updatedAt`). Không tạo model song song `RepairRequest` hay `WorkOrderTask`.
 - **Kiểm chứng Zero-Data-Loss trên PG 16:** Phiếu `CLOSED` cũ giữ nguyên trạng thái, tự nhận `BUILDING_MAINTENANCE` + `MEDIUM`, seed idempotent **71 mã quyền**, 6/6 CHECK constraint mới chặn đúng dữ liệu sai, Shadow DB `prisma migrate diff --exit-code` = 0.
 
-> **Cảnh báo coupling CI:** `.github/workflows/ci.yml` Step 11 (`Run PL/pgSQL ACL Assertions`) kiểm soát chính xác **30 bảng**, **29 sequences** và **31 CHECK constraints**. **Mọi migration tiếp theo thêm bảng, sequence hoặc đổi/thêm CHECK constraint BẮT BUỘC phải cập nhật đồng thời `.github/workflows/ci.yml` Step 11.**
+> **Cảnh báo coupling CI:** `.github/workflows/ci.yml` Step 11 (`Run PL/pgSQL ACL Assertions`) kiểm soát chính xác **33 bảng**, **32 sequences** và **37 CHECK constraints**. **Mọi migration tiếp theo thêm bảng, sequence hoặc đổi/thêm CHECK constraint BẮT BUỘC phải cập nhật đồng thời `.github/workflows/ci.yml` Step 11.**
 
 ### 1.4. Cập nhật sau Migration #3 (`20261227000000_billing_core_finance_utility` — Prompt 4/10)
-- **Quy mô thực tế hiện tại:** **30 bảng**, **29 sequences**, **31 PostgreSQL `CHECK` constraints** (14 enum mới, 9 bảng mới additive zero-data-loss).
+- **Quy mô sau Prompt 4:** **30 bảng**, **29 sequences**, **31 PostgreSQL `CHECK` constraints** (14 enum mới, 9 bảng mới additive zero-data-loss).
 - **9 bảng mới:** `InvoiceLineItem`, `FeeTariff`, `UtilityMeter`, `UtilityReading`, `PaymentReversal`, `InvoiceAdjustment`, `ExpenseVoucher`, `Budget`, `AccountingPeriod`.
 - **Mở rộng `Invoice` / `Payment` / `BuildingConfig`:** thêm `electricFee`, `repairFee`, `adjustmentTotal`, `invoiceKind` (`MONTHLY`/`REPAIR`), `workflowStatus` (`DRAFT`/`PENDING_APPROVAL`/`ISSUED`/`VOIDED`), `billingCycleKey` (`room_<roomId>_<month>` `@unique` cho `MONTHLY`), `sourceQuoteId` (`@unique` cho `REPAIR`); `Payment` thêm `recordedById`, `recordedAt`, `idempotencyKey`; `BuildingConfig` thêm `allowPartialPayment`, `allowBillingNonOccupiedRooms` và các ngưỡng `invoiceBqtAbove`/`adjustmentBqtAbove`/`reversalBqtAbove`.
 - **11 CHECK constraints mới (cùng 2 constraint `Invoice_fees_non_negative_check` & `Invoice_total_matches_fees_check` được cập nhật):** `Invoice_kind_source_key_check`, `Invoice_total_non_negative_check`, `Invoice_maker_checker_check`, `InvoiceLineItem_amounts_valid_check`, `FeeTariff_valid_check`, `UtilityReading_valid_check`, `PaymentReversal_valid_check`, `InvoiceAdjustment_valid_check`, `ExpenseVoucher_valid_check`, `Budget_valid_check`, `AccountingPeriod_format_check`.
 - **Zero-Data-Loss:** Giữ nguyên `Invoice.otherFee` lịch sử (không tự chuyển thành `electricFee`), backfill `InvoiceLineItem` (`LEGACY_MIGRATION`), kèm CLI read-only `backend/src/modules/invoices/scripts/legacy-other-fee-reconcile.dry-run.ts`.
+
+### 1.5. Cập nhật sau Migration #4 (`20261228000000_apartments_households_vehicles_documents` — Prompt 5/10)
+- **Quy mô thực tế hiện tại:** **33 bảng**, **32 sequences**, **37 PostgreSQL `CHECK` constraints** (9 enum mới, 3 bảng mới additive zero-data-loss, 14 permissions mới → **104**).
+- **3 bảng mới:** `HouseholdMember` (`activeLinkedUserKey @unique`), `Vehicle` (`activeNormalizedPlate @unique` cho phép đăng ký lại sau `REJECTED`/`REVOKED`), `BuildingDocument` (`previousVersionId` self-relation versioning, `mediaAssetId` PDF `raw`/ảnh `authenticated`).
+- **Mở rộng `Room` & `MediaAsset`:** `Room` thêm `type` (`RoomType`), `isArchived`, `archivedAt`, `archivedById`, `archiveReason`; mở rộng `MediaAsset_resourceType_check` thành `IN ('image', 'video', 'raw')`.
+- **6 CHECK constraints mới (tổng 31 → 37):** đảm bảo ràng buộc lưu trữ mềm, khóa biển số/liên kết tài khoản active và tính hợp lệ dữ liệu tài liệu tòa nhà.
 
 ---
 

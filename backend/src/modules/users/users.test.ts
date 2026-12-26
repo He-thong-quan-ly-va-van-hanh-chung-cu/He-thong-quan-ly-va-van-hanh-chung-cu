@@ -404,9 +404,18 @@ async function runAllTests() {
     password: 'Password123!',
     fullName: 'Cư Dân Mới',
     roomId: 1,
+    isApproved: false,
+  });
+  assert(crValid.isValid && crValid.parsed?.isApproved === false, 'CreateResidentInput: Chấp nhận tạo cư dân chờ duyệt (isApproved=false)');
+
+  const crBypassBlocked = validateCreateResidentInput({
+    username: 'res_new_bypass',
+    password: 'Password123!',
+    fullName: 'Cư Dân Bypass',
+    roomId: 1,
     isApproved: true,
   });
-  assert(crValid.isValid && crValid.parsed?.isApproved === true, 'CreateResidentInput: Chấp nhận tạo cư dân có phòng + duyệt ngay');
+  assert(!crBypassBlocked.isValid, 'CreateResidentInput: Chặn residents.create tự đặt isApproved=true');
 
   const crApproveNoRoom = validateCreateResidentInput({
     username: 'res_new_noroom',
@@ -1407,23 +1416,31 @@ async function runAllTests() {
         password: 'Password123!',
         fullName: 'Cư Dân BQL Tạo',
         roomId: 2,
-        isApproved: true,
       },
     });
     assert(
-      bqlCreateRes.statusCode === 201 && bqlCreateRes.body?.data?.role === Role.RESIDENT,
-      'POST /api/apartments/residents cho phép BQL tạo cư dân mới (201 Created)'
+      bqlCreateRes.statusCode === 201 &&
+        bqlCreateRes.body?.data?.role === Role.RESIDENT &&
+        bqlCreateRes.body?.data?.isApproved === false,
+      'POST /api/apartments/residents cho phép BQL tạo cư dân mới ở trạng thái chờ duyệt (201 Created)'
     );
 
     let roomMarkedVacant = false;
     const savedRoomUpdate = prisma.room.update;
     const savedUserCount = prisma.user.count;
+    const savedUserFindMany = prisma.user.findMany;
     try {
       (prisma.user as any).count = async (args: any) => {
         if (args?.where?.roomId !== undefined && args?.where?.isApproved === true) {
           return 0;
         }
         return savedUserCount(args);
+      };
+      (prisma.user as any).findMany = async (args: any) => {
+        if (args?.where?.roomId !== undefined && args?.where?.isApproved === true) {
+          return [];
+        }
+        return savedUserFindMany(args);
       };
       (prisma.room as any).update = async (args: any) => {
         if (args?.data?.status === RoomStatus.VACANT) {
@@ -1455,6 +1472,7 @@ async function runAllTests() {
     } finally {
       (prisma.room as any).update = savedRoomUpdate;
       (prisma.user as any).count = savedUserCount;
+      (prisma.user as any).findMany = savedUserFindMany;
     }
 
     // 8.6D P1: IT Admin Summary, Cập nhật thông tin tài khoản, Đặt lại mật khẩu & thu hồi token

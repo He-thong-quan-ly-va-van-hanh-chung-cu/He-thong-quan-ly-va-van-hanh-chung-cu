@@ -72,6 +72,9 @@ export async function createInvoiceHandler(req: Request, res: Response) {
       if (!room) {
         throw new Error(`NOT_FOUND: Không tìm thấy căn hộ với mã ID: ${roomId}.`);
       }
+      if (room.isArchived) {
+        throw new Error(`ROOM_ARCHIVED: Căn hộ ${room.roomNumber} đã được lưu trữ, không thể lập hóa đơn tháng mới.`);
+      }
 
       const existing = await tx.invoice.findUnique({ where: { billingCycleKey } });
       if (existing) {
@@ -153,7 +156,7 @@ export async function createInvoiceHandler(req: Request, res: Response) {
     if (error.message?.startsWith('NOT_FOUND:')) {
       return res.status(404).json({ success: false, data: null, message: error.message.replace(/^[A-Z0-9_]+:\s*/, '') });
     }
-    if (error.message?.startsWith('DUPLICATE_CYCLE:') || error.message?.startsWith('PERIOD_LOCKED:') || error?.code === 'P2002') {
+    if (error.message?.startsWith('DUPLICATE_CYCLE:') || error.message?.startsWith('PERIOD_LOCKED:') || error.message?.startsWith('ROOM_ARCHIVED:') || error?.code === 'P2002') {
       return res.status(409).json({
         success: false,
         data: null,

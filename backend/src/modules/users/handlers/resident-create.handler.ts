@@ -20,21 +20,26 @@ export async function createResidentHandler(req: Request, res: Response) {
       });
     }
 
-    const { username, password, fullName, phone, email, roomId, isApproved } = validation.parsed;
+    const { username, password, fullName, phone, email, roomId } = validation.parsed;
+    // Bảo mật Prompt 5: tạo mới luôn ở trạng thái chờ duyệt (không tự bypass residents.approve)
+    const isApproved = false;
     const hashedPassword = await hashPassword(password);
 
     const createdResident = await prisma.$transaction(async (tx) => {
-      let targetRoom: { id: number; roomNumber: string; floor: number; area: number; status: RoomStatus } | null = null;
+      let targetRoom: { id: number; roomNumber: string; floor: number; area: number; status: RoomStatus; isArchived?: boolean } | null = null;
       if (roomId !== null) {
         if (typeof (tx as any).$queryRaw === 'function') {
           await tx.$queryRaw`SELECT id FROM "Room" WHERE id = ${roomId} FOR UPDATE`;
         }
         targetRoom = await tx.room.findUnique({
           where: { id: roomId },
-          select: { id: true, roomNumber: true, floor: true, area: true, status: true },
+          select: { id: true, roomNumber: true, floor: true, area: true, status: true, isArchived: true },
         });
         if (!targetRoom) {
           throw new Error('TARGET_ROOM_NOT_FOUND');
+        }
+        if (targetRoom.isArchived) {
+          throw new Error('TARGET_ROOM_ARCHIVED');
         }
         if (targetRoom.status === RoomStatus.MAINTENANCE) {
           throw new Error('TARGET_ROOM_MAINTENANCE');
@@ -115,6 +120,13 @@ export async function createResidentHandler(req: Request, res: Response) {
         success: false,
         data: null,
         message: 'Không tìm thấy căn hộ được chọn trên hệ thống.',
+      });
+    }
+    if (error?.message === 'TARGET_ROOM_ARCHIVED') {
+      return res.status(409).json({
+        success: false,
+        data: null,
+        message: 'Không thể gán cư dân vào căn hộ đã lưu trữ.',
       });
     }
     if (error?.message === 'TARGET_ROOM_MAINTENANCE') {

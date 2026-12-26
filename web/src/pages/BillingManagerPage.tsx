@@ -52,16 +52,23 @@ export * from './billing/money';
 
 interface BatchPreviewResult {
   month: string;
-  roomsScanned: number;
+  allowBillingNonOccupiedRooms?: boolean;
+  activeTariffCount?: number;
   eligibleCount: number;
   skippedCount: number;
-  preview: Array<{
+  eligibleRooms: Array<{
     roomId: number;
     roomNumber: string;
+    lineCount: number;
+    vehicleCount?: number;
+    parkingFee?: string;
+    parkingTariffName?: string | null;
     totalAmount: string;
-    action: string;
+  }>;
+  skippedRooms: Array<{
+    roomId: number;
+    roomNumber: string;
     reason?: string;
-    linesCount: number;
   }>;
 }
 
@@ -838,12 +845,38 @@ export const BillingManagerPage: React.FC = () => {
           {batchPreview && (
             <div className="text-xs space-y-2 max-h-64 overflow-y-auto border rounded-lg p-3 bg-slate-50">
               <div className="font-semibold">
-                Quét {batchPreview.roomsScanned} phòng · Đủ điều kiện: {batchPreview.eligibleCount} · Bỏ qua: {batchPreview.skippedCount}
+                Quét {batchPreview.eligibleCount + batchPreview.skippedCount} phòng · Đủ điều kiện: {batchPreview.eligibleCount} · Bỏ qua: {batchPreview.skippedCount}
+                {typeof batchPreview.activeTariffCount === 'number' ? ` · Biểu phí hiệu lực: ${batchPreview.activeTariffCount}` : ''}
               </div>
-              {batchPreview.preview.map((row) => (
-                <div key={row.roomId} className="flex justify-between gap-2 border-b py-1 last:border-b-0">
+              {batchPreview.eligibleRooms.map((row) => (
+                <div key={`ok-${row.roomId}`} className="flex flex-wrap justify-between gap-2 border-b py-1 last:border-b-0">
+                  <span className="font-medium text-slate-800">Phòng {row.roomNumber}</span>
+                  <span className="text-right text-slate-700">
+                    {Number(row.totalAmount).toLocaleString('vi-VN')} ₫ ({row.lineCount} dòng)
+                    {typeof row.vehicleCount === 'number' && row.vehicleCount > 0 && (
+                      <span className="ml-1 text-emerald-700">
+                        · {row.vehicleCount} xe ({Number(row.parkingFee || 0).toLocaleString('vi-VN')} ₫
+                        {row.parkingTariffName ? ` - ${row.parkingTariffName}` : ''})
+                      </span>
+                    )}
+                  </span>
+                </div>
+              ))}
+              {batchPreview.skippedRooms.map((row) => (
+                <div key={`skip-${row.roomId}`} className="flex justify-between gap-2 border-b py-1 last:border-b-0 text-slate-500">
                   <span>Phòng {row.roomNumber}</span>
-                  <span>{row.action === 'CREATE' ? `${Number(row.totalAmount).toLocaleString('vi-VN')} ₫ (${row.linesCount} dòng)` : `Bỏ qua: ${row.reason || ''}`}</span>
+                  <span>
+                    Bỏ qua:{' '}
+                    {row.reason === 'ROOM_ARCHIVED'
+                      ? 'Căn hộ đã lưu trữ'
+                      : row.reason === 'ROOM_NOT_OCCUPIED'
+                        ? 'Căn hộ chưa có người ở'
+                        : row.reason === 'ALREADY_BILLED'
+                          ? 'Đã lập hóa đơn kỳ này'
+                          : row.reason === 'ZERO_AMOUNT_OR_NO_LINES'
+                            ? 'Không có khoản phí phát sinh'
+                            : row.reason || 'Không đủ điều kiện'}
+                  </span>
                 </div>
               ))}
             </div>

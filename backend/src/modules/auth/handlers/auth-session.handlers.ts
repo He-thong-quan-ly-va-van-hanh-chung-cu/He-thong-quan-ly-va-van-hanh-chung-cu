@@ -264,16 +264,16 @@ export async function registerResidentHandler(req: Request, res: Response) {
 
     const { username, password, fullName, phone, email, roomId, roomNumber } = validation.parsed;
 
-    let resolvedRoom: { id: number; roomNumber: string; status: RoomStatus } | null = null;
+    let resolvedRoom: { id: number; roomNumber: string; status: RoomStatus; isArchived?: boolean } | null = null;
     if (roomId !== undefined) {
       resolvedRoom = await prisma.room.findUnique({
         where: { id: roomId },
-        select: { id: true, roomNumber: true, status: true },
+        select: { id: true, roomNumber: true, status: true, isArchived: true },
       });
     } else if (roomNumber !== undefined) {
       resolvedRoom = await prisma.room.findUnique({
         where: { roomNumber },
-        select: { id: true, roomNumber: true, status: true },
+        select: { id: true, roomNumber: true, status: true, isArchived: true },
       });
     }
 
@@ -282,6 +282,14 @@ export async function registerResidentHandler(req: Request, res: Response) {
         success: false,
         data: null,
         message: 'Không tìm thấy căn hộ tương ứng trong hệ thống.',
+      });
+    }
+
+    if (resolvedRoom && resolvedRoom.isArchived) {
+      return res.status(409).json({
+        success: false,
+        data: null,
+        message: 'Căn hộ này đã được lưu trữ, không thể đăng ký cư trú mới.',
       });
     }
 
@@ -324,6 +332,21 @@ export async function registerResidentHandler(req: Request, res: Response) {
         room: { select: { id: true, roomNumber: true } },
       },
     });
+
+    try {
+      await writeAuditLogSafe({
+        actorUserId: createdUser.id,
+        actorRole: Role.RESIDENT,
+        actorDepartment: null,
+        action: 'RESIDENT_SELF_REGISTERED',
+        entityType: 'User',
+        entityId: createdUser.id,
+        severity: AuditSeverity.INFO,
+        afterData: { username: createdUser.username, roomId: createdUser.roomId, isApproved: false },
+      });
+    } catch {
+      // Non-blocking audit fallback for unit tests mocking minimal prisma client
+    }
 
     try {
       emitActivityEvent(

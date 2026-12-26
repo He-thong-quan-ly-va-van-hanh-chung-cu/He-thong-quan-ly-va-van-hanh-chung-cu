@@ -109,6 +109,16 @@ async function main() {
 
     totalPassed += financeResult.passed;
     totalFailed += financeResult.failed;
+
+    // BƯỚC 2L: DYNAMIC IMPORT VÀ CHẠY APARTMENTS, HOUSEHOLDS, VEHICLES, PARKING & DOCUMENTS (PROMPT 5/10)
+    console.log('📦 BƯỚC 2L: Nạp và chạy phân hệ Apartments, Households, Vehicles, Parking & Documents Integration Tests...');
+    const { runApartmentsLifecycleIntegrationTests } = await import(
+      '../modules/apartments-lifecycle/apartments-lifecycle.integration.test'
+    );
+    const aptResult = await runApartmentsLifecycleIntegrationTests(prisma, tracker);
+
+    totalPassed += aptResult.passed;
+    totalFailed += aptResult.failed;
   } catch (testError: any) {
     console.error('❌ Ngoại lệ nghiêm trọng trong quá trình chạy test:', testError);
     totalFailed++;

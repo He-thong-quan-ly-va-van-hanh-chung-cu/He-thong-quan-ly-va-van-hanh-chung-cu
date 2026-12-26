@@ -1,6 +1,6 @@
 # MA TRẬN KIỂM THỬ NGHIỆM THU (ACCEPTANCE TEST MATRIX)
 
-> **Trạng thái hiện tại:** Đã hoàn tất **Prompt 2/10**, **Prompt 3/10** và **Prompt 4/10** — đã xác minh trực tiếp trên PostgreSQL 16 cô lập (`30` bảng, `29` sequences, `31` CHECKs, `90` mã quyền), Shadow DB diff = 0, Zero-Data-Loss upgrade, Dataset (8/8) và Web (13 suites + `tsc` + `vite build`).
+> **Trạng thái hiện tại:** Đã hoàn tất **Prompt 2/10**, **Prompt 3/10**, **Prompt 4/10** và đã triển khai **Prompt 5/10** (**33** bảng, **32** sequences, **37** CHECKs, **104** mã quyền, **31** mục menu, **14** backend unit suites, **12** PG 16 integration suites, **14** web test suites; PG 16 Suite 12/12 xác minh qua GitHub Actions CI).
 > **Mục tiêu:** Đảm bảo mọi chức năng trong lộ trình Prompts 2–10 được kiểm chứng đầy đủ bằng automated tests ở tầng Unit, PostgreSQL 16 Integration (`test_app_user`), Security/RBAC, Business Workflow, Dataset, Frontend và E2E trước khi phát hành.
 
 ---
@@ -9,10 +9,10 @@
 
 | Tầng kiểm thử | Công cụ / Môi trường | Mục tiêu | Kết quả đã xác minh sau Prompt 3/10 |
 | :--- | :--- | :--- | :--- |
-| **1. Backend Unit Tests** | `ts-node`, Node assert | Logic thuần, validator, state machine, Decimal, RBAC resolver | **12 suites — PASS (0 FAIL)** |
-| **2. Backend Integration Tests** | PostgreSQL 16 Docker cô lập + role ít quyền `test_app_user` + Socket.IO thật | Transaction, `FOR UPDATE`, CHECK constraints, migration, API ACL, realtime | **10 suites (496 PASS \| 0 FAIL)** |
+| **1. Backend Unit Tests** | `ts-node`, Node assert | Logic thuần, validator, state machine, Decimal, RBAC resolver | **14 suites — PASS (0 FAIL)** |
+| **2. Backend Integration Tests** | PostgreSQL 16 Docker cô lập + role ít quyền `test_app_user` + Socket.IO thật | Transaction, `FOR UPDATE`, CHECK constraints, migration, API ACL, realtime | **12 suites (Suite 12/12 xác minh qua CI PG 16)** |
 | **3. Dataset Validation & Tests** | `test:dataset` & `validate:dataset` | Dữ liệu sinh nhất quán, không PII, khớp schema & business rules | **8 test suites + 8 checks — PASS** |
-| **4. Web Unit & Contract Tests** | `node:test`, `node:assert/strict` | Helpers, auth vault, demo lockdown, pagination, media upload, single-socket, Emergency/Quote UI | **12 suites — PASS (0 FAIL)** + `tsc` & `vite build` PASS |
+| **4. Web Unit & Contract Tests** | `node:test`, `node:assert/strict` | Helpers, auth vault, demo lockdown, pagination, media upload, single-socket, Emergency/Quote UI, Lifecycle/Documents | **14 suites — PASS (0 FAIL)** + `tsc` & `vite build` PASS |
 | **5. Web Component / DOM Tests** *(mới — từ Prompt 2)* | Vitest + React Testing Library *(bổ sung sau)* | Render form, modal, RBAC menu, validation UX | Chưa có |
 | **6. E2E Scenarios** *(mới — hoàn thiện Prompt 10)* | Playwright | Luồng xuyên suốt cả 8 actor trên trình duyệt thật (desktop & mobile viewport) | Chưa có |
 | **7. Security / Migration Gates** | CI Step 9b, Step 11, secret scan, `npm audit` | Drift schema, ACL ít quyền, không lộ secret, zero-data-loss migration | Đang hoạt động trong `.github/workflows/ci.yml` |

@@ -1,10 +1,11 @@
 import { Request, Response } from 'express';
-import { AuditSeverity, Role, RoomStatus } from '@prisma/client';
+import { AuditSeverity, HouseholdMemberStatus, Role, RoomStatus } from '@prisma/client';
 import prisma from '../../../database/prisma';
 import { sanitizeForLog } from '../../../common/middleware/error-handler';
 import { validateUserIdParam, validateAssignRoomInput } from '../users.validator';
 import { updateUserSocketRoom } from '../../notifications/notifications.socket';
 import { buildAuditContextFromRequest, writeAuditLog } from '../../audit/audit.service';
+import { lockRoomsInOrderTx, recomputeRoomOccupancyTx } from '../../rooms/rooms.occupancy.service';
 
 // =========================================================================
 // SERVICE FUNCTION GÁN VÀ ĐIỀU CHUYỂN CĂN HỘ CHO CƯ DÂN
@@ -67,19 +68,10 @@ export async function assignResidentRoomHandler(req: Request, res: Response) {
 
       // 2. Khóa các phòng liên quan theo thứ tự ID tăng dần để triệt tiêu hoàn toàn nguy cơ deadlock
       const oldRoomId = user.roomId;
-      const roomsToLock = Array.from(
-        new Set([
-          ...(targetRoomId !== null ? [targetRoomId] : []),
-          ...(oldRoomId ? [oldRoomId] : []),
-        ])
-      ).sort((a, b) => a - b);
-
-      for (const rid of roomsToLock) {
-        await tx.$queryRaw`SELECT id FROM "Room" WHERE id = ${rid} FOR UPDATE`;
-      }
+      await lockRoomsInOrderTx(tx, [targetRoomId, oldRoomId]);
 
       // 3. Nếu gán/chuyển phòng mới, đọc và kiểm tra phòng đích
-      let targetRoom: { id: number; roomNumber: string; floor: number; area: number; status: RoomStatus } | null = null;
+      let targetRoom: { id: number; roomNumber: string; floor: number; area: number; status: RoomStatus; isArchived?: boolean } | null = null;
       if (targetRoomId !== null) {
         targetRoom = await tx.room.findUnique({
           where: { id: targetRoomId },
@@ -89,11 +81,16 @@ export async function assignResidentRoomHandler(req: Request, res: Response) {
             floor: true,
             area: true,
             status: true,
+            isArchived: true,
           },
         });
 
         if (!targetRoom) {
           throw new Error('TARGET_ROOM_NOT_FOUND');
+        }
+
+        if (targetRoom.isArchived) {
+          throw new Error('TARGET_ROOM_ARCHIVED');
         }
 
         if (targetRoom.status === RoomStatus.MAINTENANCE) {
@@ -150,41 +147,31 @@ export async function assignResidentRoomHandler(req: Request, res: Response) {
         },
       });
 
-      // 5. Nếu cư dân ĐÃ DUYỆT (isApproved = true), đồng bộ trạng thái phòng đích & phòng cũ
-      if (isApproved) {
-        if (targetRoom && targetRoomId !== null && targetRoom.status === RoomStatus.VACANT) {
-          await tx.room.update({
-            where: { id: targetRoomId },
-            data: { status: RoomStatus.OCCUPIED },
-          });
-          if (updated.room) {
-            updated.room.status = RoomStatus.OCCUPIED;
-          }
-        }
+      // 4.5. Nếu rời khỏi phòng cũ (move-out hoặc transfer), đánh dấu HouseholdMember liên kết là MOVED_OUT
+      if (oldRoomId && oldRoomId !== targetRoomId && typeof (tx as any)?.householdMember?.updateMany === 'function') {
+        await (tx as any).householdMember.updateMany({
+          where: {
+            roomId: oldRoomId,
+            linkedUserId: userId,
+            status: { in: [HouseholdMemberStatus.PENDING_APPROVAL, HouseholdMemberStatus.APPROVED] },
+          },
+          data: {
+            status: HouseholdMemberStatus.MOVED_OUT,
+            moveOutDate: new Date(),
+            activeLinkedUserKey: null,
+          },
+        });
+      }
 
-        if (oldRoomId && oldRoomId !== targetRoomId) {
-          const remainingApproved = await tx.user.count({
-            where: {
-              roomId: oldRoomId,
-              role: Role.RESIDENT,
-              isApproved: true,
-              id: { not: userId },
-            },
-          });
-
-          if (remainingApproved === 0) {
-            const oldRoom = await tx.room.findUnique({
-              where: { id: oldRoomId },
-              select: { id: true, status: true },
-            });
-            if (oldRoom && oldRoom.status !== RoomStatus.MAINTENANCE) {
-              await tx.room.update({
-                where: { id: oldRoomId },
-                data: { status: RoomStatus.VACANT },
-              });
-            }
-          }
+      // 5. Đồng bộ trạng thái phòng đích & phòng cũ qua shared occupancy service
+      if (targetRoomId !== null) {
+        const occTarget = await recomputeRoomOccupancyTx(tx, targetRoomId, { alreadyLocked: true });
+        if (occTarget && updated.room) {
+          updated.room.status = occTarget.status;
         }
+      }
+      if (oldRoomId && oldRoomId !== targetRoomId) {
+        await recomputeRoomOccupancyTx(tx, oldRoomId, { alreadyLocked: true });
       }
 
       await writeAuditLog(
@@ -283,6 +270,14 @@ export async function assignResidentRoomHandler(req: Request, res: Response) {
         success: false,
         data: null,
         message: 'Không tìm thấy căn hộ đích yêu cầu.',
+      });
+    }
+
+    if (error?.message === 'TARGET_ROOM_ARCHIVED') {
+      return res.status(409).json({
+        success: false,
+        data: null,
+        message: 'Không thể gán cư dân vào căn hộ đã lưu trữ.',
       });
     }
 

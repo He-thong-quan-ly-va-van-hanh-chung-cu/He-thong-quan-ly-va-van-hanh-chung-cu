@@ -8,18 +8,20 @@ export const MEDIA_ENDPOINT_PATHS = {
       .join('/')}`,
 } as const;
 
-export type MediaResourceType = 'image' | 'video';
-export type MediaPurpose = 'tickets' | 'materials' | 'announcements' | 'utility_readings';
+export type MediaResourceType = 'image' | 'video' | 'raw';
+export type MediaPurpose = 'tickets' | 'materials' | 'announcements' | 'utility_readings' | 'documents';
 export type UploadStage = 'idle' | 'signing' | 'uploading' | 'confirming' | 'confirmed' | 'error';
 
 export const WEB_MEDIA_LIMITS: Record<MediaResourceType, number> = {
   image: 5 * 1024 * 1024, // 5 MB
   video: 20 * 1024 * 1024, // 20 MB
+  raw: 10 * 1024 * 1024, // 10 MB (PDF documents)
 };
 
 export const ALLOWED_MEDIA_FORMATS: Record<MediaResourceType, readonly string[]> = {
   image: ['jpg', 'jpeg', 'png', 'webp'],
   video: ['mp4', 'mov'],
+  raw: ['pdf'],
 };
 
 export const MIME_TO_MEDIA_INFO: Record<string, { resourceType: MediaResourceType; format: string }> = {
@@ -29,6 +31,7 @@ export const MIME_TO_MEDIA_INFO: Record<string, { resourceType: MediaResourceTyp
   'image/webp': { resourceType: 'image', format: 'webp' },
   'video/mp4': { resourceType: 'video', format: 'mp4' },
   'video/quicktime': { resourceType: 'video', format: 'mov' },
+  'application/pdf': { resourceType: 'raw', format: 'pdf' },
 };
 
 export interface UploadCandidateFile {

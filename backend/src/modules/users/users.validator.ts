@@ -53,6 +53,7 @@ export interface AdminResetPasswordInput {
 export interface ResidentsQuery {
   roomId?: number;
   isApproved?: boolean;
+  isActive?: boolean;
   page: number;
   limit: number;
   search?: string;
@@ -315,17 +316,14 @@ export function validateCreateResidentInput(body: any): ValidationResult<CreateR
     }
   }
 
+  // Bảo mật Prompt 5: Quyền residents.create KHÔNG được phép tự đặt isApproved = true để bỏ qua residents.approve
   let isApproved = false;
   if (body.isApproved !== undefined) {
     if (typeof body.isApproved !== 'boolean') {
       errors.push('Trường isApproved phải là giá trị boolean.');
-    } else {
-      isApproved = body.isApproved;
+    } else if (body.isApproved === true) {
+      errors.push('Tài khoản cư dân tạo mới bắt buộc ở trạng thái chờ duyệt (isApproved=false). Vui lòng phê duyệt qua endpoint riêng có quyền residents.approve.');
     }
-  }
-
-  if (isApproved && roomId === null) {
-    errors.push('Cần chọn căn hộ (roomId) khi phê duyệt ngay tài khoản cư dân.');
   }
 
   if (errors.length > 0) {
@@ -376,6 +374,18 @@ export function validateResidentsQuery(query: any): ValidationResult<ResidentsQu
     }
   }
 
+  let isActive: boolean | undefined;
+  if (q.isActive !== undefined && q.isActive !== '') {
+    const val = String(q.isActive).toLowerCase().trim();
+    if (val === 'true') {
+      isActive = true;
+    } else if (val === 'false') {
+      isActive = false;
+    } else {
+      errors.push("Tham số 'isActive' phải là giá trị boolean ('true' hoặc 'false').");
+    }
+  }
+
   let page = 1;
   if (q.page !== undefined && q.page !== '') {
     const parsedPage = parsePositiveInt(q.page);
@@ -409,7 +419,7 @@ export function validateResidentsQuery(query: any): ValidationResult<ResidentsQu
   return {
     isValid: true,
     errors: [],
-    parsed: { roomId, isApproved, page, limit, search },
+    parsed: { roomId, isApproved, isActive, page, limit, search },
   };
 }
 

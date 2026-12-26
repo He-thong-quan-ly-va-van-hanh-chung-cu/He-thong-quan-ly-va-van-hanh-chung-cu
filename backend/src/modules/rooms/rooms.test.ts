@@ -315,6 +315,7 @@ async function runRoomsTests() {
   const originalFindUnique = prisma.room.findUnique;
   const originalUpdate = prisma.room.update;
   const originalUserCount = prisma.user.count;
+  const originalUserFindMany = prisma.user.findMany;
   const originalUserFindUnique = prisma.user.findUnique;
   const originalTransaction = (prisma as any).$transaction;
   const originalQueryRaw = (prisma as any).$queryRaw;
@@ -445,6 +446,21 @@ async function runRoomsTests() {
       if (roomId === 2) return 0;
       if (roomId === 3) return 1;
       return 0;
+    };
+
+    (prisma.user as any).findMany = async (args: any) => {
+      const where = args?.where || {};
+      const roomIds = Array.isArray(where.roomId?.in)
+        ? where.roomId.in
+        : typeof where.roomId === 'number'
+          ? [where.roomId]
+          : [];
+      const rows: Array<{ id: number; roomId: number }> = [];
+      for (const rid of roomIds) {
+        if (rid === 1) rows.push({ id: 101, roomId: 1 }, { id: 102, roomId: 1 });
+        if (rid === 3) rows.push({ id: 103, roomId: 3 });
+      }
+      return rows;
     };
 
     // -------------------------------------------------------------------------
@@ -742,6 +758,7 @@ async function runRoomsTests() {
     prisma.room.findUnique = originalFindUnique;
     prisma.room.update = originalUpdate;
     prisma.user.count = originalUserCount;
+    prisma.user.findMany = originalUserFindMany;
     prisma.user.findUnique = originalUserFindUnique;
     (prisma as any).$transaction = originalTransaction;
     (prisma as any).$queryRaw = originalQueryRaw;

@@ -18,8 +18,17 @@ interface ResidentsTabSectionProps {
   residentSearchInput: string;
   setResidentSearchInput: (v: string) => void;
   residentRoomFilter: string;
+  residentApprovedFilter: string;
+  setResidentApprovedFilter: (v: string) => void;
+  residentActiveFilter: string;
+  setResidentActiveFilter: (v: string) => void;
+  canApprove: boolean;
+  canRevoke: boolean;
+  canAssignRoom: boolean;
   onResetFilters: () => void;
   onOpenAssignModal: (resident: ResidentItem) => void;
+  onRequestApprove: (resident: ResidentItem) => void;
+  onRequestRevoke: (resident: ResidentItem) => void;
   onRequestMoveOut: (resident: ResidentItem) => void;
   onPageChange: (page: number) => void;
 }
@@ -32,14 +41,27 @@ export const ResidentsTabSection: React.FC<ResidentsTabSectionProps> = ({
   residentSearchInput,
   setResidentSearchInput,
   residentRoomFilter,
+  residentApprovedFilter,
+  setResidentApprovedFilter,
+  residentActiveFilter,
+  setResidentActiveFilter,
+  canApprove,
+  canRevoke,
+  canAssignRoom,
   onResetFilters,
   onOpenAssignModal,
+  onRequestApprove,
+  onRequestRevoke,
   onRequestMoveOut,
   onPageChange,
 }) => {
+  const hasFilters = Boolean(
+    residentSearchInput || residentRoomFilter || residentApprovedFilter || residentActiveFilter
+  );
+
   return (
     <div className="space-y-4">
-      <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col md:flex-row items-stretch md:items-center gap-3">
+      <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col lg:flex-row items-stretch lg:items-center gap-3">
         <div className="relative flex-1">
           <input
             type="text"
@@ -53,7 +75,27 @@ export const ResidentsTabSection: React.FC<ResidentsTabSectionProps> = ({
           </svg>
         </div>
 
-        {(residentSearchInput || residentRoomFilter) && (
+        <select
+          value={residentApprovedFilter}
+          onChange={(e) => setResidentApprovedFilter(e.target.value)}
+          className="px-3 py-2 h-11 text-sm font-medium bg-slate-50 border border-slate-300 rounded-lg outline-none focus:bg-white focus:ring-2 focus:ring-indigo-500 text-slate-700"
+        >
+          <option value="">-- Trạng thái duyệt --</option>
+          <option value="true">Đã phê duyệt</option>
+          <option value="false">Chờ phê duyệt</option>
+        </select>
+
+        <select
+          value={residentActiveFilter}
+          onChange={(e) => setResidentActiveFilter(e.target.value)}
+          className="px-3 py-2 h-11 text-sm font-medium bg-slate-50 border border-slate-300 rounded-lg outline-none focus:bg-white focus:ring-2 focus:ring-indigo-500 text-slate-700"
+        >
+          <option value="">-- Trạng thái TK --</option>
+          <option value="true">Đang hoạt động</option>
+          <option value="false">Đã vô hiệu hóa</option>
+        </select>
+
+        {hasFilters && (
           <Button variant="ghost" size="md" onClick={onResetFilters}>
             Đặt lại
           </Button>
@@ -78,8 +120,9 @@ export const ResidentsTabSection: React.FC<ResidentsTabSectionProps> = ({
                   <th className="px-5 py-4">Họ và Tên</th>
                   <th className="px-5 py-4">Tên Đăng Nhập</th>
                   <th className="px-5 py-4">Căn Hộ</th>
+                  <th className="px-5 py-4">Phê Duyệt</th>
+                  <th className="px-5 py-4">Tài Khoản</th>
                   <th className="px-5 py-4">Số Điện Thoại</th>
-                  <th className="px-5 py-4">Ngày Đăng Ký</th>
                   <th className="px-5 py-4 text-right">Hành Động</th>
                 </tr>
               </thead>
@@ -90,35 +133,45 @@ export const ResidentsTabSection: React.FC<ResidentsTabSectionProps> = ({
                     : resident.roomId
                     ? `Phòng #${resident.roomId}`
                     : 'Chưa gán phòng';
+                  const isActive = resident.isActive !== false;
 
                   return (
                     <tr key={resident.id} className="hover:bg-slate-50/80 transition-colors">
                       <td className="px-5 py-4 font-bold text-slate-900">{resident.fullName}</td>
                       <td className="px-5 py-4 font-mono text-xs text-slate-500">{resident.username}</td>
                       <td className="px-5 py-4">
-                        <Badge variant={resident.room ? 'primary' : 'warning'}>
-                          {roomLabel}
+                        <Badge variant={resident.room ? 'primary' : 'warning'}>{roomLabel}</Badge>
+                      </td>
+                      <td className="px-5 py-4">
+                        <Badge variant={resident.isApproved ? 'success' : 'warning'} dot>
+                          {resident.isApproved ? 'Đã duyệt' : 'Chờ duyệt'}
+                        </Badge>
+                      </td>
+                      <td className="px-5 py-4">
+                        <Badge variant={isActive ? 'info' : 'danger'}>
+                          {isActive ? 'Hoạt động' : 'Vô hiệu hóa'}
                         </Badge>
                       </td>
                       <td className="px-5 py-4">{resident.phone || '-'}</td>
-                      <td className="px-5 py-4 text-xs text-slate-500">
-                        {resident.createdAt ? new Date(resident.createdAt).toLocaleDateString('vi-VN') : '-'}
-                      </td>
                       <td className="px-5 py-4 text-right">
                         <div className="flex flex-wrap items-center justify-end gap-2">
-                          <Button
-                            variant="secondary"
-                            size="sm"
-                            onClick={() => onOpenAssignModal(resident)}
-                          >
-                            {resident.roomId ? 'Đổi phòng' : 'Gán phòng'}
-                          </Button>
-                          {resident.roomId && (
-                            <Button
-                              variant="danger"
-                              size="sm"
-                              onClick={() => onRequestMoveOut(resident)}
-                            >
+                          {!resident.isApproved && isActive && canApprove && (
+                            <Button variant="primary" size="sm" onClick={() => onRequestApprove(resident)}>
+                              Duyệt
+                            </Button>
+                          )}
+                          {resident.isApproved && canRevoke && (
+                            <Button variant="secondary" size="sm" onClick={() => onRequestRevoke(resident)}>
+                              Thu hồi duyệt
+                            </Button>
+                          )}
+                          {canAssignRoom && (
+                            <Button variant="secondary" size="sm" onClick={() => onOpenAssignModal(resident)}>
+                              {resident.roomId ? 'Đổi phòng' : 'Gán phòng'}
+                            </Button>
+                          )}
+                          {resident.roomId && canAssignRoom && (
+                            <Button variant="danger" size="sm" onClick={() => onRequestMoveOut(resident)}>
                               Gỡ phòng
                             </Button>
                           )}

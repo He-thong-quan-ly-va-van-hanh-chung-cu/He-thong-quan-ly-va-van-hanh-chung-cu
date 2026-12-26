@@ -1,36 +1,31 @@
 // =========================================================================
-// BATCH MONTHLY INVOICING (DRY-RUN PREVIEW & EXECUTE)
-// - Chỉ lập cho phòng OCCUPIED trừ khi BuildingConfig.allowBillingNonOccupiedRooms = true
-// - Chỉ dùng FeeTariff ACTIVE đúng hiệu lực & UtilityReading APPROVED chưa gắn hóa đơn
-// - Giao dịch riêng theo từng phòng (không khóa toàn bộ bảng)
+// BATCH MONTHLY INVOICING (DRY-RUN PREVIEW & EXECUTE) — Prompt 4 & 5/10
+// - Loại trừ tuyệt đối căn hộ isArchived=true (kể cả khi allowBillingNonOccupiedRooms=true)
+// - Chỉ lập cho phòng OCCUPIED trừ khi BuildingConfig.allowBillingNonOccupiedRooms=true
+// - Dùng chung buildRoomBatchPlan() cho cả Preview và Execute (tích hợp PER_VEHICLE PARKING)
+// - Giao dịch riêng theo từng phòng có FOR UPDATE trên Room & Vehicle rows để chống race condition
 // - Idempotent qua billingCycleKey & sourceUtilityReadingId @unique
 // =========================================================================
 
 import { Request, Response } from 'express';
 import {
   AuditSeverity,
-  FeeRateBasis,
   FeeTariffStatus,
   InvoiceKind,
   InvoiceLineCategory,
-  InvoiceLineSourceType,
   InvoiceStatus,
   InvoiceWorkflowStatus,
   Prisma,
-  RoomStatus,
-  UtilityMeterType,
   UtilityReadingStatus,
+  VehicleStatus,
 } from '@prisma/client';
 import prisma from '../../../database/prisma';
 import { sanitizeForLog } from '../../../common/middleware/error-handler';
 import { buildAuditContextFromRequest, writeAuditLog } from '../../audit/audit.service';
 import { getOrCreateBuildingConfig } from '../../settings/settings.service';
-import {
-  assertPeriodOpen,
-  roundVndHalfUp,
-  summarizeInvoiceLineItems,
-} from '../../finance/finance.policy';
-import { buildBillingCycleKey, normalizeMonth } from '../invoices.validator';
+import { assertPeriodOpen } from '../../finance/finance.policy';
+import { normalizeMonth } from '../invoices.validator';
+import { buildRoomBatchPlan, getBatchBillingCycleKey } from '../invoices.parking.service';
 
 function periodToBounds(period: string): { start: Date; end: Date } {
   const year = Number(period.slice(0, 4));
@@ -58,133 +53,55 @@ async function findActiveTariff(
   });
 }
 
-async function buildBatchPreviewForRoom(room: any, month: string, tariffs: any[], existingKeys: Set<string>, readingsByRoom: Map<number, any[]>) {
-  const billingCycleKey = buildBillingCycleKey(room.id, month);
-  if (existingKeys.has(billingCycleKey)) {
-    return { eligible: false, roomId: room.id, roomNumber: room.roomNumber, reason: 'ALREADY_BILLED', lines: [], totalAmount: '0.00' };
-  }
-
-  const lines: Array<{
-    category: InvoiceLineCategory;
-    description: string;
-    quantity: Prisma.Decimal;
-    unit: string;
-    unitPrice: Prisma.Decimal;
-    lineTotal: Prisma.Decimal;
-    sourceType: InvoiceLineSourceType;
-    sourceTariffId?: number | null;
-    sourceUtilityReadingId?: number | null;
-  }> = [];
-
-  for (const tariff of tariffs) {
-    if (tariff.category === InvoiceLineCategory.ELECTRIC || tariff.category === InvoiceLineCategory.WATER) {
-      continue;
-    }
-    if (tariff.rateBasis === FeeRateBasis.PER_SQM) {
-      const qty = new Prisma.Decimal(room.area).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
-      const price = new Prisma.Decimal(tariff.unitPrice);
-      const total = roundVndHalfUp(qty.mul(price));
-      if (total.gt(0)) {
-        lines.push({
-          category: tariff.category,
-          description: `${tariff.name} (${month})`,
-          quantity: qty,
-          unit: tariff.unit,
-          unitPrice: price,
-          lineTotal: total,
-          sourceType: InvoiceLineSourceType.TARIFF,
-          sourceTariffId: tariff.id,
-        });
-      }
-    } else if (tariff.rateBasis === FeeRateBasis.FIXED) {
-      const price = roundVndHalfUp(tariff.unitPrice);
-      if (price.gt(0)) {
-        lines.push({
-          category: tariff.category,
-          description: `${tariff.name} (${month})`,
-          quantity: new Prisma.Decimal('1.00'),
-          unit: tariff.unit,
-          unitPrice: price,
-          lineTotal: price,
-          sourceType: InvoiceLineSourceType.TARIFF,
-          sourceTariffId: tariff.id,
-        });
-      }
-    }
-  }
-
-  const roomReadings = readingsByRoom.get(room.id) || [];
-  for (const reading of roomReadings) {
-    const category =
-      reading.meter.type === UtilityMeterType.ELECTRIC
-        ? InvoiceLineCategory.ELECTRIC
-        : InvoiceLineCategory.WATER;
-    const tariff = tariffs.find((t) => t.category === category);
-    if (!tariff) continue;
-    const qty = new Prisma.Decimal(reading.consumption).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
-    const price = new Prisma.Decimal(tariff.unitPrice);
-    const total = roundVndHalfUp(qty.mul(price));
-    if (total.gt(0)) {
-      lines.push({
-        category,
-        description: `${category === InvoiceLineCategory.ELECTRIC ? 'Tiền điện' : 'Tiền nước'} ${month} (ĐH ${reading.meter.meterSerial}: ${reading.previousReading}→${reading.currentReading})`,
-        quantity: qty,
-        unit: reading.meter.unit,
-        unitPrice: price,
-        lineTotal: total,
-        sourceType: InvoiceLineSourceType.UTILITY_READING,
-        sourceTariffId: tariff.id,
-        sourceUtilityReadingId: reading.id,
-      });
-    }
-  }
-
-  if (lines.length === 0) {
-    return { eligible: false, roomId: room.id, roomNumber: room.roomNumber, reason: 'NO_BILLABLE_ITEMS', lines: [], totalAmount: '0.00' };
-  }
-
-  const summary = summarizeInvoiceLineItems(lines);
-  return {
-    eligible: true,
-    roomId: room.id,
-    roomNumber: room.roomNumber,
-    reason: null,
-    lines,
-    summary,
-    totalAmount: summary.totalAmount.toFixed(2),
-  };
-}
-
-async function prepareBatch(monthRaw: unknown) {
+async function prepareBatchContext(monthRaw: unknown) {
   const month = normalizeMonth(monthRaw);
   await assertPeriodOpen(month);
   const { start, end } = periodToBounds(month);
   const cfg = await getOrCreateBuildingConfig();
   const allowNonOccupied = Boolean(cfg?.allowBillingNonOccupiedRooms);
 
-  const [rooms, existingInvoices, mgmtTariff, parkTariff, elecTariff, waterTariff, approvedReadings] = await Promise.all([
-    prisma.room.findMany({ orderBy: [{ floor: 'asc' }, { roomNumber: 'asc' }] }),
-    prisma.invoice.findMany({
-      where: { month, invoiceKind: InvoiceKind.MONTHLY },
-      select: { billingCycleKey: true },
-    }),
-    findActiveTariff(InvoiceLineCategory.MANAGEMENT, start, end, prisma),
-    findActiveTariff(InvoiceLineCategory.PARKING, start, end, prisma),
-    findActiveTariff(InvoiceLineCategory.ELECTRIC, start, end, prisma),
-    findActiveTariff(InvoiceLineCategory.WATER, start, end, prisma),
-    prisma.utilityReading.findMany({
-      where: {
-        period: month,
-        status: UtilityReadingStatus.APPROVED,
-        invoiceLineItem: { is: null },
-        meter: { roomId: { not: null } },
-      },
-      include: { meter: true },
-    }),
-  ]);
+  const [rooms, existingInvoices, mgmtTariff, parkTariff, elecTariff, waterTariff, approvedReadings, vehicles] =
+    await Promise.all([
+      prisma.room.findMany({ orderBy: [{ floor: 'asc' }, { roomNumber: 'asc' }] }),
+      prisma.invoice.findMany({
+        where: { month, invoiceKind: InvoiceKind.MONTHLY },
+        select: { billingCycleKey: true },
+      }),
+      findActiveTariff(InvoiceLineCategory.MANAGEMENT, start, end, prisma),
+      findActiveTariff(InvoiceLineCategory.PARKING, start, end, prisma),
+      findActiveTariff(InvoiceLineCategory.ELECTRIC, start, end, prisma),
+      findActiveTariff(InvoiceLineCategory.WATER, start, end, prisma),
+      prisma.utilityReading.findMany({
+        where: {
+          period: month,
+          status: UtilityReadingStatus.APPROVED,
+          invoiceLineItem: { is: null },
+          meter: { roomId: { not: null } },
+        },
+        include: { meter: true },
+      }),
+      typeof (prisma as any).vehicle?.findMany === 'function'
+        ? (prisma as any).vehicle.findMany({
+            where: {
+              status: { in: [VehicleStatus.APPROVED, VehicleStatus.REVOKED] },
+              approvedAt: { not: null },
+            },
+            select: {
+              id: true,
+              roomId: true,
+              vehicleType: true,
+              status: true,
+              approvedAt: true,
+              effectiveFrom: true,
+              revokedAt: true,
+            },
+          })
+        : Promise.resolve([]),
+    ]);
 
   const tariffs = [mgmtTariff, parkTariff, elecTariff, waterTariff].filter(Boolean);
   const existingKeys = new Set(existingInvoices.map((i) => i.billingCycleKey).filter(Boolean) as string[]);
+
   const readingsByRoom = new Map<number, any[]>();
   for (const r of approvedReadings) {
     if (!r.meter.roomId) continue;
@@ -193,25 +110,48 @@ async function prepareBatch(monthRaw: unknown) {
     readingsByRoom.set(r.meter.roomId, arr);
   }
 
+  const vehiclesByRoom = new Map<number, any[]>();
+  for (const v of vehicles) {
+    const arr = vehiclesByRoom.get(v.roomId) || [];
+    arr.push(v);
+    vehiclesByRoom.set(v.roomId, arr);
+  }
+
   const eligible: any[] = [];
   const skipped: any[] = [];
 
   for (const room of rooms) {
-    if (!allowNonOccupied && room.status !== RoomStatus.OCCUPIED) {
-      skipped.push({ roomId: room.id, roomNumber: room.roomNumber, reason: `ROOM_STATUS_${room.status}` });
-      continue;
-    }
-    const plan = await buildBatchPreviewForRoom(room, month, tariffs, existingKeys, readingsByRoom);
+    const key = getBatchBillingCycleKey(room.id, month);
+    const plan = buildRoomBatchPlan({
+      room,
+      month,
+      periodStart: start,
+      periodEnd: end,
+      tariffs,
+      alreadyBilled: existingKeys.has(key),
+      allowNonOccupied,
+      roomReadings: readingsByRoom.get(room.id) || [],
+      roomVehicles: vehiclesByRoom.get(room.id) || [],
+    });
     if (plan.eligible) eligible.push(plan);
-    else skipped.push({ roomId: room.id, roomNumber: room.roomNumber, reason: plan.reason });
+    else skipped.push({ roomId: plan.roomId, roomNumber: plan.roomNumber, reason: plan.reason });
   }
 
-  return { month, allowNonOccupied, eligible, skipped, activeTariffCount: tariffs.length };
+  return {
+    month,
+    periodStart: start,
+    periodEnd: end,
+    allowNonOccupied,
+    tariffs,
+    eligible,
+    skipped,
+    activeTariffCount: tariffs.length,
+  };
 }
 
 export async function previewBatchMonthlyInvoicesHandler(req: Request, res: Response) {
   try {
-    const prep = await prepareBatch(req.body?.month || req.query?.month);
+    const prep = await prepareBatchContext(req.body?.month || req.query?.month);
     return res.status(200).json({
       success: true,
       data: {
@@ -224,6 +164,9 @@ export async function previewBatchMonthlyInvoicesHandler(req: Request, res: Resp
           roomId: e.roomId,
           roomNumber: e.roomNumber,
           lineCount: e.lines.length,
+          vehicleCount: e.vehicleCount,
+          parkingFee: e.parkingFee,
+          parkingTariffName: e.parkingTariffName,
           totalAmount: e.totalAmount,
         })),
         skippedRooms: prep.skipped,
@@ -240,8 +183,10 @@ export async function previewBatchMonthlyInvoicesHandler(req: Request, res: Resp
 
 export async function executeBatchMonthlyInvoicesHandler(req: Request, res: Response) {
   try {
-    const prep = await prepareBatch(req.body?.month);
-    const dueDate = req.body?.dueDate ? new Date(req.body.dueDate) : new Date(Date.UTC(Number(prep.month.slice(0, 4)), Number(prep.month.slice(5, 7)) - 1, 15, 23, 59, 59));
+    const prep = await prepareBatchContext(req.body?.month);
+    const dueDate = req.body?.dueDate
+      ? new Date(req.body.dueDate)
+      : new Date(Date.UTC(Number(prep.month.slice(0, 4)), Number(prep.month.slice(5, 7)) - 1, 15, 23, 59, 59));
     if (Number.isNaN(dueDate.getTime())) {
       return res.status(400).json({ success: false, data: null, message: 'Hạn nộp tiền (dueDate) không hợp lệ.' });
     }
@@ -251,32 +196,95 @@ export async function executeBatchMonthlyInvoicesHandler(req: Request, res: Resp
     const failed: any[] = [];
     const skipped = [...prep.skipped];
 
-    for (const plan of prep.eligible) {
-      const billingCycleKey = buildBillingCycleKey(plan.roomId, prep.month);
+    for (const previewPlan of prep.eligible) {
+      const billingCycleKey = getBatchBillingCycleKey(previewPlan.roomId, prep.month);
       try {
-        const inv = await prisma.$transaction(async (tx) => {
+        const outcome = await prisma.$transaction(async (tx) => {
           await assertPeriodOpen(prep.month, tx);
+
+          // Khóa hàng Room và toàn bộ Vehicle của phòng để chống concurrent archive/revoke/approve race
+          if (typeof (tx as any).$queryRaw === 'function') {
+            await tx.$queryRaw`SELECT id, status, "isArchived" FROM "Room" WHERE id = ${previewPlan.roomId} FOR UPDATE`;
+            await tx.$queryRaw`SELECT id FROM "Vehicle" WHERE "roomId" = ${previewPlan.roomId} ORDER BY id ASC FOR UPDATE`;
+          }
+
+          const liveRoom = await tx.room.findUnique({ where: { id: previewPlan.roomId } });
+          if (!liveRoom) {
+            return { skippedReason: 'ROOM_NOT_FOUND' as string, inv: null, plan: null };
+          }
+
+          const existing = await tx.invoice.findUnique({
+            where: { billingCycleKey },
+            select: { id: true },
+          });
+
+          const [liveReadings, liveVehicles] = await Promise.all([
+            tx.utilityReading.findMany({
+              where: {
+                period: prep.month,
+                status: UtilityReadingStatus.APPROVED,
+                invoiceLineItem: { is: null },
+                meter: { roomId: liveRoom.id },
+              },
+              include: { meter: true },
+            }),
+            typeof (tx as any).vehicle?.findMany === 'function'
+              ? (tx as any).vehicle.findMany({
+                  where: {
+                    roomId: liveRoom.id,
+                    status: { in: [VehicleStatus.APPROVED, VehicleStatus.REVOKED] },
+                    approvedAt: { not: null },
+                  },
+                  select: {
+                    id: true,
+                    roomId: true,
+                    vehicleType: true,
+                    status: true,
+                    approvedAt: true,
+                    effectiveFrom: true,
+                    revokedAt: true,
+                  },
+                })
+              : Promise.resolve([]),
+          ]);
+
+          const livePlan = buildRoomBatchPlan({
+            room: liveRoom,
+            month: prep.month,
+            periodStart: prep.periodStart,
+            periodEnd: prep.periodEnd,
+            tariffs: prep.tariffs,
+            alreadyBilled: Boolean(existing),
+            allowNonOccupied: prep.allowNonOccupied,
+            roomReadings: liveReadings,
+            roomVehicles: liveVehicles,
+          });
+
+          if (!livePlan.eligible || !livePlan.summary) {
+            return { skippedReason: livePlan.reason || 'NOT_ELIGIBLE', inv: null, plan: livePlan };
+          }
+
           const createdInv = await tx.invoice.create({
             data: {
-              roomId: plan.roomId,
+              roomId: livePlan.roomId,
               month: prep.month,
               invoiceKind: InvoiceKind.MONTHLY,
               workflowStatus: InvoiceWorkflowStatus.DRAFT,
               billingCycleKey,
-              managementFee: plan.summary.managementFee,
-              parkingFee: plan.summary.parkingFee,
-              waterFee: plan.summary.waterFee,
-              electricFee: plan.summary.electricFee,
-              repairFee: plan.summary.repairFee,
-              otherFee: plan.summary.otherFee,
+              managementFee: livePlan.summary.managementFee,
+              parkingFee: livePlan.summary.parkingFee,
+              waterFee: livePlan.summary.waterFee,
+              electricFee: livePlan.summary.electricFee,
+              repairFee: livePlan.summary.repairFee,
+              otherFee: livePlan.summary.otherFee,
               adjustmentTotal: new Prisma.Decimal('0.00'),
-              totalAmount: plan.summary.totalAmount,
+              totalAmount: livePlan.summary.totalAmount,
               paidAmount: new Prisma.Decimal('0.00'),
               dueDate,
               status: InvoiceStatus.UNPAID,
               createdById: req.user!.id,
               lineItems: {
-                create: plan.lines.map((l: any) => ({
+                create: livePlan.lines.map((l) => ({
                   category: l.category,
                   description: l.description,
                   quantity: l.quantity,
@@ -286,6 +294,7 @@ export async function executeBatchMonthlyInvoicesHandler(req: Request, res: Resp
                   sourceType: l.sourceType,
                   sourceTariffId: l.sourceTariffId ?? null,
                   sourceUtilityReadingId: l.sourceUtilityReadingId ?? null,
+                  snapshotMeta: l.snapshotMeta ?? undefined,
                 })),
               },
             },
@@ -298,19 +307,41 @@ export async function executeBatchMonthlyInvoicesHandler(req: Request, res: Resp
               entityType: 'Invoice',
               entityId: createdInv.id,
               severity: AuditSeverity.INFO,
-              afterData: { roomId: plan.roomId, month: prep.month, totalAmount: plan.totalAmount },
+              afterData: {
+                roomId: livePlan.roomId,
+                month: prep.month,
+                vehicleCount: livePlan.vehicleCount,
+                parkingFee: livePlan.parkingFee,
+                totalAmount: livePlan.totalAmount,
+              },
             },
             tx
           );
-          return createdInv;
+
+          return { skippedReason: null, inv: createdInv, plan: livePlan };
         });
 
-        created.push({ invoiceId: inv.id, roomId: plan.roomId, roomNumber: plan.roomNumber, totalAmount: plan.totalAmount });
+        if (outcome.skippedReason || !outcome.inv || !outcome.plan) {
+          skipped.push({
+            roomId: previewPlan.roomId,
+            roomNumber: previewPlan.roomNumber,
+            reason: outcome.skippedReason || 'SKIPPED',
+          });
+        } else {
+          created.push({
+            invoiceId: outcome.inv.id,
+            roomId: outcome.plan.roomId,
+            roomNumber: outcome.plan.roomNumber,
+            vehicleCount: outcome.plan.vehicleCount,
+            parkingFee: outcome.plan.parkingFee,
+            totalAmount: outcome.plan.totalAmount,
+          });
+        }
       } catch (roomErr: any) {
         if (roomErr?.code === 'P2002') {
-          skipped.push({ roomId: plan.roomId, roomNumber: plan.roomNumber, reason: 'ALREADY_BILLED_RACE' });
+          skipped.push({ roomId: previewPlan.roomId, roomNumber: previewPlan.roomNumber, reason: 'ALREADY_BILLED_RACE' });
         } else {
-          failed.push({ roomId: plan.roomId, roomNumber: plan.roomNumber, error: String(roomErr?.message || 'Lỗi tạo hóa đơn') });
+          failed.push({ roomId: previewPlan.roomId, roomNumber: previewPlan.roomNumber, error: String(roomErr?.message || 'Lỗi tạo hóa đơn') });
         }
       }
     }
