@@ -8,7 +8,7 @@ import {
   DELIVERY_TYPE_BY_PURPOSE,
   MEDIA_LIMITS,
 } from '../media.config';
-import { SignatureRequestInput, ConfirmRequestInput } from '../media.validator';
+import { SignatureRequestInput, ConfirmRequestInput, isValidCloudinaryUrl } from '../media.validator';
 import {
   UploadIntentPayload,
   SignatureResponseData,
@@ -66,6 +66,7 @@ export async function createUploadSignature(
     public_id: publicId,
     timestamp,
     overwrite: false,
+    allowed_formats: limits.ALLOWED_FORMATS.join(','),
     tags,
     context,
   };
@@ -81,6 +82,7 @@ export async function createUploadSignature(
     userId: currentUser.id,
     userRole: currentUser.role,
     purpose,
+    cloudName: config.cloudName,
     ticketId,
     publicId,
     folder,
@@ -150,7 +152,10 @@ export async function confirmUploadedAsset(
   );
 
   // 2. Xác minh cấu hình Cloudinary và khởi tạo client để truy vấn Admin API
-  requireCloudinaryConfig();
+  const config = requireCloudinaryConfig();
+  if (intent.cloudName && intent.cloudName !== config.cloudName) {
+    throw new Error('MISMATCHED_CLOUD_NAME: Intent Token không khớp với cấu hình Cloudinary hiện tại của máy chủ.');
+  }
   const cloudinary = initCloudinaryClient();
 
   // 3. Truy vấn trực tiếp Cloudinary Admin API theo đúng deliveryType đã ký
@@ -180,8 +185,33 @@ export async function confirmUploadedAsset(
     throw new Error('ASSET_NOT_FOUND: Không tìm thấy tài sản trên Cloudinary.');
   }
 
+  // 3B. Xác minh chặt chẽ cloud_name, public_id, resource_type và type từ Cloudinary Admin API
+  if (
+    resource.public_id &&
+    resource.public_id !== intent.publicId &&
+    resource.public_id !== expectedFullPublicId
+  ) {
+    throw new Error('MISMATCHED_PUBLIC_ID: public_id trả về từ Cloudinary không khớp với Intent Token.');
+  }
+  if (resource.resource_type && String(resource.resource_type).toLowerCase() !== resourceType) {
+    throw new Error('MISMATCHED_RESOURCE_TYPE: Loại tài nguyên thực tế trên Cloudinary không khớp với chính sách đã cấp.');
+  }
+  if (resource.type && String(resource.type).toLowerCase() !== verifiedDeliveryType) {
+    throw new Error('MISMATCHED_DELIVERY_TYPE: Chế độ lưu trữ (deliveryType) thực tế trên Cloudinary không khớp với chính sách.');
+  }
+  if (!resource.secure_url || !isValidCloudinaryUrl(String(resource.secure_url), config.cloudName)) {
+    throw new Error('INVALID_CLOUD_URL: Đường dẫn secure_url từ Cloudinary không khớp cloud_name máy chủ.');
+  }
+
   const actualBytes = Number(resource.bytes);
-  const actualFormat = String(resource.format || '').toLowerCase();
+  let actualFormat = String(resource.format || '').trim().toLowerCase();
+  if (!actualFormat && resourceType === 'raw') {
+    const candidatePath = String(resource.public_id || resource.secure_url || '').split('?')[0];
+    const extMatch = /\.([a-zA-Z0-9]+)$/.exec(candidatePath);
+    if (extMatch) {
+      actualFormat = extMatch[1].toLowerCase();
+    }
+  }
 
   // 4. Kiểm tra giới hạn dung lượng thực tế (chặn 0 byte / NaN / vượt hạn mức)
   if (!Number.isInteger(actualBytes) || actualBytes <= 0 || actualBytes > intent.maxBytes) {

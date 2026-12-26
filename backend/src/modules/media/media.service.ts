@@ -13,6 +13,8 @@ export {
   verifyUtilityReadingMediaOwnership,
   verifyDocumentMediaOwnership,
   verifyAssetMediaOwnership,
+  verifyChecklistEvidenceMedia,
+  verifySecurityLogMedia,
 } from './services/media-permission.service';
 export {
   createUploadSignature,

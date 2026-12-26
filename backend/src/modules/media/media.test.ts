@@ -424,7 +424,7 @@ async function runMediaUnitTests() {
     (cloudinary.api as any).resource = async (publicId: string) => {
       return {
         public_id: publicId,
-        secure_url: `https://res.cloudinary.com/test/${publicId}.png`,
+        secure_url: `https://res.cloudinary.com/apartment_cloud_test/image/authenticated/${publicId}.png`,
         bytes: 8 * 1024 * 1024, // 8 MB (Vượt trần 5 MB)
         format: 'png',
       };
@@ -451,7 +451,7 @@ async function runMediaUnitTests() {
     (cloudinary.api as any).resource = async (publicId: string) => {
       return {
         public_id: publicId,
-        secure_url: `https://res.cloudinary.com/test/${publicId}.exe`,
+        secure_url: `https://res.cloudinary.com/apartment_cloud_test/image/authenticated/${publicId}.exe`,
         bytes: 500 * 1024,
         format: 'exe', // Định dạng cấm
       };
@@ -1255,6 +1255,127 @@ async function runMediaUnitTests() {
           !validateConfirmRequest({ publicId: 'tickets/a', intentToken: 'tok', bytes: true as any }).isValid,
         'validateConfirmRequest chặn bytes không hữu hạn (Infinity) hoặc kiểu boolean'
       );
+
+      // Prompt 8: Chặn ticketId trên non-ticket purpose (documents / assets)
+      check(
+        !validateSignatureRequest({ purpose: 'documents', resourceType: 'raw', ticketId: 10 }).isValid &&
+          !validateSignatureRequest({ purpose: 'assets', resourceType: 'image', ticketId: 10 }).isValid,
+        'Prompt 8: Chặn gửi ticketId trên các purpose không phải tickets/materials'
+      );
+
+      // Prompt 8: Recoverable cleanup (DELETE_FAILED + retry, announcements protected, không đổi isConfirmed=false)
+      let failedUpdateData: any = null;
+      const retryMockPrisma = {
+        mediaAsset: {
+          findMany: async () => [
+            {
+              id: 77,
+              publicId: 'apartment/documents/orphan_doc',
+              url: 'https://res.cloudinary.com/apartment_cloud_test/raw/authenticated/orphan_doc.pdf',
+              purpose: 'documents',
+              resourceType: 'raw',
+              deliveryType: 'authenticated',
+              ticketId: null,
+              assetId: null,
+              cleanupStatus: 'AVAILABLE',
+              cleanupAttempts: 0,
+              createdAt: new Date(Date.now() - 48 * 3600 * 1000),
+            },
+            {
+              id: 88,
+              publicId: 'apartment/announcements/banner',
+              url: 'https://res.cloudinary.com/apartment_cloud_test/image/upload/banner.png',
+              purpose: 'announcements',
+              resourceType: 'image',
+              deliveryType: 'upload',
+              ticketId: null,
+              assetId: null,
+              cleanupStatus: 'AVAILABLE',
+              cleanupAttempts: 0,
+              createdAt: new Date(Date.now() - 48 * 3600 * 1000),
+            },
+          ],
+          updateMany: async ({ data }: any) => {
+            if (data.cleanupStatus === 'DELETE_FAILED') failedUpdateData = data;
+            if ('isConfirmed' in data) {
+              throw new Error('Cleanup MUST NOT flip isConfirmed=false');
+            }
+            return { count: 1 };
+          },
+          deleteMany: async () => ({ count: 1 }),
+        },
+      };
+      const failRes = await reconcileOrphanedMediaAssets({
+        dryRun: false,
+        prismaClient: retryMockPrisma,
+        destroyFn: async () => {
+          throw new Error('Transient Cloudinary timeout');
+        },
+        logger: () => {},
+      });
+      check(
+        failRes.protectedCount === 1 &&
+          failRes.failedCount === 1 &&
+          failedUpdateData?.cleanupStatus === 'DELETE_FAILED' &&
+          failedUpdateData?.cleanupAttempts === 1 &&
+          Boolean(failedUpdateData?.cleanupRetryAfter),
+        'Prompt 8: Cleanup bảo vệ announcements, không sửa isConfirmed=false và chuyển DELETE_FAILED retryable khi lỗi mạng'
+      );
+
+      // Prompt 8: Raw PDF confirm derives format from public_id when Cloudinary returns empty format
+      const prevRes = cloudinary.api.resource;
+      const prevMem = process.env.MEDIA_ALLOW_IN_MEMORY_FALLBACK;
+      process.env.MEDIA_ALLOW_IN_MEMORY_FALLBACK = 'true';
+      const pdfTok = generateIntentToken({
+        userId: 901,
+        userRole: Role.STAFF,
+        purpose: 'documents',
+        cloudName: 'apartment_cloud_test',
+        publicId: 'doc_u901_test.pdf',
+        folder: 'apartment/documents',
+        resourceType: 'raw',
+        deliveryType: 'authenticated',
+        allowedFormats: ['pdf'],
+        maxBytes: 10 * 1024 * 1024,
+        timestamp: Math.floor(Date.now() / 1000),
+        exp: Math.floor(Date.now() / 1000) + 900,
+      });
+      (cloudinary.api as any).resource = async () => ({
+        public_id: 'apartment/documents/doc_u901_test.pdf',
+        secure_url: 'https://res.cloudinary.com/apartment_cloud_test/raw/authenticated/apartment/documents/doc_u901_test.pdf',
+        resource_type: 'raw',
+        type: 'authenticated',
+        bytes: 12000,
+        format: '',
+      });
+      const pdfConfirmed = await confirmUploadedAsset(
+        { id: 901, role: Role.STAFF, department: StaffDepartment.OPERATIONS },
+        { publicId: 'apartment/documents/doc_u901_test.pdf', intentToken: pdfTok, resourceType: 'raw' }
+      );
+      check(pdfConfirmed.format === 'pdf', 'Prompt 8: Raw PDF confirm suy luận đúng format=pdf khi Cloudinary trả format rỗng');
+
+      // Wrong cloud_name on secure_url rejected
+      (cloudinary.api as any).resource = async () => ({
+        public_id: 'apartment/documents/doc_u901_test.pdf',
+        secure_url: 'https://res.cloudinary.com/WRONG_CLOUD/raw/authenticated/apartment/documents/doc_u901_test.pdf',
+        resource_type: 'raw',
+        type: 'authenticated',
+        bytes: 12000,
+        format: 'pdf',
+      });
+      let wrongCloudBlocked = false;
+      try {
+        await confirmUploadedAsset(
+          { id: 901, role: Role.STAFF, department: StaffDepartment.OPERATIONS },
+          { publicId: 'apartment/documents/doc_u901_test.pdf', intentToken: pdfTok, resourceType: 'raw' }
+        );
+      } catch (e: any) {
+        wrongCloudBlocked = String(e?.message || '').includes('INVALID_CLOUD_URL');
+      }
+      check(wrongCloudBlocked, 'Prompt 8: Từ chối secure_url sai cloud_name từ Cloudinary Admin API');
+      (cloudinary.api as any).resource = prevRes;
+      if (prevMem !== undefined) process.env.MEDIA_ALLOW_IN_MEMORY_FALLBACK = prevMem;
+      else delete process.env.MEDIA_ALLOW_IN_MEMORY_FALLBACK;
     } finally {
       if (origAllowInMemory !== undefined) process.env.MEDIA_ALLOW_IN_MEMORY_FALLBACK = origAllowInMemory;
       else delete process.env.MEDIA_ALLOW_IN_MEMORY_FALLBACK;

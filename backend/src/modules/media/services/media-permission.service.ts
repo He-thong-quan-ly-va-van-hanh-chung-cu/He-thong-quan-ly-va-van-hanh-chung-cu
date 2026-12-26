@@ -155,6 +155,18 @@ export async function verifyTicketMediaOwnership(options: {
     dbQuerySucceeded = true;
 
     if (asset) {
+      if ((asset as any).cleanupStatus && (asset as any).cleanupStatus !== 'AVAILABLE') {
+        return {
+          isValid: false,
+          error: 'Tệp đính kèm đang trong quá trình dọn dẹp hoặc không còn khả dụng.',
+        };
+      }
+      if (asset.assetId !== null && asset.assetId !== undefined) {
+        return {
+          isValid: false,
+          error: 'Tệp đính kèm đang liên kết với tài sản tòa nhà, không thể gắn vào phiếu sự cố.',
+        };
+      }
       if (asset.uploaderId !== userId) {
         return {
           isValid: false,
@@ -256,15 +268,17 @@ export async function verifyUtilityReadingMediaOwnership(options: {
       purpose: true,
       resourceType: true,
       isConfirmed: true,
+      cleanupStatus: true,
       ticketId: true,
+      assetId: true,
     },
   });
 
   if (!asset) {
     return { isValid: false, error: 'Không tìm thấy ảnh minh chứng đồng hồ đã xác minh trên hệ thống.' };
   }
-  if (!asset.isConfirmed) {
-    return { isValid: false, error: 'Ảnh minh chứng đồng hồ chưa hoàn tất xác nhận (/api/media/confirm).' };
+  if (!asset.isConfirmed || (asset.cleanupStatus && asset.cleanupStatus !== 'AVAILABLE')) {
+    return { isValid: false, error: 'Ảnh minh chứng đồng hồ chưa hoàn tất xác nhận hoặc đang được dọn dẹp.' };
   }
   if (asset.purpose !== 'utility_readings') {
     return { isValid: false, error: 'Tệp đính kèm không thuộc mục đích minh chứng chỉ số điện/nước (utility_readings).' };
@@ -275,8 +289,8 @@ export async function verifyUtilityReadingMediaOwnership(options: {
   if (asset.uploaderId !== options.userId) {
     return { isValid: false, error: 'Bạn không được phép dùng ảnh minh chứng do người dùng khác tải lên.' };
   }
-  if (asset.ticketId !== null) {
-    return { isValid: false, error: 'Tệp đính kèm này đang liên kết với phiếu sự cố, không thể dùng làm ảnh chỉ số đồng hồ.' };
+  if (asset.ticketId !== null || (asset.assetId !== null && asset.assetId !== undefined)) {
+    return { isValid: false, error: 'Tệp đính kèm này đang liên kết với thực thể khác, không thể dùng làm ảnh chỉ số đồng hồ.' };
   }
 
   return { isValid: true, assetId: asset.id };
@@ -306,15 +320,17 @@ export async function verifyDocumentMediaOwnership(options: {
       purpose: true,
       resourceType: true,
       isConfirmed: true,
+      cleanupStatus: true,
       ticketId: true,
+      assetId: true,
     },
   });
 
   if (!asset) {
     return { isValid: false, error: 'Không tìm thấy tệp tài liệu đã xác minh trên hệ thống.' };
   }
-  if (!asset.isConfirmed) {
-    return { isValid: false, error: 'Tệp tài liệu chưa hoàn tất xác nhận (/api/media/confirm).' };
+  if (!asset.isConfirmed || (asset.cleanupStatus && asset.cleanupStatus !== 'AVAILABLE')) {
+    return { isValid: false, error: 'Tệp tài liệu chưa hoàn tất xác nhận hoặc đang được dọn dẹp.' };
   }
   if (asset.purpose !== 'documents') {
     return { isValid: false, error: 'Tệp đính kèm không thuộc mục đích tài liệu tòa nhà (documents).' };
@@ -322,8 +338,8 @@ export async function verifyDocumentMediaOwnership(options: {
   if (!['raw', 'image'].includes(asset.resourceType)) {
     return { isValid: false, error: 'Tài liệu tòa nhà chỉ chấp nhận tệp PDF (raw) hoặc ảnh (image).' };
   }
-  if (asset.ticketId !== null) {
-    return { isValid: false, error: 'Tệp này đang liên kết với phiếu sự cố, không thể gắn vào tài liệu tòa nhà.' };
+  if (asset.ticketId !== null || (asset.assetId !== null && asset.assetId !== undefined)) {
+    return { isValid: false, error: 'Tệp này đang liên kết với thực thể khác, không thể gắn vào tài liệu tòa nhà.' };
   }
   if (!options.allowExistingSharedByPermission && asset.uploaderId !== options.userId) {
     return { isValid: false, error: 'Bạn không được phép sử dụng tệp tài liệu do người dùng khác tải lên.' };
@@ -356,15 +372,17 @@ export async function verifyAssetMediaOwnership(options: {
       purpose: true,
       resourceType: true,
       isConfirmed: true,
+      cleanupStatus: true,
       ticketId: true,
+      assetId: true,
     },
   });
 
   if (!asset) {
     return { isValid: false, error: 'Không tìm thấy ảnh tài sản đã xác minh trên hệ thống.' };
   }
-  if (!asset.isConfirmed) {
-    return { isValid: false, error: 'Ảnh tài sản chưa hoàn tất xác nhận (/api/media/confirm).' };
+  if (!asset.isConfirmed || (asset.cleanupStatus && asset.cleanupStatus !== 'AVAILABLE')) {
+    return { isValid: false, error: 'Ảnh tài sản chưa hoàn tất xác nhận hoặc đang được dọn dẹp.' };
   }
   if (asset.purpose !== 'assets') {
     return { isValid: false, error: 'Tệp đính kèm không thuộc mục đích ảnh tài sản (assets).' };
@@ -372,8 +390,8 @@ export async function verifyAssetMediaOwnership(options: {
   if (asset.resourceType !== 'image') {
     return { isValid: false, error: 'Ảnh tài sản chỉ chấp nhận tệp ảnh (image).' };
   }
-  if (asset.ticketId !== null) {
-    return { isValid: false, error: 'Tệp này đang liên kết với phiếu sự cố, không thể gắn vào tài sản.' };
+  if (asset.ticketId !== null || (asset.assetId !== null && asset.assetId !== undefined)) {
+    return { isValid: false, error: 'Tệp này đang liên kết với thực thể khác, không thể gắn vào tài sản mới.' };
   }
   if (!options.allowExistingSharedByPermission && asset.uploaderId !== options.userId) {
     return { isValid: false, error: 'Bạn không được phép sử dụng ảnh tài sản do người dùng khác tải lên.' };
@@ -397,13 +415,17 @@ export async function verifyChecklistEvidenceMedia(options: {
   }
   const asset = await client.mediaAsset.findUnique({
     where: { id: options.mediaAssetId },
-    select: { id: true, uploaderId: true, purpose: true, resourceType: true, isConfirmed: true, ticketId: true },
+    select: { id: true, uploaderId: true, purpose: true, resourceType: true, isConfirmed: true, cleanupStatus: true, ticketId: true, assetId: true },
   });
   if (!asset) return { isValid: false, error: 'Không tìm thấy ảnh minh chứng checklist đã xác minh.' };
-  if (!asset.isConfirmed) return { isValid: false, error: 'Ảnh minh chứng checklist chưa xác nhận (/api/media/confirm).' };
+  if (!asset.isConfirmed || (asset.cleanupStatus && asset.cleanupStatus !== 'AVAILABLE')) {
+    return { isValid: false, error: 'Ảnh minh chứng checklist chưa xác nhận hoặc đang được dọn dẹp.' };
+  }
   if (asset.purpose !== 'checklists') return { isValid: false, error: 'Tệp đính kèm không thuộc mục đích checklists.' };
   if (asset.resourceType !== 'image') return { isValid: false, error: 'Minh chứng checklist chỉ chấp nhận tệp ảnh (image).' };
-  if (asset.ticketId !== null) return { isValid: false, error: 'Tệp này đang liên kết với phiếu sự cố.' };
+  if (asset.ticketId !== null || (asset.assetId !== null && asset.assetId !== undefined)) {
+    return { isValid: false, error: 'Tệp này đang liên kết với thực thể khác.' };
+  }
   if (!options.allowExistingSharedByPermission && asset.uploaderId !== options.userId) {
     return { isValid: false, error: 'Bạn không được phép dùng ảnh minh chứng checklist do người khác tải lên.' };
   }
@@ -425,15 +447,19 @@ export async function verifySecurityLogMedia(options: {
   }
   const asset = await client.mediaAsset.findUnique({
     where: { id: options.mediaAssetId },
-    select: { id: true, uploaderId: true, purpose: true, resourceType: true, isConfirmed: true, ticketId: true },
+    select: { id: true, uploaderId: true, purpose: true, resourceType: true, isConfirmed: true, cleanupStatus: true, ticketId: true, assetId: true },
   });
   if (!asset) return { isValid: false, error: 'Không tìm thấy minh chứng an ninh đã xác minh.' };
-  if (!asset.isConfirmed) return { isValid: false, error: 'Minh chứng an ninh chưa xác nhận (/api/media/confirm).' };
+  if (!asset.isConfirmed || (asset.cleanupStatus && asset.cleanupStatus !== 'AVAILABLE')) {
+    return { isValid: false, error: 'Minh chứng an ninh chưa xác nhận hoặc đang được dọn dẹp.' };
+  }
   if (asset.purpose !== 'security_logs') return { isValid: false, error: 'Tệp đính kèm không thuộc mục đích security_logs.' };
   if (!['image', 'video'].includes(asset.resourceType)) {
     return { isValid: false, error: 'Minh chứng an ninh chỉ chấp nhận ảnh (image) hoặc video (video).' };
   }
-  if (asset.ticketId !== null) return { isValid: false, error: 'Tệp này đang liên kết với phiếu sự cố.' };
+  if (asset.ticketId !== null || (asset.assetId !== null && asset.assetId !== undefined)) {
+    return { isValid: false, error: 'Tệp này đang liên kết với thực thể khác.' };
+  }
   if (!options.allowExistingSharedByPermission && asset.uploaderId !== options.userId) {
     return { isValid: false, error: 'Bạn không được phép dùng minh chứng an ninh do người khác tải lên.' };
   }

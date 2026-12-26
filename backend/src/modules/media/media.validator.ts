@@ -98,9 +98,15 @@ export function validateSignatureRequest(body: any): { isValid: boolean; data?: 
     };
   }
 
-  // 5. Kiểm tra ticketId nếu có
+  // 5. Kiểm tra ticketId nếu có — chỉ cho phép trên mục đích tickets/materials
   let resolvedTicketId: number | undefined;
   if (ticketId !== undefined && ticketId !== null) {
+    if (normalizedPurpose !== 'tickets' && normalizedPurpose !== 'materials') {
+      return {
+        isValid: false,
+        error: `Mục đích [${normalizedPurpose}] không được phép đính kèm mã phiếu sự cố (ticketId).`,
+      };
+    }
     const parsedId = parsePositiveInt(ticketId);
     if (!parsedId) {
       return { isValid: false, error: 'Mã phiếu sự cố (ticketId) phải là số nguyên dương hợp lệ.' };

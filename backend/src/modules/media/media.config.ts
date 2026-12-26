@@ -83,6 +83,100 @@ export const MEDIA_LIMITS = {
   },
 };
 
+export interface MediaPurposePolicy {
+  purpose: MediaPurpose;
+  allowedResourceTypes: Array<'image' | 'video' | 'raw'>;
+  allowedFormatsByType: Partial<Record<'image' | 'video' | 'raw', string[]>>;
+  maxBytesByType: Partial<Record<'image' | 'video' | 'raw', number>>;
+  deliveryType: 'upload' | 'authenticated';
+  requiredPermission: string;
+  allowsTicketId: boolean;
+  cleanupEligible: boolean;
+}
+
+export const MEDIA_PURPOSE_POLICIES: Record<MediaPurpose, MediaPurposePolicy> = {
+  tickets: {
+    purpose: 'tickets',
+    allowedResourceTypes: ['image', 'video'],
+    allowedFormatsByType: { image: MEDIA_LIMITS.IMAGE.ALLOWED_FORMATS, video: MEDIA_LIMITS.VIDEO.ALLOWED_FORMATS },
+    maxBytesByType: { image: MEDIA_LIMITS.IMAGE.MAX_BYTES, video: MEDIA_LIMITS.VIDEO.MAX_BYTES },
+    deliveryType: 'authenticated',
+    requiredPermission: PURPOSE_REQUIRED_PERMISSIONS.tickets,
+    allowsTicketId: true,
+    cleanupEligible: true,
+  },
+  materials: {
+    purpose: 'materials',
+    allowedResourceTypes: ['image', 'video'],
+    allowedFormatsByType: { image: MEDIA_LIMITS.IMAGE.ALLOWED_FORMATS, video: MEDIA_LIMITS.VIDEO.ALLOWED_FORMATS },
+    maxBytesByType: { image: MEDIA_LIMITS.IMAGE.MAX_BYTES, video: MEDIA_LIMITS.VIDEO.MAX_BYTES },
+    deliveryType: 'authenticated',
+    requiredPermission: PURPOSE_REQUIRED_PERMISSIONS.materials,
+    allowsTicketId: true,
+    cleanupEligible: true,
+  },
+  announcements: {
+    purpose: 'announcements',
+    allowedResourceTypes: ['image', 'video'],
+    allowedFormatsByType: { image: MEDIA_LIMITS.IMAGE.ALLOWED_FORMATS, video: MEDIA_LIMITS.VIDEO.ALLOWED_FORMATS },
+    maxBytesByType: { image: MEDIA_LIMITS.IMAGE.MAX_BYTES, video: MEDIA_LIMITS.VIDEO.MAX_BYTES },
+    deliveryType: 'upload',
+    requiredPermission: PURPOSE_REQUIRED_PERMISSIONS.announcements,
+    allowsTicketId: false,
+    cleanupEligible: false,
+  },
+  utility_readings: {
+    purpose: 'utility_readings',
+    allowedResourceTypes: ['image'],
+    allowedFormatsByType: { image: MEDIA_LIMITS.IMAGE.ALLOWED_FORMATS },
+    maxBytesByType: { image: MEDIA_LIMITS.IMAGE.MAX_BYTES },
+    deliveryType: 'authenticated',
+    requiredPermission: PURPOSE_REQUIRED_PERMISSIONS.utility_readings,
+    allowsTicketId: false,
+    cleanupEligible: true,
+  },
+  documents: {
+    purpose: 'documents',
+    allowedResourceTypes: ['raw', 'image'],
+    allowedFormatsByType: { raw: ['pdf'], image: MEDIA_LIMITS.IMAGE.ALLOWED_FORMATS },
+    maxBytesByType: { raw: MEDIA_LIMITS.DOCUMENT.MAX_BYTES, image: MEDIA_LIMITS.DOCUMENT.MAX_BYTES },
+    deliveryType: 'authenticated',
+    requiredPermission: PURPOSE_REQUIRED_PERMISSIONS.documents,
+    allowsTicketId: false,
+    cleanupEligible: true,
+  },
+  assets: {
+    purpose: 'assets',
+    allowedResourceTypes: ['image'],
+    allowedFormatsByType: { image: MEDIA_LIMITS.IMAGE.ALLOWED_FORMATS },
+    maxBytesByType: { image: MEDIA_LIMITS.IMAGE.MAX_BYTES },
+    deliveryType: 'authenticated',
+    requiredPermission: PURPOSE_REQUIRED_PERMISSIONS.assets,
+    allowsTicketId: false,
+    cleanupEligible: true,
+  },
+  checklists: {
+    purpose: 'checklists',
+    allowedResourceTypes: ['image'],
+    allowedFormatsByType: { image: MEDIA_LIMITS.IMAGE.ALLOWED_FORMATS },
+    maxBytesByType: { image: MEDIA_LIMITS.IMAGE.MAX_BYTES },
+    deliveryType: 'authenticated',
+    requiredPermission: PURPOSE_REQUIRED_PERMISSIONS.checklists,
+    allowsTicketId: false,
+    cleanupEligible: true,
+  },
+  security_logs: {
+    purpose: 'security_logs',
+    allowedResourceTypes: ['image', 'video'],
+    allowedFormatsByType: { image: MEDIA_LIMITS.IMAGE.ALLOWED_FORMATS, video: MEDIA_LIMITS.VIDEO.ALLOWED_FORMATS },
+    maxBytesByType: { image: MEDIA_LIMITS.IMAGE.MAX_BYTES, video: MEDIA_LIMITS.VIDEO.MAX_BYTES },
+    deliveryType: 'authenticated',
+    requiredPermission: PURPOSE_REQUIRED_PERMISSIONS.security_logs,
+    allowsTicketId: false,
+    cleanupEligible: true,
+  },
+};
+
 /**
  * Kiểm tra xem các biến môi trường Cloudinary có được cấu hình hợp lệ hay không
  */

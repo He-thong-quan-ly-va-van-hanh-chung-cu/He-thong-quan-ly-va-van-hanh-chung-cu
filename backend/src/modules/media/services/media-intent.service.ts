@@ -7,6 +7,7 @@ export interface UploadIntentPayload {
   userId: number;
   userRole: Role;
   purpose: MediaPurpose;
+  cloudName?: string;
   ticketId?: number;
   publicId: string;
   folder: string;
@@ -65,10 +66,8 @@ export function isInMemoryMediaFallbackAllowed(): boolean {
  */
 function getIntentSigningSecret(): string {
   const cloudConfig = getCloudinaryConfig();
-  if (cloudConfig?.apiSecret) {
-    return cloudConfig.apiSecret;
-  }
-  return getJwtSecret();
+  const baseSecret = cloudConfig?.apiSecret || getJwtSecret();
+  return crypto.createHmac('sha256', baseSecret).update('media-upload-intent:v2').digest('hex');
 }
 
 /**

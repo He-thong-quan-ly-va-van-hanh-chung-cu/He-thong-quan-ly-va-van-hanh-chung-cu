@@ -251,11 +251,11 @@ router.get('/access/:publicId(*)', mediaAccessRateLimiter, async (req: Request, 
       });
     }
 
-    if (!asset.isConfirmed) {
+    if (!asset.isConfirmed || ((asset as any).cleanupStatus && (asset as any).cleanupStatus !== 'AVAILABLE')) {
       return res.status(403).json({
         success: false,
         data: null,
-        message: 'Tài sản đa phương tiện chưa được xác nhận hợp lệ.',
+        message: 'Tài sản đa phương tiện chưa được xác nhận hợp lệ hoặc đang được dọn dẹp.',
       });
     }
 
@@ -266,6 +266,24 @@ router.get('/access/:publicId(*)', mediaAccessRateLimiter, async (req: Request, 
         : getFallbackBasePermissions(currentUser.role, currentUser.department ?? null),
     };
     const canViewAllMedia = userHasPermission(principal, 'media.view_all');
+
+    // Không cho phép media.view_all vượt rào quyền security_logs.view_sensitive
+    if (asset.purpose === 'security_logs') {
+      const linkedLogs = await prisma.securityLog.findMany({
+        where: { mediaAssetId: asset.id },
+        select: { isSensitive: true },
+      });
+      if (
+        linkedLogs.some((l) => l.isSensitive) &&
+        !userHasPermission(principal, 'security_logs.view_sensitive')
+      ) {
+        return res.status(403).json({
+          success: false,
+          data: null,
+          message: 'Bạn không có quyền xem minh chứng an ninh nhạy cảm.',
+        });
+      }
+    }
 
     // Phân quyền đọc tài sản dựa trên dữ liệu đáng tin cậy từ CSDL + permission media.view_all
     if (!canViewAllMedia) {
@@ -310,17 +328,50 @@ router.get('/access/:publicId(*)', mediaAccessRateLimiter, async (req: Request, 
           });
         }
       } else if (asset.purpose === 'checklists') {
-        if (
-          currentUser.role === Role.RESIDENT ||
-          (!userHasPermission(principal, 'checklists.view') &&
-            !userHasPermission(principal, 'checklists.execute') &&
-            !userHasPermission(principal, 'checklists.review'))
-        ) {
+        if (currentUser.role === Role.RESIDENT) {
           return res.status(403).json({
             success: false,
             data: null,
             message: 'Bạn không có quyền xem minh chứng checklist nội bộ.',
           });
+        }
+        const canReview = userHasPermission(principal, 'checklists.review');
+        const linkedItems = await prisma.checklistRunItem.findMany({
+          where: { evidenceMediaAssetId: asset.id },
+          select: {
+            checkedById: true,
+            checklistRun: {
+              select: {
+                assignedUserId: true,
+                assignedDepartment: true,
+              },
+            },
+          },
+        });
+        if (linkedItems.length === 0) {
+          if (asset.uploaderId !== currentUser.id && !canReview) {
+            return res.status(403).json({
+              success: false,
+              data: null,
+              message: 'Bạn không có quyền xem minh chứng checklist chưa gắn của người khác.',
+            });
+          }
+        } else if (!canReview) {
+          const allowed = linkedItems.some((item) => {
+            if (item.checkedById === currentUser.id || item.checklistRun?.assignedUserId === currentUser.id) return true;
+            return (
+              userHasPermission(principal, 'checklists.view') &&
+              currentUser.department &&
+              item.checklistRun?.assignedDepartment === currentUser.department
+            );
+          });
+          if (!allowed) {
+            return res.status(403).json({
+              success: false,
+              data: null,
+              message: 'Bạn không có quyền xem minh chứng checklist thuộc bộ phận khác.',
+            });
+          }
         }
       } else if (asset.purpose === 'security_logs') {
         if (currentUser.role === Role.RESIDENT || !userHasPermission(principal, 'security_logs.view')) {
@@ -328,17 +379,6 @@ router.get('/access/:publicId(*)', mediaAccessRateLimiter, async (req: Request, 
             success: false,
             data: null,
             message: 'Bạn không có quyền xem minh chứng nhật ký an ninh.',
-          });
-        }
-        const linkedLogs = await prisma.securityLog.findMany({
-          where: { mediaAssetId: asset.id },
-          select: { isSensitive: true },
-        });
-        if (linkedLogs.some((l) => l.isSensitive) && !userHasPermission(principal, 'security_logs.view_sensitive')) {
-          return res.status(403).json({
-            success: false,
-            data: null,
-            message: 'Bạn không có quyền xem minh chứng an ninh nhạy cảm.',
           });
         }
       } else if (asset.purpose === 'utility_readings') {
@@ -440,6 +480,11 @@ router.get('/access/:publicId(*)', mediaAccessRateLimiter, async (req: Request, 
       asset.format,
       deliveryType
     );
+
+    if (deliveryType === 'authenticated' || deliveryType === 'private') {
+      res.setHeader('Cache-Control', 'private, no-store, max-age=0');
+      res.setHeader('Pragma', 'no-cache');
+    }
 
     res.json({
       success: true,
