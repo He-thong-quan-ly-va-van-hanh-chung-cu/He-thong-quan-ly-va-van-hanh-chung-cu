@@ -40,6 +40,7 @@ import documentsRoutes from './modules/documents/documents.controller';
 
 // 7. Modules Assets, Preventive Maintenance, Inventory, Vendors & Contracts (Prompt 6/10)
 import assetsRoutes from './modules/assets/assets.controller';
+import maintenanceRoutes from './modules/maintenance/maintenance.controller';
 
 const rootRouter = Router();
 
@@ -72,5 +73,6 @@ rootRouter.use('/vehicles', vehiclesRoutes);
 rootRouter.use('/documents', documentsRoutes);
 
 rootRouter.use('/assets', assetsRoutes);
+rootRouter.use('/maintenance', maintenanceRoutes);
 
 export default rootRouter;
