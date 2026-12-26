@@ -31,6 +31,7 @@ import { resetAllRateLimiters } from '../../common/middleware/rate-limit';
 import { createTestSessionToken, ResourceTracker } from '../../test/integration-setup';
 import { runMaintenanceDueRunsJob } from '../../jobs/maintenance-due-runs.job';
 import { runContractExpiryRemindersJob } from '../../jobs/contract-expiry-reminders.job';
+import { normalizeLicensePlate } from '../vehicles/vehicles.validator';
 
 export interface IntegrationTestResult {
   passed: number;
@@ -366,16 +367,19 @@ export async function runOperationsP7IntegrationTests(
     // 4. VISITORS, VEHICLE VERIFICATION & PII PRIVACY
     // ------------------------------------------------------------------
     console.log('\n4. Visitors & Vehicle Verification:');
-    const activePlate = `30A-${RUN.slice(-5)}`;
-    const revokedPlate = `29B-${RUN.slice(-5)}`;
+    const plateDigits = String(10000 + Math.floor(Math.random() * 89999));
+    const activePlate = `30A-${plateDigits}`;
+    const revokedPlate = `29B-${plateDigits}`;
+    const activeNorm = normalizeLicensePlate(activePlate).normalizedPlate!;
+    const revokedNorm = normalizeLicensePlate(revokedPlate).normalizedPlate!;
     const vActive = await prisma.vehicle.create({
       data: {
         roomId: room.id,
         registeredById: resUser.user.id,
         vehicleType: VehicleType.CAR,
         licensePlate: activePlate,
-        normalizedPlate: activePlate.replace(/-/g, '').toUpperCase(),
-        activeNormalizedPlate: activePlate.replace(/-/g, '').toUpperCase(),
+        normalizedPlate: activeNorm,
+        activeNormalizedPlate: activeNorm,
         status: VehicleStatus.APPROVED,
         effectiveFrom: new Date('2026-01-01T00:00:00Z'),
       },
@@ -387,7 +391,7 @@ export async function runOperationsP7IntegrationTests(
         registeredById: resUser.user.id,
         vehicleType: VehicleType.MOTORBIKE,
         licensePlate: revokedPlate,
-        normalizedPlate: revokedPlate.replace(/-/g, '').toUpperCase(),
+        normalizedPlate: revokedNorm,
         activeNormalizedPlate: null,
         status: VehicleStatus.REVOKED,
         revokedAt: new Date('2026-06-01T00:00:00Z'),

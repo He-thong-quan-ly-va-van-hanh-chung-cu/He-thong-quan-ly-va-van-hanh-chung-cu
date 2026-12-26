@@ -203,7 +203,12 @@ router.post('/:id/follow-up', requirePermissions('security_logs.review'), async 
 
   try {
     const row = await prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM "SecurityLog" WHERE id = ${parentId} FOR UPDATE`;
+      await tx.$queryRaw<Array<{ locked: number }>>`
+        SELECT 1 AS locked
+        FROM (
+          SELECT pg_advisory_xact_lock(7001, ${parentId}::int)
+        ) AS advisory_lock
+      `;
       const parent = await tx.securityLog.findUnique({ where: { id: parentId } });
       if (!parent) throw new Error('NOT_FOUND');
       if (parent.eventType !== SecurityLogEventType.INCIDENT_REPORTED) throw new Error('INVALID_PARENT');
@@ -265,7 +270,12 @@ router.post('/:id/resolve', requirePermissions('security_logs.resolve'), async (
 
   try {
     const row = await prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM "SecurityLog" WHERE id = ${parentId} FOR UPDATE`;
+      await tx.$queryRaw<Array<{ locked: number }>>`
+        SELECT 1 AS locked
+        FROM (
+          SELECT pg_advisory_xact_lock(7001, ${parentId}::int)
+        ) AS advisory_lock
+      `;
       const parent = await tx.securityLog.findUnique({ where: { id: parentId } });
       if (!parent) throw new Error('NOT_FOUND');
       if (parent.eventType !== SecurityLogEventType.INCIDENT_REPORTED) throw new Error('INVALID_PARENT');
