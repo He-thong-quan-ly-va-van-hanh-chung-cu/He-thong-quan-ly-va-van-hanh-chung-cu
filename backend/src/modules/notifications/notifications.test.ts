@@ -314,10 +314,10 @@ async function runTests() {
     (prisma.notification.count as any) = async () => 0;
     (prisma.room.findUnique as any) = async () => ({ id: 1, roomNumber: '101' });
     (prisma.user.findUnique as any) = async ({ where }: any) => {
-      if (where?.id === 1) return { id: 1, role: Role.ADMIN, username: 'admin1', fullName: 'Quản trị viên', roomId: null, isApproved: true };
-      if (where?.id === 2) return { id: 2, role: Role.STAFF, department: StaffDepartment.RECEPTION, username: 'bql1', fullName: 'Ban Quản Lý', roomId: null, isApproved: true };
-      if (where?.id === 3) return { id: 3, role: Role.STAFF, department: StaffDepartment.TECHNICAL, username: 'tech1', fullName: 'Thợ kỹ thuật', roomId: null, isApproved: true };
-      if (where?.id === 4) return { id: 4, role: Role.RESIDENT, username: 'res1', fullName: 'Cư dân 1', roomId: 1, isApproved: true, room: { roomNumber: '101' } };
+      if (where?.id === 1) return { id: 1, role: Role.ADMIN, username: 'admin1', fullName: 'Quản trị viên', roomId: null, isActive: true, isApproved: true };
+      if (where?.id === 2) return { id: 2, role: Role.STAFF, department: StaffDepartment.RECEPTION, username: 'bql1', fullName: 'Ban Quản Lý', roomId: null, isActive: true, isApproved: true };
+      if (where?.id === 3) return { id: 3, role: Role.STAFF, department: StaffDepartment.TECHNICAL, username: 'tech1', fullName: 'Thợ kỹ thuật', roomId: null, isActive: true, isApproved: true };
+      if (where?.id === 4) return { id: 4, role: Role.RESIDENT, username: 'res1', fullName: 'Cư dân 1', roomId: 1, isActive: true, isApproved: true, room: { roomNumber: '101' } };
       return null;
     };
 
@@ -341,9 +341,13 @@ async function runTests() {
       headers: { authorization: `Bearer ${techToken}` },
     });
     assert(getTech.statusCode === 200, 'TECHNICIAN được phép truy cập GET /api/notifications (200 OK)');
+    const techWhereJson = JSON.stringify(capturedTechNotifWhere || {});
     assert(
-      capturedTechNotifWhere?.targetRoom === 'TECHNICIAN' && capturedTechNotifWhere?.targetRoomId === null,
-      'TECHNICIAN chỉ truy vấn thông báo gửi riêng từ BQL với targetRoom: TECHNICIAN và targetRoomId: null'
+      techWhereJson.includes('"targetScope":"DEPARTMENT"') &&
+        techWhereJson.includes('"targetDepartment":"TECHNICAL"') &&
+        techWhereJson.includes('"targetScope":"BUILDING"') &&
+        !techWhereJson.includes('"targetRoom":"TECHNICIAN"'),
+      'TECHNICIAN truy vấn qua policy chuẩn hóa DEPARTMENT:TECHNICAL + BUILDING (không dùng magic string targetRoom: TECHNICIAN)'
     );
 
     const getInvalidPag = await invokeRootApp({
@@ -420,50 +424,47 @@ async function runTests() {
       },
       user: {
         findUnique: async ({ where }: any) => {
-          if (where.id === 4) {
-            return { roomId: 1, isApproved: true, room: { roomNumber: '101' } };
-          }
-          if (where.id === 5) {
-            return { roomId: null, isApproved: true, room: null };
-          }
-          if (where.id === 6) {
-            return { roomId: null, isApproved: true, room: null };
-          }
+          if (where.id === 1) return { id: 1, role: Role.ADMIN, department: null, roomId: null, isActive: true, isApproved: true };
+          if (where.id === 3) return { id: 3, role: Role.STAFF, department: StaffDepartment.TECHNICAL, roomId: null, isActive: true, isApproved: true };
+          if (where.id === 4) return { id: 4, role: Role.RESIDENT, department: null, roomId: 1, isActive: true, isApproved: true, room: { roomNumber: '101' } };
+          if (where.id === 5) return { id: 5, role: Role.RESIDENT, department: null, roomId: null, isActive: true, isApproved: true, room: null };
+          if (where.id === 6) return { id: 6, role: Role.RESIDENT, department: null, roomId: null, isActive: true, isApproved: true, room: null };
           return null;
         },
       },
       room: {
         findUnique: async ({ where }: any) => {
           if (where.id === 1) return { id: 1, roomNumber: '101' };
+          if (where.roomNumber === '202') return { id: 2, roomNumber: '202' };
           return null;
         },
       },
     };
 
-    // A. Admin xem toàn bộ
+    // A. Admin xem toàn bộ qua view=managed
     await NotificationService.getNotifications(
-      { user: { id: 1, role: Role.ADMIN, username: 'admin', fullName: 'Admin', roomId: null } },
+      { user: { id: 1, role: Role.ADMIN, username: 'admin', fullName: 'Admin', roomId: null }, view: 'managed' },
       mockPrisma
     );
-    assert(capturedWhere.targetRoom === undefined && capturedWhere.OR === undefined, 'ADMIN xem toàn bộ thông báo (where không giới hạn room)');
+    assert(Object.keys(capturedWhere || {}).length === 0, 'ADMIN view=managed xem toàn bộ thông báo (where rỗng)');
 
-    // B. Admin lọc theo targetRoom
+    // B. Admin lọc theo targetRoom trong view=managed
     await NotificationService.getNotifications(
-      { user: { id: 1, role: Role.ADMIN, username: 'admin', fullName: 'Admin', roomId: null }, targetRoom: '202' },
+      { user: { id: 1, role: Role.ADMIN, username: 'admin', fullName: 'Admin', roomId: null }, targetRoom: '202', view: 'managed' },
       mockPrisma
     );
-    assert(capturedWhere.targetRoom === '202', 'ADMIN có quyền lọc xem thông báo theo targetRoom cụ thể');
+    assert(JSON.stringify(capturedWhere).includes('"targetRoom":"202"'), 'ADMIN có quyền lọc xem thông báo theo targetRoom cụ thể');
 
-    // C. Cư dân có phòng 101
+    // C. Cư dân có phòng 101 (roomId = 1)
     await NotificationService.getNotifications(
       { user: { id: 4, role: Role.RESIDENT, username: 'res1', fullName: 'Cư dân', roomId: 1 } },
       mockPrisma
     );
+    const res1WhereStr = JSON.stringify(capturedWhere);
     assert(
-      Array.isArray(capturedWhere.OR) &&
-        capturedWhere.OR.some((c: any) => c.targetRoom === null) &&
-        capturedWhere.OR.some((c: any) => c.targetRoom === '101'),
-      'RESIDENT phòng 101: Chỉ xem thông báo chung (null) HOẶC thông báo gửi đúng phòng 101'
+      res1WhereStr.includes('"targetScope":"BUILDING"') &&
+        res1WhereStr.includes('"targetScope":"ROOM","targetRoomId":1'),
+      'RESIDENT phòng 101: Chỉ xem thông báo BUILDING HOẶC thông báo ROOM theo targetRoomId=1'
     );
 
     // D. Cư dân chưa được gán phòng (roomId = null)
@@ -471,19 +472,40 @@ async function runTests() {
       { user: { id: 5, role: Role.RESIDENT, username: 'res2', fullName: 'Cư dân mới', roomId: null } },
       mockPrisma
     );
-    assert(capturedWhere.targetRoom === null, 'RESIDENT chưa gán phòng: Bị ép chặt CHỈ xem thông báo chung (targetRoom: null)');
+    assert(
+      !JSON.stringify(capturedWhere).includes('"targetScope":"ROOM"'),
+      'RESIDENT chưa gán phòng: Không có nhánh ROOM trong query'
+    );
 
-    // E. Thợ kỹ thuật (TECHNICIAN)
+    // E. Thợ kỹ thuật (TECHNICAL)
     await NotificationService.getNotifications(
       { user: { id: 3, role: Role.STAFF, department: StaffDepartment.TECHNICAL, username: 'tech1', fullName: 'Thợ', roomId: null } },
       mockPrisma
     );
+    const techWhere2Str = JSON.stringify(capturedWhere);
     assert(
-      capturedWhere.targetRoom === 'TECHNICIAN' && capturedWhere.targetRoomId === null,
-      'TECHNICIAN: Bị ép chặt CHỈ xem thông báo từ BQL gửi riêng cho Ban Kỹ Thuật (targetRoom: TECHNICIAN)'
+      techWhere2Str.includes('"targetScope":"DEPARTMENT","targetDepartment":"TECHNICAL"') &&
+        techWhere2Str.includes('"targetScope":"BUILDING"'),
+      'TECHNICIAN: Xem thông báo DEPARTMENT:TECHNICAL và BUILDING theo policy dùng chung'
     );
 
-    // E2. Tạo thông báo riêng cho Ban Kỹ Thuật (không tra cứu bảng Room)
+    // E2. Tạo thông báo riêng cho Ban Kỹ Thuật bằng targetScope=DEPARTMENT (từ chối magic string cũ)
+    let magicRejected = false;
+    try {
+      await NotificationService.createNotification(
+        {
+          title: 'Lịch trực kỹ thuật cuối tuần',
+          content: 'Ban Kỹ Thuật kiểm tra máy bơm tầng hầm lúc 8h sáng thứ Bảy.',
+          targetRoom: 'TECHNICIAN',
+          authorId: 2,
+        },
+        mockPrisma
+      );
+    } catch (e: any) {
+      magicRejected = e?.statusCode === 400;
+    }
+    assert(magicRejected, 'CREATE NOTIFICATION: Từ chối magic string legacy targetRoom=TECHNICIAN (400)');
+
     let roomLookupCalled = false;
     let createdNotifData: any = null;
     const mockCreatePrisma: any = {
@@ -509,30 +531,32 @@ async function runTests() {
       {
         title: 'Lịch trực kỹ thuật cuối tuần',
         content: 'Ban Kỹ Thuật kiểm tra máy bơm tầng hầm lúc 8h sáng thứ Bảy.',
-        targetRoom: 'TECHNICIAN',
+        targetScope: 'DEPARTMENT' as any,
+        targetDepartment: StaffDepartment.TECHNICAL,
         authorId: 2,
       },
       mockCreatePrisma
     );
     assert(
       !roomLookupCalled &&
-        createdNotifData?.targetRoom === 'TECHNICIAN' &&
-        createdNotifData?.targetRoomId === null &&
+        createdNotifData?.targetScope === 'DEPARTMENT' &&
+        createdNotifData?.targetDepartment === StaffDepartment.TECHNICAL &&
+        createdNotifData?.targetRoom === null &&
         techNotifCreated.id === 777,
-      'CREATE TECHNICIAN NOTIFICATION: Lưu đúng targetRoom=TECHNICIAN, targetRoomId=null mà không tra cứu Room'
+      'CREATE TECHNICAL NOTIFICATION: Lưu targetScope=DEPARTMENT, targetDepartment=TECHNICAL, targetRoom=null'
     );
 
-    // F. Stale token có roomId=1 nhưng DB user đã rời phòng -> KHÔNG fallback về room 101
+    // F. Stale token có roomId=1 nhưng DB user đã rời phòng -> KHÔNG fallback về room 1
     await NotificationService.getNotifications(
       { user: { id: 6, role: Role.RESIDENT, username: 'moved_res', fullName: 'Cư dân vừa chuyển', roomId: 1 } },
       mockPrisma
     );
     assert(
-      capturedWhere.targetRoom === null && capturedWhere.OR === undefined,
+      !JSON.stringify(capturedWhere).includes('"targetRoomId":1'),
       'ANTI-STALE-TOKEN: Không fallback dùng user.roomId từ JWT khi DB user không còn căn hộ'
     );
 
-    // G. Vai trò lạ -> fail-closed 403 thay vì query không có filter
+    // G. Vai trò/user không tồn tại trong DB -> fail-closed 403
     let unknownRoleBlocked = false;
     try {
       await NotificationService.getNotifications(
@@ -542,7 +566,7 @@ async function runTests() {
     } catch (err: any) {
       unknownRoleBlocked = err?.statusCode === 403;
     }
-    assert(unknownRoleBlocked, 'FAIL-CLOSED: Vai trò không hợp lệ bị từ chối thay vì bỏ qua điều kiện WHERE');
+    assert(unknownRoleBlocked, 'FAIL-CLOSED: User/vai trò không hợp lệ bị từ chối 403');
   }
 
   // -------------------------------------------------------------------
@@ -625,7 +649,7 @@ async function runTests() {
 
     let controllerSavedAuthorId: number | null = null;
     (prisma.user.findUnique as any) = async ({ where }: any) => {
-      if (where?.id === 10) return { id: 10, role: Role.ADMIN, username: 'admin_real', fullName: 'Admin Thật', roomId: null, isApproved: true };
+      if (where?.id === 10) return { id: 10, role: Role.ADMIN, username: 'admin_real', fullName: 'Admin Thật', roomId: null, isActive: true, isApproved: true };
       return null;
     };
     (prisma.room.findUnique as any) = async () => ({ id: 1, roomNumber: '101' });
@@ -669,7 +693,7 @@ async function runTests() {
     const origRoomFind = prisma.room.findUnique;
     const origUserFind = prisma.user.findUnique;
     (prisma.user.findUnique as any) = async ({ where }: any) => {
-      if (where?.id === 2) return { id: 2, role: Role.STAFF, department: StaffDepartment.RECEPTION, username: 'bql1', fullName: 'BQL', roomId: null, isApproved: true };
+      if (where?.id === 2) return { id: 2, role: Role.STAFF, department: StaffDepartment.RECEPTION, username: 'bql1', fullName: 'BQL', roomId: null, isActive: true, isApproved: true };
       return null;
     };
     (prisma.room.findUnique as any) = async () => {
@@ -746,7 +770,10 @@ async function runTests() {
           if (where.id === 50) {
             return {
               id: 50,
+              role: Role.RESIDENT,
+              department: null,
               roomId: 2,
+              isActive: true,
               isApproved: true,
               room: { roomNumber: '202' },
             };
@@ -776,21 +803,23 @@ async function runTests() {
       staleUserMockPrisma
     );
 
+    const staleStr = JSON.stringify(capturedQueryWhere);
     assert(
-      Array.isArray(capturedQueryWhere.OR) &&
-        capturedQueryWhere.OR.some((c: any) => c.targetRoom === '202') &&
-        !capturedQueryWhere.OR.some((c: any) => c.targetRoom === '101'),
-      'ANTI-STALE TOKEN: getNotifications tự động cập nhật số phòng 202 từ CSDL, phớt lờ số phòng 101 cũ trong Token'
+      staleStr.includes('"targetRoomId":2') && !staleStr.includes('"targetRoomId":1'),
+      'ANTI-STALE TOKEN: getNotifications tự động cập nhật roomId=2 từ CSDL, phớt lờ roomId=1 cũ trong Token'
     );
 
-    // Kịch bản B: Cư dân có Token với roomId: null, nhưng CSDL đã được gán Phòng 105
+    // Kịch bản B: Cư dân có Token với roomId: null, nhưng CSDL đã được gán Phòng 105 (roomId = 5)
     const newlyAssignedMockPrisma: any = {
       user: {
         findUnique: async ({ where }: any) => {
           if (where.id === 51) {
             return {
               id: 51,
+              role: Role.RESIDENT,
+              department: null,
               roomId: 5,
+              isActive: true,
               isApproved: true,
               room: { roomNumber: '105' },
             };
@@ -813,9 +842,8 @@ async function runTests() {
     );
 
     assert(
-      Array.isArray(capturedQueryWhere.OR) &&
-        capturedQueryWhere.OR.some((c: any) => c.targetRoom === '105'),
-      'ANTI-STALE TOKEN: Cư dân có Token chưa gán phòng vẫn nhận thông báo phòng 105 mới được gán từ CSDL'
+      JSON.stringify(capturedQueryWhere).includes('"targetRoomId":5'),
+      'ANTI-STALE TOKEN: Cư dân có Token chưa gán phòng vẫn nhận thông báo targetRoomId=5 mới được gán từ CSDL'
     );
   }
 
@@ -1083,7 +1111,7 @@ async function runTests() {
 
     assert(receivedRes1.some((n) => n.id === 1001), 'Cư dân phòng 101 nhận được thông báo gửi riêng cho phòng 101');
     assert(!receivedRes2.some((n) => n.id === 1001), 'DATA ISOLATION: Cư dân phòng 202 KHÔNG nhận được thông báo riêng phòng 101');
-    assert(receivedBql.some((n) => n.id === 1001), 'BQL nhận được thông báo riêng phòng 101 qua staff:all để giám sát');
+    assert(!receivedBql.some((n) => n.id === 1001), 'STRICT AUDIENCE: Thông báo ROOM không rò sang staff:all');
     assert(!receivedTech.some((n) => n.id === 1001), 'Thợ kỹ thuật KHÔNG nhận được thông báo riêng của căn hộ 101');
 
     // Kịch bản 3: Thông báo chung toàn tòa nhà
@@ -1102,20 +1130,22 @@ async function runTests() {
     assert(receivedBql.some((n) => n.id === 1002), 'BQL nhận được thông báo chung qua building:all');
     assert(receivedTech.some((n) => n.id === 1002), 'Thợ kỹ thuật nhận được thông báo chung qua building:all');
 
-    // Kịch bản 3B: Thông báo riêng cho Ban Kỹ Thuật (chỉ BQL & BKT nhận, Cư dân không nhận)
+    // Kịch bản 3B: Thông báo riêng cho Ban Kỹ Thuật (CHỈ bộ phận TECHNICAL nhận; KHÔNG rò sang RECEPTION/BQL hay Cư dân!)
     emitNewNotification({
       id: 1003,
       title: 'Chỉ đạo bảo dưỡng máy phát điện',
       content: 'Kỹ thuật viên trực ca kiểm tra nhiên liệu trước 18h.',
-      targetRoom: 'TECHNICIAN',
+      targetScope: 'DEPARTMENT',
+      targetDepartment: StaffDepartment.TECHNICAL,
+      targetRoom: null,
       targetRoomId: null,
       authorId: 900,
       createdAt: new Date().toISOString(),
     });
     await new Promise((r) => setTimeout(r, 250));
 
-    assert(receivedTech.some((n) => n.id === 1003), 'Thợ kỹ thuật nhận được thông báo riêng qua technician:all');
-    assert(receivedBql.some((n) => n.id === 1003), 'BQL nhận được thông báo riêng Ban Kỹ Thuật qua staff:all');
+    assert(receivedTech.some((n) => n.id === 1003), 'Thợ kỹ thuật nhận được thông báo riêng qua dept:TECHNICAL');
+    assert(!receivedBql.some((n) => n.id === 1003), 'STRICT AUDIENCE: Bộ phận RECEPTION/staff:all KHÔNG nhận thông báo riêng của TECHNICAL');
     assert(!receivedRes1.some((n) => n.id === 1003), 'DATA ISOLATION: Cư dân 1 KHÔNG nhận được thông báo nội bộ Ban Kỹ Thuật');
     assert(!receivedRes2.some((n) => n.id === 1003), 'DATA ISOLATION: Cư dân 2 KHÔNG nhận được thông báo nội bộ Ban Kỹ Thuật');
 
@@ -1293,6 +1323,7 @@ async function runTests() {
     const origUserFindMany = prisma.user.findMany;
     const origTicketFindMany = prisma.ticket.findMany;
     const origNotifFindMany = prisma.notification.findMany;
+    const origReadFindMany = prisma.notificationRead.findMany;
     try {
       (prisma.user as any).findUnique = async ({ where }: any) => {
         if (where?.id === 701) {
@@ -1305,8 +1336,9 @@ async function runTests() {
       ];
       (prisma.ticket as any).findMany = async () => [];
       (prisma.notification as any).findMany = async () => [
-        { id: 99, title: 'Tin mới', content: 'Nội dung', targetRoom: null, authorId: 2, createdAt: new Date() },
+        { id: 99, title: 'Tin mới', content: 'Nội dung', targetScope: 'BUILDING', targetRoom: null, authorId: 2, createdAt: new Date() },
       ];
+      (prisma.notificationRead as any).findMany = async () => [];
       const adminTok = generateTestToken({ id: 701, role: Role.ADMIN, username: 'ad_act', fullName: 'Admin' });
       const actRes = await invokeRootApp({
         method: 'GET',
@@ -1314,14 +1346,15 @@ async function runTests() {
         headers: { authorization: `Bearer ${adminTok}` },
       });
       assert(
-        actRes.statusCode === 200 && Array.isArray(actRes.body?.data) && actRes.body.data.length === 2,
-        'GET /api/notifications/activity trả về 200 và danh sách hoạt động cho ADMIN'
+        actRes.statusCode === 200 && Array.isArray(actRes.body?.data) && actRes.body.data.length === 2 && typeof actRes.body.unreadCount === 'number',
+        'GET /api/notifications/activity trả về 200, danh sách hoạt động và unreadCount cho ADMIN'
       );
     } finally {
       prisma.user.findUnique = origUserFind;
       prisma.user.findMany = origUserFindMany;
       prisma.ticket.findMany = origTicketFindMany;
       prisma.notification.findMany = origNotifFindMany;
+      prisma.notificationRead.findMany = origReadFindMany;
     }
   }
 

@@ -1,38 +1,185 @@
 // =========================================================================
-// BỘ ĐIỀU KHIỂN PHÂN HỆ THÔNG BÁO TÒA NHÀ (NOTIFICATIONS CONTROLLER)
-// Phụ trách: Việt Hoàng (Backend Lead)
-// Chức năng:
-//   1. GET  /api/notifications - Xem danh sách thông báo (phân quyền nghiêm ngặt)
-//   2. POST /api/notifications - Admin & BQL soạn và phát thông báo mới
+// BỘ ĐIỀU KHIỂN PHÂN HỆ THÔNG BÁO TÒA NHÀ (NOTIFICATIONS CONTROLLER — Prompt 8/10)
+//   GET  /api/notifications
+//   GET  /api/notifications/unread-count
+//   GET  /api/notifications/activity
+//   POST /api/notifications
+//   POST /api/notifications/:id/read
+//   POST /api/notifications/read-all
+//   POST /api/notifications/activity/:activityKey/read
+//   POST /api/notifications/activity/read-all
+//   POST /api/notifications/activity/import-read-state
 // =========================================================================
 
 import { Router, Request, Response } from 'express';
-import { AuditSeverity } from '@prisma/client';
+import { AuditSeverity, NotificationTargetScope } from '@prisma/client';
 import { extractUser, requireAuth, requirePermissions } from '../../common/middleware/auth';
 import { sanitizeForLog } from '../../common/middleware/error-handler';
 import { sensitiveActionRateLimiter } from '../../common/middleware/rate-limit';
-import { parsePaginationParams } from '../../common/utils/validation';
+import { parsePaginationParams, parsePositiveInt } from '../../common/utils/validation';
 import { ApiResponse } from '../../common/types/api-response';
 import {
+  validateActivityKey,
   validateCreateNotificationInput,
+  validateImportReadStateInput,
   validateNotificationQuery,
 } from './notifications.validator';
-import { NotificationService, TECHNICIAN_NOTIFICATION_TARGET } from './notifications.service';
-import { getRecentActivityForUser } from './activity.service';
+import { NotificationService } from './notifications.service';
+import { resolveNotificationTargetRoomLabel } from './notification-audience.policy';
+import { getRecentActivityWithReadState } from './activity.service';
 import { buildAuditContextFromRequest, writeAuditLogSafe } from '../audit/audit.service';
 
 const router = Router();
 
-// BẮT BUỘC: Xác thực và đồng bộ danh tính từ CSDL cho toàn bộ route thông báo
 router.use(extractUser);
 
-/**
- * GET /api/notifications
- * Lấy danh sách thông báo theo phân quyền người dùng và phân trang
- * - ADMIN/BQL: Xem toàn bộ thông báo tòa nhà
- * - RESIDENT: Xem thông báo chung + thông báo của căn hộ mình
- * - TECHNICIAN: Xem thông báo chung toàn tòa nhà
- */
+function handleControllerError(res: Response, label: string, err: any, fallbackMessage: string) {
+  console.error(`[Notifications Controller Error - ${label}]:`, sanitizeForLog(String(err?.message || 'Unknown error')));
+  const statusCode = err?.statusCode && err.statusCode >= 400 && err.statusCode < 500 ? err.statusCode : 500;
+  return res.status(statusCode).json({
+    success: false,
+    data: null,
+    message: statusCode < 500 && err?.message ? err.message : fallbackMessage,
+  });
+}
+
+// GET /api/notifications/unread-count
+router.get('/unread-count', requireAuth, requirePermissions('notifications.view'), async (req: Request, res: Response) => {
+  try {
+    const counts = await NotificationService.getUnreadCount(req.user!);
+    return res.status(200).json({
+      success: true,
+      data: counts,
+      message: 'Lấy số lượng thông báo chưa đọc thành công.',
+    });
+  } catch (err: any) {
+    return handleControllerError(res, 'GET /unread-count', err, 'Lỗi máy chủ khi đếm thông báo chưa đọc.');
+  }
+});
+
+// GET /api/notifications/activity
+router.get('/activity', requireAuth, requirePermissions('notifications.view'), async (req: Request, res: Response) => {
+  try {
+    const user = req.user!;
+    const rawLimit = Number(req.query.limit);
+    const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(50, Math.floor(rawLimit))) : 20;
+    const { items, unreadCount } = await getRecentActivityWithReadState(
+      {
+        id: user.id,
+        role: user.role,
+        department: user.department ?? null,
+        roomId: user.roomId,
+        permissions: user.permissions,
+      },
+      limit
+    );
+    return res.status(200).json({
+      success: true,
+      data: items,
+      unreadCount,
+      message: 'Lấy danh sách hoạt động mới thành công.',
+    });
+  } catch (err: any) {
+    return handleControllerError(res, 'GET /activity', err, 'Lỗi máy chủ khi tải thông báo hoạt động.');
+  }
+});
+
+// POST /api/notifications/activity/import-read-state (one-time legacy localStorage import)
+router.post(
+  '/activity/import-read-state',
+  requireAuth,
+  requirePermissions('notifications.view'),
+  sensitiveActionRateLimiter,
+  async (req: Request, res: Response) => {
+    try {
+      const v = validateImportReadStateInput(req.body);
+      if (!v.isValid || !v.data) {
+        return res.status(400).json({ success: false, data: null, message: v.error });
+      }
+      const result = await NotificationService.importLegacyActivityReadState(req.user!, v.data);
+      return res.status(200).json({
+        success: true,
+        data: result,
+        message: 'Import trạng thái đã đọc legacy thành công.',
+      });
+    } catch (err: any) {
+      return handleControllerError(res, 'POST /activity/import-read-state', err, 'Lỗi máy chủ khi import trạng thái đọc.');
+    }
+  }
+);
+
+// POST /api/notifications/activity/read-all
+router.post('/activity/read-all', requireAuth, requirePermissions('notifications.view'), async (req: Request, res: Response) => {
+  try {
+    const before = typeof req.body?.before === 'string' ? req.body.before : null;
+    const result = await NotificationService.markAllActivitiesRead(req.user!, before);
+    return res.status(200).json({
+      success: true,
+      data: result,
+      message: 'Đã đánh dấu tất cả hoạt động và thông báo là đã đọc.',
+    });
+  } catch (err: any) {
+    return handleControllerError(res, 'POST /activity/read-all', err, 'Lỗi máy chủ khi đánh dấu đã đọc tất cả.');
+  }
+});
+
+// POST /api/notifications/activity/:activityKey/read
+router.post(
+  '/activity/:activityKey/read',
+  requireAuth,
+  requirePermissions('notifications.view'),
+  async (req: Request, res: Response) => {
+    try {
+      const check = validateActivityKey(req.params.activityKey);
+      if (!check.isValid || !check.value) {
+        return res.status(400).json({ success: false, data: null, message: check.error });
+      }
+      const result = await NotificationService.markActivityRead(req.user!, check.value);
+      return res.status(200).json({
+        success: true,
+        data: result,
+        message: 'Đã đánh dấu hoạt động là đã đọc.',
+      });
+    } catch (err: any) {
+      return handleControllerError(res, 'POST /activity/:key/read', err, 'Lỗi máy chủ khi đánh dấu hoạt động đã đọc.');
+    }
+  }
+);
+
+// POST /api/notifications/read-all
+router.post('/read-all', requireAuth, requirePermissions('notifications.view'), async (req: Request, res: Response) => {
+  try {
+    const before = typeof req.body?.before === 'string' ? req.body.before : null;
+    const result = await NotificationService.markAllNotificationsRead(req.user!, before);
+    return res.status(200).json({
+      success: true,
+      data: result,
+      message: 'Đã đánh dấu tất cả thông báo là đã đọc.',
+    });
+  } catch (err: any) {
+    return handleControllerError(res, 'POST /read-all', err, 'Lỗi máy chủ khi đánh dấu đã đọc tất cả thông báo.');
+  }
+});
+
+// POST /api/notifications/:id/read
+router.post('/:id/read', requireAuth, requirePermissions('notifications.view'), async (req: Request, res: Response) => {
+  try {
+    const notificationId = parsePositiveInt(req.params.id);
+    if (!notificationId) {
+      return res.status(400).json({ success: false, data: null, message: 'ID thông báo không hợp lệ.' });
+    }
+    const result = await NotificationService.markNotificationRead(req.user!, notificationId);
+    return res.status(200).json({
+      success: true,
+      data: result,
+      message: 'Đã đánh dấu thông báo là đã đọc.',
+    });
+  } catch (err: any) {
+    return handleControllerError(res, 'POST /:id/read', err, 'Lỗi máy chủ khi đánh dấu thông báo đã đọc.');
+  }
+});
+
+// GET /api/notifications
 router.get('/', requireAuth, requirePermissions('notifications.view'), async (req: Request, res: Response) => {
   try {
     const user = req.user!;
@@ -51,6 +198,11 @@ router.get('/', requireAuth, requirePermissions('notifications.view'), async (re
       page: pag.page,
       limit: pag.limit,
       targetRoom: query.targetRoom,
+      targetScope: query.targetScope,
+      priority: query.priority,
+      readStatus: query.readStatus,
+      entityType: query.entityType,
+      view: query.view,
     });
 
     const response: ApiResponse<typeof result.notifications> = {
@@ -62,65 +214,11 @@ router.get('/', requireAuth, requirePermissions('notifications.view'), async (re
 
     return res.status(200).json(response);
   } catch (err: any) {
-    console.error(
-      '[Notifications Controller Error - GET /]:',
-      sanitizeForLog(String(err?.message || 'Unknown error'))
-    );
-    const statusCode = err?.statusCode && err.statusCode >= 400 && err.statusCode < 500 ? err.statusCode : 500;
-    const response: ApiResponse<null> = {
-      success: false,
-      data: null,
-      message:
-        statusCode < 500 && err?.message
-          ? err.message
-          : 'Lỗi máy chủ khi tải danh sách thông báo.',
-    };
-    return res.status(statusCode).json(response);
+    return handleControllerError(res, 'GET /', err, 'Lỗi máy chủ khi tải danh sách thông báo.');
   }
 });
 
-/**
- * GET /api/notifications/activity
- * Danh sách hoạt động mới nhất (cho chuông thông báo góc trên bên phải của cả 4 vai trò)
- */
-router.get('/activity', requireAuth, requirePermissions('notifications.view'), async (req: Request, res: Response) => {
-  try {
-    const user = req.user!;
-    const rawLimit = Number(req.query.limit);
-    const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(50, Math.floor(rawLimit))) : 20;
-    const items = await getRecentActivityForUser(
-      {
-        id: user.id,
-        role: user.role,
-        department: user.department ?? null,
-        roomId: user.roomId,
-        permissions: user.permissions,
-      },
-      limit
-    );
-    return res.status(200).json({
-      success: true,
-      data: items,
-      message: 'Lấy danh sách hoạt động mới thành công.',
-    });
-  } catch (err: any) {
-    console.error(
-      '[Notifications Controller Error - GET /activity]:',
-      sanitizeForLog(String(err?.message || 'Unknown error'))
-    );
-    return res.status(500).json({
-      success: false,
-      data: null,
-      message: 'Lỗi máy chủ khi tải thông báo hoạt động.',
-    });
-  }
-});
-
-/**
- * POST /api/notifications
- * Soạn và phát thông báo mới (Chỉ dành cho ADMIN và BQL)
- * Hỗ trợ thông báo chung (targetRoom: null) hoặc riêng căn hộ (targetRoom: "101")
- */
+// POST /api/notifications
 router.post(
   '/',
   requireAuth,
@@ -129,24 +227,17 @@ router.post(
   async (req: Request, res: Response) => {
     try {
       const user = req.user!;
-
-      // 1. Kiểm tra tính hợp lệ của dữ liệu đầu vào
       const validation = validateCreateNotificationInput(req.body);
       if (!validation.isValid || !validation.data) {
-        const response: ApiResponse<null> = {
+        return res.status(400).json({
           success: false,
           data: null,
           message: validation.error || 'Dữ liệu thông báo không hợp lệ.',
-        };
-        return res.status(400).json(response);
+        });
       }
 
-      // 2. Gọi Service để tạo bản ghi và phát Socket.IO
-      // authorId lấy tuyệt đối từ principal đã xác thực (chống giả mạo authorId)
       const notification = await NotificationService.createNotification({
-        title: validation.data.title,
-        content: validation.data.content,
-        targetRoom: validation.data.targetRoom,
+        ...validation.data,
         authorId: user.id,
       });
 
@@ -158,37 +249,27 @@ router.post(
         severity: AuditSeverity.INFO,
         afterData: {
           title: notification.title,
+          targetScope: notification.targetScope,
           targetRoom: notification.targetRoom,
+          targetRoomId: notification.targetRoomId,
+          targetDepartment: notification.targetDepartment,
+          targetRole: notification.targetRole,
+          targetUserId: notification.targetUserId,
+          priority: notification.priority,
         },
       });
 
-      const response: ApiResponse<typeof notification> = {
+      const scopeLabel = resolveNotificationTargetRoomLabel(notification);
+      return res.status(201).json({
         success: true,
         data: notification,
         message:
-          validation.data.targetRoom === TECHNICIAN_NOTIFICATION_TARGET
-            ? 'Tạo và gửi thông báo tới Ban Kỹ Thuật thành công.'
-            : validation.data.targetRoom
-              ? `Tạo và gửi thông báo tới căn hộ [${validation.data.targetRoom}] thành công.`
-              : 'Tạo và phát thông báo chung toàn tòa nhà thành công.',
-      };
-
-      return res.status(201).json(response);
+          notification.targetScope === NotificationTargetScope.BUILDING
+            ? 'Tạo và phát thông báo chung toàn tòa nhà thành công.'
+            : `Tạo và gửi thông báo tới [${scopeLabel}] thành công.`,
+      });
     } catch (err: any) {
-      console.error(
-        '[Notifications Controller Error - POST /]:',
-        sanitizeForLog(String(err?.message || 'Unknown error'))
-      );
-      const statusCode = err?.statusCode && err.statusCode >= 400 && err.statusCode < 500 ? err.statusCode : 500;
-      const response: ApiResponse<null> = {
-        success: false,
-        data: null,
-        message:
-          statusCode < 500 && err?.message
-            ? err.message
-            : 'Lỗi máy chủ khi tạo thông báo.',
-      };
-      return res.status(statusCode).json(response);
+      return handleControllerError(res, 'POST /', err, 'Lỗi máy chủ khi tạo thông báo.');
     }
   }
 );

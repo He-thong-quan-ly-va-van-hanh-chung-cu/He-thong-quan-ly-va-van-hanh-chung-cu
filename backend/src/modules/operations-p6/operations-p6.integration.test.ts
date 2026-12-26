@@ -560,8 +560,12 @@ export async function runOperationsP6IntegrationTests(
 
     // RESIDENT MUST NOT see INTERNAL_CONTRACTS notifications
     const resNotifs = await callApi({ method: 'GET', path: '/notifications?limit=50', token: resUser.token });
-    const leaked = (resNotifs.body?.data || []).some((n: any) => n.targetRoom === 'INTERNAL_CONTRACTS');
-    assert(!leaked, 'P6-CTR-5: RESIDENT cannot see INTERNAL_CONTRACTS expiry notifications');
+    const leaked = (resNotifs.body?.data || []).some(
+      (n: any) =>
+        n.targetRoom === 'INTERNAL_CONTRACTS' ||
+        (n.targetScope === 'MULTI' && n.entityType === 'Contract')
+    );
+    assert(!leaked, 'P6-CTR-5: RESIDENT cannot see internal contract expiry notifications');
 
     // Contract -> ExpenseVoucher -> Approve -> Pay workflow!
     const expCreate = await callApi({
