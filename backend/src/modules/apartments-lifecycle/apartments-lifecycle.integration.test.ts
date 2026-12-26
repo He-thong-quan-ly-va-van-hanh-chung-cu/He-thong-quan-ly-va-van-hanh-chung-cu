@@ -367,21 +367,21 @@ export async function runApartmentsLifecycleIntegrationTests(
     const vIdor = await callApi({ method: 'GET', path: `/vehicles/${vWinId}`, token: vOther.token });
     assert(vIdor.statusCode === 403, 'P5-VEH-1: Cross-room vehicle access blocked (403)');
 
-    // Approve effective 2029-06-01
+    // Approve effective 2029-05-01 (kept outside 2029-06 parking fee test period)
     const vApp = await callApi({
       method: 'POST',
       path: `/vehicles/${vWinId}/approve`,
       token: recep.token,
-      body: { effectiveFrom: '2029-06-01T00:00:00.000Z' },
+      body: { effectiveFrom: '2029-05-01T00:00:00.000Z' },
     });
     assert(vApp.statusCode === 200 && vApp.body?.data?.status === VehicleStatus.APPROVED, 'P5-VEH-2: Vehicle approved');
 
-    // Revoke then re-register same plate!
+    // Revoke in 2029-05 then re-register same plate! (revoked before 2029-06 start => excluded from 2029-06 billing)
     const vRev = await callApi({
       method: 'POST',
       path: `/vehicles/${vWinId}/revoke`,
       token: recep.token,
-      body: { reason: 'Cư dân bán xe', revokedAt: '2029-06-20T00:00:00.000Z' },
+      body: { reason: 'Cư dân bán xe', revokedAt: '2029-05-20T00:00:00.000Z' },
     });
     assert(vRev.statusCode === 200 && vRev.body?.data?.status === VehicleStatus.REVOKED, 'P5-VEH-3: Vehicle revoked');
 
@@ -437,7 +437,8 @@ export async function runApartmentsLifecycleIntegrationTests(
     const prevRoomA = prevBatch.body?.data?.eligibleRooms?.find((r: any) => r.roomId === roomAId);
     assert(
       prevBatch.statusCode === 200 && prevRoomA?.vehicleCount === 1 && prevRoomA?.parkingFee === '120000.00',
-      'P5-PRK-1: Batch preview calculates PER_VEHICLE parking fee (120000.00)'
+      'P5-PRK-1: Batch preview calculates PER_VEHICLE parking fee (120000.00)',
+      `status=${prevBatch.statusCode} vehicleCount=${prevRoomA?.vehicleCount} parkingFee=${prevRoomA?.parkingFee} vWinOwner=${vWinOwner.user.id === resA.user.id ? 'resA' : 'resB'}`
     );
 
     // Concurrency #7: Revoke Vehicle vs Batch Monthly Execute simultaneously
@@ -458,7 +459,8 @@ export async function runApartmentsLifecycleIntegrationTests(
         Boolean(invRoomA) &&
         new Prisma.Decimal(invRoomA.parkingFee).equals(new Prisma.Decimal('120000.00')) &&
         Boolean(parkLineA?.snapshotMeta),
-      'P5-CONC-7: Revoke mid-period vs Batch Execute produces consistent snapshot & parkingFee=120000.00'
+      'P5-CONC-7: Revoke mid-period vs Batch Execute produces consistent snapshot & parkingFee=120000.00',
+      `rev=${revRace.statusCode} exec=${execRace.statusCode} invFound=${Boolean(invRoomA)} parkingFee=${invRoomA?.parkingFee} hasSnap=${Boolean(parkLineA?.snapshotMeta)}`
     );
 
     // ------------------------------------------------------------------
