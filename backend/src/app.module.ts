@@ -45,6 +45,12 @@ import inventoryRoutes from './modules/inventory/inventory.controller';
 import vendorsRoutes from './modules/vendors/vendors.controller';
 import contractsRoutes from './modules/contracts/contracts.controller';
 
+// 8. Modules Shifts, Checklists, Visitors & Security Logs (Prompt 7/10)
+import shiftsRoutes from './modules/shifts/shifts.controller';
+import checklistsRoutes from './modules/checklists/checklists.controller';
+import visitorsRoutes from './modules/visitors/visitors.controller';
+import securityLogsRoutes from './modules/security-logs/security-logs.controller';
+
 const rootRouter = Router();
 
 // Link toàn bộ API theo đúng quy ước:
@@ -80,5 +86,10 @@ rootRouter.use('/maintenance', maintenanceRoutes);
 rootRouter.use('/inventory', inventoryRoutes);
 rootRouter.use('/vendors', vendorsRoutes);
 rootRouter.use('/contracts', contractsRoutes);
+
+rootRouter.use('/operations/shifts', shiftsRoutes);
+rootRouter.use('/operations/checklists', checklistsRoutes);
+rootRouter.use('/security/visitors', visitorsRoutes);
+rootRouter.use('/security/logs', securityLogsRoutes);
 
 export default rootRouter;

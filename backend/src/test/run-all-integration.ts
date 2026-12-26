@@ -130,6 +130,16 @@ async function main() {
 
     totalPassed += opsResult.passed;
     totalFailed += opsResult.failed;
+
+    // BƯỚC 2N: DYNAMIC IMPORT VÀ CHẠY SHIFTS, CHECKLISTS, VISITORS, SECURITY LOGS & JOBS (PROMPT 7/10)
+    console.log('📦 BƯỚC 2N: Nạp và chạy phân hệ Operations P7 (Shifts, Checklists, Visitors, SecurityLogs & Jobs)...');
+    const { runOperationsP7IntegrationTests } = await import(
+      '../modules/operations-p7/operations-p7.integration.test'
+    );
+    const opsP7Result = await runOperationsP7IntegrationTests(prisma, tracker);
+
+    totalPassed += opsP7Result.passed;
+    totalFailed += opsP7Result.failed;
   } catch (testError: any) {
     console.error('❌ Ngoại lệ nghiêm trọng trong quá trình chạy test:', testError);
     totalFailed++;

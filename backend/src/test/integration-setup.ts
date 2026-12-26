@@ -84,8 +84,37 @@ export class ResourceTracker {
   private assetIds: number[] = [];
   private inventoryItemIds: number[] = [];
   private vendorIds: number[] = [];
+  private securityLogIds: number[] = [];
+  private checklistRunItemIds: number[] = [];
+  private checklistRunIds: number[] = [];
+  private checklistTemplateIds: number[] = [];
+  private shiftAssignmentIds: number[] = [];
+  private shiftScheduleIds: number[] = [];
+  private visitorLogIds: number[] = [];
   private userIds: number[] = [];
   private roomIds: number[] = [];
+
+  trackSecurityLog(id: number): void {
+    if (id && !this.securityLogIds.includes(id)) this.securityLogIds.push(id);
+  }
+  trackChecklistRunItem(id: number): void {
+    if (id && !this.checklistRunItemIds.includes(id)) this.checklistRunItemIds.push(id);
+  }
+  trackChecklistRun(id: number): void {
+    if (id && !this.checklistRunIds.includes(id)) this.checklistRunIds.push(id);
+  }
+  trackChecklistTemplate(id: number): void {
+    if (id && !this.checklistTemplateIds.includes(id)) this.checklistTemplateIds.push(id);
+  }
+  trackShiftAssignment(id: number): void {
+    if (id && !this.shiftAssignmentIds.includes(id)) this.shiftAssignmentIds.push(id);
+  }
+  trackShiftSchedule(id: number): void {
+    if (id && !this.shiftScheduleIds.includes(id)) this.shiftScheduleIds.push(id);
+  }
+  trackVisitorLog(id: number): void {
+    if (id && !this.visitorLogIds.includes(id)) this.visitorLogIds.push(id);
+  }
 
   trackContractExpiryReminder(id: number): void {
     if (id && !this.contractExpiryReminderIds.includes(id)) this.contractExpiryReminderIds.push(id);
@@ -245,6 +274,42 @@ export class ResourceTracker {
     let cleanedNotifications = 0;
     let cleanedUsers = 0;
     let cleanedRooms = 0;
+
+    // -2. Prompt 7 tables (strict reverse FK hierarchy; SecurityLog children before parents)
+    if (this.securityLogIds.length > 0 && typeof db.securityLog?.deleteMany === 'function') {
+      try {
+        await db.securityLog.deleteMany({ where: { relatedLogId: { in: this.securityLogIds } } });
+        await db.securityLog.deleteMany({ where: { id: { in: this.securityLogIds } } });
+      } catch (err: any) { failed.push({ type: 'SecurityLog', id: 'batch', error: err.message }); }
+    }
+    if (this.checklistRunItemIds.length > 0 && typeof db.checklistRunItem?.deleteMany === 'function') {
+      try { await db.checklistRunItem.deleteMany({ where: { id: { in: this.checklistRunItemIds } } }); } catch (err: any) { failed.push({ type: 'ChecklistRunItem', id: 'batch', error: err.message }); }
+    }
+    if (this.checklistRunIds.length > 0 && typeof db.checklistRun?.deleteMany === 'function') {
+      try {
+        await db.checklistRunItem?.deleteMany?.({ where: { checklistRunId: { in: this.checklistRunIds } } });
+        await db.checklistRun.deleteMany({ where: { id: { in: this.checklistRunIds } } });
+      } catch (err: any) { failed.push({ type: 'ChecklistRun', id: 'batch', error: err.message }); }
+    }
+    if (this.checklistTemplateIds.length > 0 && typeof db.checklistTemplate?.deleteMany === 'function') {
+      try {
+        await db.checklistTemplateItem?.deleteMany?.({ where: { templateId: { in: this.checklistTemplateIds } } });
+        await db.checklistTemplate.deleteMany({ where: { previousTemplateId: { in: this.checklistTemplateIds } } });
+        await db.checklistTemplate.deleteMany({ where: { id: { in: this.checklistTemplateIds } } });
+      } catch (err: any) { failed.push({ type: 'ChecklistTemplate', id: 'batch', error: err.message }); }
+    }
+    if (this.shiftAssignmentIds.length > 0 && typeof db.shiftAssignment?.deleteMany === 'function') {
+      try { await db.shiftAssignment.deleteMany({ where: { id: { in: this.shiftAssignmentIds } } }); } catch (err: any) { failed.push({ type: 'ShiftAssignment', id: 'batch', error: err.message }); }
+    }
+    if (this.shiftScheduleIds.length > 0 && typeof db.shiftSchedule?.deleteMany === 'function') {
+      try {
+        await db.shiftAssignment?.deleteMany?.({ where: { shiftScheduleId: { in: this.shiftScheduleIds } } });
+        await db.shiftSchedule.deleteMany({ where: { id: { in: this.shiftScheduleIds } } });
+      } catch (err: any) { failed.push({ type: 'ShiftSchedule', id: 'batch', error: err.message }); }
+    }
+    if (this.visitorLogIds.length > 0 && typeof db.visitorLog?.deleteMany === 'function') {
+      try { await db.visitorLog.deleteMany({ where: { id: { in: this.visitorLogIds } } }); } catch (err: any) { failed.push({ type: 'VisitorLog', id: 'batch', error: err.message }); }
+    }
 
     // -1. Prompt 6 tables (strict reverse FK hierarchy)
     if (this.contractExpiryReminderIds.length > 0 && typeof db.contractExpiryReminder?.deleteMany === 'function') {
@@ -543,6 +608,13 @@ export class ResourceTracker {
     this.assetIds = [];
     this.inventoryItemIds = [];
     this.vendorIds = [];
+    this.securityLogIds = [];
+    this.checklistRunItemIds = [];
+    this.checklistRunIds = [];
+    this.checklistTemplateIds = [];
+    this.shiftAssignmentIds = [];
+    this.shiftScheduleIds = [];
+    this.visitorLogIds = [];
     this.paymentIds = [];
     this.invoiceIds = [];
     this.mediaAssetIds = [];
