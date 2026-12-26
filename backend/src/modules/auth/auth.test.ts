@@ -4,7 +4,7 @@
 // Chạy bằng: npx ts-node src/modules/auth/auth.test.ts
 // =========================================================================
 import jwt from 'jsonwebtoken';
-import { Role, RoomStatus } from '@prisma/client';
+import { Role, StaffDepartment, RoomStatus } from '@prisma/client';
 import authRouter from './auth.controller';
 import {
   validateLoginInput,
@@ -14,6 +14,8 @@ import {
 import { hashPassword, comparePassword } from '../../common/utils/security';
 import { extractUser, requireAuth, getJwtSecret } from '../../common/middleware/auth';
 import prisma from '../../database/prisma';
+import { installUnitTestRbacStubs } from '../../test/mock-rbac';
+installUnitTestRbacStubs(prisma);
 
 let passCount = 0;
 let failCount = 0;
@@ -323,7 +325,7 @@ async function runAllTests() {
     body: { username: bruteForceTarget, password: 'AnotherGuess' },
   });
   assert(
-    blockedRes.statusCode === 429 && blockedRes.body?.message?.includes('khóa do đăng nhập sai'),
+    blockedRes.statusCode === 429 && blockedRes.body?.message?.includes('hạn chế do thử sai'),
     'Chống Brute-force: Tạm khóa sau 5 lần đăng nhập sai liên tiếp (429 Too Many Requests)'
   );
 
@@ -348,8 +350,9 @@ async function runAllTests() {
   });
   assert(unauthChangeRes.statusCode === 401, 'Đổi mật khẩu từ chối request không có token (401 Unauthorized)');
 
-  // Stub prisma.user.findUnique và update cho change password
+  // Stub prisma.user.findUnique, update và $transaction cho change password
   let dbUserPassword = mockAdminPasswordHash;
+  (prisma as any).$transaction = async (fn: any) => fn(prisma);
   (prisma.user as any).findUnique = async (args: any) => {
     if (args?.where?.id === 1) {
       return { ...mockAdminUser, password: dbUserPassword };
@@ -593,34 +596,38 @@ async function runAllTests() {
   // 7.2 TokenVersion revocation & isActive deactivation (F-03)
   (prisma.user as any).findUnique = async () => ({
     id: 77,
-    role: Role.BQL,
+    role: Role.STAFF,
+    department: StaffDepartment.RECEPTION,
     username: 'bql77',
     fullName: 'BQL Staff',
     roomId: null,
     isApproved: true,
     isActive: true,
+    mustChangePassword: false,
     tokenVersion: 2,
   });
-  const staleVersionRes = await callExtractAndAuth({ id: 77, role: Role.BQL, tv: 1 });
+  const staleVersionRes = await callExtractAndAuth({ id: 77, role: Role.STAFF, tv: 1 });
   assert(!staleVersionRes.nextOk && staleVersionRes.statusCode === 401, 'F-03: Từ chối JWT có tokenVersion cũ sau logout/đổi mật khẩu (401)');
 
-  const activeVersionRes = await callExtractAndAuth({ id: 77, role: Role.BQL, tv: 2 });
+  const activeVersionRes = await callExtractAndAuth({ id: 77, role: Role.STAFF, tv: 2 });
   assert(activeVersionRes.nextOk && activeVersionRes.user?.id === 77, 'F-03: Chấp nhận JWT khớp tokenVersion hiện tại');
 
   (prisma.user as any).findUnique = async () => ({
     id: 78,
-    role: Role.TECHNICIAN,
+    role: Role.STAFF,
+    department: StaffDepartment.TECHNICAL,
     username: 'tech78',
     fullName: 'Deactivated Tech',
     roomId: null,
     isApproved: true,
     isActive: false,
+    mustChangePassword: false,
     tokenVersion: 0,
   });
-  const deactivatedPrincipal = await callExtractAndAuth({ id: 78, role: Role.TECHNICIAN, tv: 0 });
+  const deactivatedPrincipal = await callExtractAndAuth({ id: 78, role: Role.STAFF, tv: 0 });
   assert(!deactivatedPrincipal.nextOk && deactivatedPrincipal.statusCode === 403, 'F-03: Từ chối JWT của nhân viên đã bị vô hiệu hóa isActive=false (403)');
 
-  // POST /logout tăng tokenVersion
+  // POST /logout tăng tokenVersion khi không có sid
   let logoutIncremented = false;
   (prisma.user as any).update = async (args: any) => {
     if (args?.where?.id === 77 && args?.data?.tokenVersion?.increment === 1) {
@@ -631,7 +638,7 @@ async function runAllTests() {
   const logoutRes = await invokeAuthRouter({
     method: 'POST',
     url: '/logout',
-    user: { id: 77, role: Role.BQL },
+    user: { id: 77, role: Role.STAFF, department: StaffDepartment.RECEPTION },
   });
   assert(logoutRes.statusCode === 200 && logoutIncremented, 'F-03: POST /logout tăng tokenVersion trong DB thành công');
 
@@ -805,40 +812,55 @@ async function runAllTests() {
   const origDemoFindFirst = (prisma.user as any).findFirst;
   try {
     process.env.NODE_ENV = 'production';
-    delete process.env.ENABLE_DEMO_MODE;
+    process.env.ENABLE_DEMO_MODE = 'true';
     const prodBlockedRes = await invokeAuthRouter({
       method: 'POST',
       url: '/demo-sessions',
     });
     assert(
       prodBlockedRes.statusCode === 403,
-      'POST /demo-sessions: Chặn 403 khi NODE_ENV=production và chưa bật ENABLE_DEMO_MODE'
+      'POST /demo-sessions: Luôn chặn 403 khi NODE_ENV=production kể cả khi bật ENABLE_DEMO_MODE=true'
     );
 
     process.env.NODE_ENV = 'test';
+    delete process.env.ENABLE_DEMO_MODE;
+    const origSessionCreate = (prisma as any).userSession?.create;
+    if ((prisma as any).userSession) {
+      (prisma as any).userSession.create = async () => ({ id: 1 });
+    }
     (prisma.user as any).findFirst = async (args: any) => {
       const role = args?.where?.role as Role;
+      const department = args?.where?.department as StaffDepartment | undefined;
       const username = args?.where?.username;
-      const map: Record<Role, any> = {
-        [Role.ADMIN]: { id: 901, username: 'ad111', fullName: 'Admin Demo', role: Role.ADMIN, roomId: null, isApproved: true, isActive: true, tokenVersion: 0, room: null },
-        [Role.BQL]: { id: 902, username: 'bql111', fullName: 'BQL Demo', role: Role.BQL, roomId: null, isApproved: true, isActive: true, tokenVersion: 0, room: null },
-        [Role.TECHNICIAN]: { id: 903, username: 'bkt111', fullName: 'Tech Demo', role: Role.TECHNICIAN, roomId: null, isApproved: true, isActive: true, tokenVersion: 0, room: null },
-        [Role.RESIDENT]: { id: 904, username: 'cd111', fullName: 'Resident Demo', role: Role.RESIDENT, roomId: 1, isApproved: true, isActive: true, tokenVersion: 0, room: { roomNumber: '101' } },
-      };
-      if (username && map[role]?.username !== username) return null;
-      return map[role] || null;
+      const list = [
+        { id: 901, username: 'ad111', fullName: 'Admin Demo', role: Role.ADMIN, department: null, roomId: null, isApproved: true, isActive: true, mustChangePassword: false, tokenVersion: 0, room: null },
+        { id: 902, username: 'bql111', fullName: 'BQL Demo', role: Role.STAFF, department: StaffDepartment.RECEPTION, roomId: null, isApproved: true, isActive: true, mustChangePassword: false, tokenVersion: 0, room: null },
+        { id: 903, username: 'bkt111', fullName: 'Tech Demo', role: Role.STAFF, department: StaffDepartment.TECHNICAL, roomId: null, isApproved: true, isActive: true, mustChangePassword: false, tokenVersion: 0, room: null },
+        { id: 904, username: 'cd111', fullName: 'Resident Demo', role: Role.RESIDENT, department: null, roomId: 1, isApproved: true, isActive: true, mustChangePassword: false, tokenVersion: 0, room: { roomNumber: '101' } },
+      ];
+      return (
+        list.find(
+          (u) =>
+            u.role === role &&
+            (!department || u.department === department) &&
+            (!username || u.username === username)
+        ) || null
+      );
     };
 
     const demoOkRes = await invokeAuthRouter({
       method: 'POST',
       url: '/demo-sessions',
     });
+    if ((prisma as any).userSession && origSessionCreate) {
+      (prisma as any).userSession.create = origSessionCreate;
+    }
     const sessions = demoOkRes.body?.data?.sessions;
     assert(
       demoOkRes.statusCode === 200 &&
-        demoOkRes.body?.data?.defaultActor === Role.BQL &&
-        Boolean(sessions?.ADMIN?.token && sessions?.BQL?.token && sessions?.TECHNICIAN?.token && sessions?.RESIDENT?.token),
-      'POST /demo-sessions: Cấp đủ 4 JWT thật cho ADMIN, BQL, TECHNICIAN, RESIDENT'
+        demoOkRes.body?.data?.defaultActor === 'RECEPTION' &&
+        Boolean(sessions?.ADMIN?.token && sessions?.RECEPTION?.token && sessions?.TECHNICAL?.token && sessions?.RESIDENT?.token),
+      'POST /demo-sessions: Cấp đủ 4 JWT thật cho ADMIN, RECEPTION, TECHNICAL, RESIDENT'
     );
     const verifiedAdmin = jwt.verify(sessions.ADMIN.token, getJwtSecret()) as any;
     assert(

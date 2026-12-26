@@ -5,7 +5,7 @@
 // =========================================================================
 
 import * as assert from 'assert';
-import { Role, RoomStatus, Prisma } from '@prisma/client';
+import { Role, StaffDepartment, RoomStatus, Prisma } from '@prisma/client';
 import { DATASET_CONFIG } from '../config/dataset.config';
 import {
   assertSafeDatabaseEnvironment,
@@ -1042,8 +1042,12 @@ async function runAllTests() {
     const vacantRoom = validDataset.rooms.find((r) => r.status === RoomStatus.VACANT)!;
     const maintenanceRoom = validDataset.rooms.find((r) => r.status === RoomStatus.MAINTENANCE)!;
     const resident = validDataset.users.find((u) => u.role === Role.RESIDENT)!;
-    const bqlUser = validDataset.users.find((u) => u.role === Role.BQL)!;
-    const techUser = validDataset.users.find((u) => u.role === Role.TECHNICIAN)!;
+    const bqlUser = validDataset.users.find(
+      (u) => u.role === Role.STAFF && u.department === StaffDepartment.RECEPTION
+    )!;
+    const techUser = validDataset.users.find(
+      (u) => u.role === Role.STAFF && u.department === StaffDepartment.TECHNICAL
+    )!;
 
     // 1. Cư dân gán vào phòng VACANT: chặn ở executeSeed trước khi mở transaction ghi DB
     restoreEnv();
@@ -1144,7 +1148,7 @@ async function runAllTests() {
         t.id === roomTicket.id ? { ...t, residentId: techUser.id } : t
       ),
     };
-    assert.throws(() => validateDatasetBeforeWrite(techCreatorTicketDataset), /người tạo không phải RESIDENT hoặc BQL\/ADMIN/);
+    assert.throws(() => validateDatasetBeforeWrite(techCreatorTicketDataset), /người tạo không phải RESIDENT hoặc nhân sự BQL\/ADMIN/);
 
     const bqlRoomTicketDataset: EntireDataset = {
       ...validDataset,
@@ -1160,7 +1164,7 @@ async function runAllTests() {
         t.id === roomTicket.id ? { ...t, technicianId: resident.id } : t
       ),
     };
-    assert.throws(() => validateDatasetBeforeWrite(badTechnicianTicketDataset), /không phải TECHNICIAN/);
+    assert.throws(() => validateDatasetBeforeWrite(badTechnicianTicketDataset), /không phải STAFF\/TECHNICAL/);
 
     // 7. Notification sai author role và targetRoom không tồn tại
     const firstNotif = validDataset.notifications[0];
@@ -1170,7 +1174,7 @@ async function runAllTests() {
         n.id === firstNotif.id ? { ...n, authorId: resident.id } : n
       ),
     };
-    assert.throws(() => validateDatasetBeforeWrite(badNotifAuthorDataset), /không phải ADMIN hoặc BQL/);
+    assert.throws(() => validateDatasetBeforeWrite(badNotifAuthorDataset), /không phải ADMIN hoặc nhân sự BQL/);
 
     const badNotifRoomDataset: EntireDataset = {
       ...validDataset,

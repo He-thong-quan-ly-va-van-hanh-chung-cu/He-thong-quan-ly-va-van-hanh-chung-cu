@@ -6,7 +6,7 @@
 
 import express from 'express';
 import jwt from 'jsonwebtoken';
-import { Role, RoomStatus } from '@prisma/client';
+import { Role, StaffDepartment, RoomStatus } from '@prisma/client';
 import adminUsersRouter, { residentsRouter } from './users.controller';
 import rootRouter from '../../app.module';
 import {
@@ -18,6 +18,8 @@ import {
   validateAssignRoomInput,
 } from './users.validator';
 import prisma from '../../database/prisma';
+import { installUnitTestRbacStubs } from '../../test/mock-rbac';
+installUnitTestRbacStubs(prisma);
 import { getJwtSecret } from '../../common/middleware/auth';
 
 const rootApp = express();
@@ -274,10 +276,10 @@ async function runAllTests() {
   const v1 = validateAdminUsersQuery({});
   assert(v1.isValid && v1.parsed?.page === 1 && v1.parsed?.limit === 20, 'Admin query mặc định: page=1, limit=20');
 
-  const v2 = validateAdminUsersQuery({ role: 'TECHNICIAN', page: '2', limit: '50', search: ' thợ ' });
+  const v2 = validateAdminUsersQuery({ role: 'STAFF', department: 'TECHNICAL', page: '2', limit: '50', search: ' thợ ' });
   assert(
-    v2.isValid && v2.parsed?.role === Role.TECHNICIAN && v2.parsed?.page === 2 && v2.parsed?.limit === 50 && v2.parsed?.search === 'thợ',
-    'Admin query hợp lệ: nhận đúng role TECHNICIAN, page 2, limit 50, search trim'
+    v2.isValid && v2.parsed?.role === Role.STAFF && v2.parsed?.department === StaffDepartment.TECHNICAL && v2.parsed?.page === 2 && v2.parsed?.limit === 50 && v2.parsed?.search === 'thợ',
+    'Admin query hợp lệ: nhận đúng role STAFF, department TECHNICAL, page 2, limit 50, search trim'
   );
 
   const v3 = validateAdminUsersQuery({ role: 'SUPER_HERO' });
@@ -303,19 +305,21 @@ async function runAllTests() {
     username: 'bql_hoa',
     password: 'Password123',
     fullName: 'Nguyễn Thị Hoa',
-    role: 'BQL',
+    role: 'STAFF',
+    department: 'RECEPTION',
     phone: '0912345678',
     email: 'hoa@building.vn',
   });
-  assert(s1.isValid && s1.parsed?.role === Role.BQL, 'Chấp nhận payload tạo BQL hợp lệ');
+  assert(s1.isValid && s1.parsed?.role === Role.STAFF && s1.parsed?.department === StaffDepartment.RECEPTION, 'Chấp nhận payload tạo STAFF/RECEPTION hợp lệ');
 
   const s2 = validateCreateStaffInput({
     username: 'tech_dung',
     password: 'Password123',
     fullName: 'Trần Văn Dũng',
-    role: 'TECHNICIAN',
+    role: 'STAFF',
+    department: 'TECHNICAL',
   });
-  assert(s2.isValid && s2.parsed?.role === Role.TECHNICIAN, 'Chấp nhận payload tạo TECHNICIAN hợp lệ không có phone/email');
+  assert(s2.isValid && s2.parsed?.role === Role.STAFF && s2.parsed?.department === StaffDepartment.TECHNICAL, 'Chấp nhận payload tạo STAFF/TECHNICAL hợp lệ không có phone/email');
 
   const s3 = validateCreateStaffInput({
     username: 'admin_hacker',
@@ -444,7 +448,7 @@ async function runAllTests() {
       fullName: 'Ban Quản Lý 01',
       phone: '0903334444',
       email: 'bql01@building.vn',
-      role: Role.BQL,
+      role: Role.STAFF, department: StaffDepartment.RECEPTION,
       roomId: null,
       isApproved: true,
       createdAt: new Date('2026-10-02'),
@@ -456,7 +460,7 @@ async function runAllTests() {
       fullName: 'Thợ Điện Nước',
       phone: '0905556666',
       email: 'tech01@building.vn',
-      role: Role.TECHNICIAN,
+      role: Role.STAFF, department: StaffDepartment.TECHNICAL,
       roomId: null,
       isApproved: true,
       createdAt: new Date('2026-10-03'),
@@ -537,7 +541,7 @@ async function runAllTests() {
       }
       const role = args?.where?.role;
       if (role === Role.RESIDENT) return mockResidentsList.length;
-      if (role === Role.TECHNICIAN) return 1;
+      if (role === Role.STAFF) return 1;
       return mockUsersList.length;
     };
 
@@ -553,14 +557,15 @@ async function runAllTests() {
         }
         return list;
       }
-      if (role === Role.TECHNICIAN) {
-        return mockUsersList.filter((u) => u.role === Role.TECHNICIAN);
+      if (role === Role.STAFF) {
+        const dept = args?.where?.department;
+        return mockUsersList.filter((u) => u.role === Role.STAFF && (!dept || (u as any).department === dept));
       }
       return mockUsersList;
     };
 
     (prisma.user as any).create = async (args: any) => {
-      const { username, password, fullName, role, phone, email, isApproved, roomId } = args.data;
+      const { username, password, fullName, role, department, phone, email, isApproved, roomId } = args.data;
 
       // Giả lập lỗi P2002 nếu username hoặc email bị trùng
       if (username === 'duplicate_user') {
@@ -581,6 +586,7 @@ async function runAllTests() {
         username,
         fullName,
         role,
+        department: department ?? null,
         phone: phone || null,
         email: email || null,
         isApproved,
@@ -638,7 +644,7 @@ async function runAllTests() {
     const techGetAdmin = await invokeAdminUsersRouter({
       method: 'GET',
       url: '/',
-      user: { id: 3, role: Role.TECHNICIAN },
+      user: { id: 3, role: Role.STAFF, department: StaffDepartment.TECHNICAL },
     });
     assert(techGetAdmin.statusCode === 403, 'GET /api/admin/users chặn Thợ kỹ thuật (403 Forbidden)');
 
@@ -653,7 +659,7 @@ async function runAllTests() {
     const bqlCreateStaff = await invokeAdminUsersRouter({
       method: 'POST',
       url: '/',
-      user: { id: 2, role: Role.BQL },
+      user: { id: 2, role: Role.STAFF, department: StaffDepartment.RECEPTION },
       body: { username: 'tech_new', password: 'Password123', fullName: 'Thợ Mới', role: 'TECHNICIAN' },
     });
     assert(bqlCreateStaff.statusCode === 403, 'POST /api/admin/users chặn BQL tự tạo tài khoản (403 Forbidden)');
@@ -680,7 +686,7 @@ async function runAllTests() {
     const techGetResidents = await invokeResidentsRouter({
       method: 'GET',
       url: '/',
-      user: { id: 3, role: Role.TECHNICIAN },
+      user: { id: 3, role: Role.STAFF, department: StaffDepartment.TECHNICAL },
     });
     assert(techGetResidents.statusCode === 403, 'GET /api/apartments/residents chặn Thợ kỹ thuật (403 Forbidden)');
 
@@ -707,11 +713,11 @@ async function runAllTests() {
     const bqlGetRes = await invokeAdminUsersRouter({
       method: 'GET',
       url: '/?role=ADMIN', // BQL cố tình yêu cầu xem ADMIN
-      user: { id: 2, role: Role.BQL },
+      user: { id: 2, role: Role.STAFF, department: StaffDepartment.RECEPTION },
     });
     assert(bqlGetRes.statusCode === 200, 'BQL truy cập GET /api/admin/users thành công (200 OK)');
     assert(
-      bqlGetRes.body?.data.every((u: any) => u.role === Role.TECHNICIAN),
+      bqlGetRes.body?.data.every((u: any) => u.role === Role.STAFF && u.department === StaffDepartment.TECHNICAL),
       'LEAST PRIVILEGE: BQL bị ép buộc chặt chẽ chỉ xem danh sách TECHNICIAN, phớt lờ query role=ADMIN'
     );
 
@@ -729,7 +735,8 @@ async function runAllTests() {
         username: 'bql_minh',
         password: 'Password123@',
         fullName: 'Lê Văn Minh',
-        role: 'BQL',
+        role: 'STAFF',
+        department: 'RECEPTION',
         phone: '0912111333',
         email: 'minh@building.vn',
       },
@@ -748,11 +755,12 @@ async function runAllTests() {
         username: 'tech_tuan',
         password: 'Password123@',
         fullName: 'Phạm Văn Tuấn',
-        role: 'TECHNICIAN',
+        role: 'STAFF',
+        department: 'TECHNICAL',
       },
     });
     assert(createTechRes.statusCode === 201, 'Admin tạo tài khoản Thợ kỹ thuật thành công (201 Created)');
-    assert(createTechRes.body?.data?.role === Role.TECHNICIAN, 'Đúng vai trò TECHNICIAN');
+    assert(createTechRes.body?.data?.role === Role.STAFF && createTechRes.body?.data?.department === StaffDepartment.TECHNICAL, 'Đúng vai trò STAFF/TECHNICAL');
 
     // 5.3 Chặn tự cấp role ADMIN
     const createAdminForbidden = await invokeAdminUsersRouter({
@@ -791,11 +799,16 @@ async function runAllTests() {
         username: 'duplicate_user',
         password: 'Password123@',
         fullName: 'Người Dùng Trùng',
-        role: 'BQL',
+        role: 'STAFF',
+        department: 'RECEPTION',
       },
     });
     assert(duplicateUserRes.statusCode === 409, 'Bắt lỗi Prisma P2002 username trùng -> Trả về 409 Conflict an toàn');
-    assert(duplicateUserRes.body?.message?.includes('Tên đăng nhập đã tồn tại'), 'Thông báo lỗi trùng username rõ ràng');
+    assert(
+      duplicateUserRes.body?.message?.includes('Tên đăng nhập') &&
+        duplicateUserRes.body?.message?.includes('đã tồn tại'),
+      'Thông báo lỗi trùng username rõ ràng'
+    );
 
     // 5.6 Bắt lỗi trùng lặp email (409 Conflict)
     const duplicateEmailRes = await invokeAdminUsersRouter({
@@ -806,7 +819,8 @@ async function runAllTests() {
         username: 'new_unique_user',
         password: 'Password123@',
         fullName: 'Người Dùng Trùng Email',
-        role: 'BQL',
+        role: 'STAFF',
+        department: 'RECEPTION',
         email: 'duplicate@building.vn',
       },
     });
@@ -821,7 +835,7 @@ async function runAllTests() {
     const bqlResidentsRes = await invokeResidentsRouter({
       method: 'GET',
       url: '/',
-      user: { id: 2, role: Role.BQL },
+      user: { id: 2, role: Role.STAFF, department: StaffDepartment.RECEPTION },
     });
     assert(bqlResidentsRes.statusCode === 200, 'BQL lấy danh sách cư dân thành công (200 OK)');
     assert(
@@ -837,7 +851,7 @@ async function runAllTests() {
     const notFoundRoomRes = await invokeResidentsRouter({
       method: 'GET',
       url: '/?roomId=9999',
-      user: { id: 2, role: Role.BQL },
+      user: { id: 2, role: Role.STAFF, department: StaffDepartment.RECEPTION },
     });
     assert(notFoundRoomRes.statusCode === 404, 'Tra cứu theo roomId không tồn tại trả về 404 Not Found an toàn');
 
@@ -862,7 +876,7 @@ async function runAllTests() {
     const canonicalApproveRes = await invokeResidentsRouter({
       method: 'PUT',
       url: '/11/approve',
-      user: { id: 2, role: Role.BQL },
+      user: { id: 2, role: Role.STAFF, department: StaffDepartment.RECEPTION },
       params: { id: '11' },
       body: { role: 'ADMIN', password: 'hackedPassword', roomId: 999 }, // Cố ý gửi Mass Assignment
     });
@@ -872,20 +886,28 @@ async function runAllTests() {
     assert(canonicalApproveRes.body?.data?.roomId === 2, 'CHỐNG MASS ASSIGNMENT: roomId của user không bị thay đổi');
     assert(canonicalApproveRes.body?.data?.password === undefined, 'BẢO MẬT: Response duyệt không chứa password/hash');
 
-    // 7.2 Compatibility Alias: PUT /api/admin/users/:id/approve
-    const aliasApproveRes = await invokeAdminUsersRouter({
+    // 7.2 Compatibility Alias: PUT /api/admin/users/:id/approve (chỉ người có residents.approve)
+    const aliasAdminBlocked = await invokeAdminUsersRouter({
       method: 'PUT',
       url: '/11/approve',
       user: { id: 1, role: Role.ADMIN },
       params: { id: '11' },
     });
-    assert(aliasApproveRes.statusCode === 200, 'Admin duyệt cư dân qua Compatibility Alias thành công (200 OK)');
+    assert(aliasAdminBlocked.statusCode === 403, 'ADMIN ít đặc quyền: bị chặn duyệt cư dân qua Compatibility Alias (403 Forbidden)');
+
+    const aliasApproveRes = await invokeAdminUsersRouter({
+      method: 'PUT',
+      url: '/11/approve',
+      user: { id: 2, role: Role.STAFF, department: StaffDepartment.RECEPTION },
+      params: { id: '11' },
+    });
+    assert(aliasApproveRes.statusCode === 200, 'STAFF/RECEPTION duyệt cư dân qua Compatibility Alias thành công (200 OK)');
 
     // 7.3 Idempotency: Duyệt lại tài khoản đã được duyệt trước đó
     const idempotentRes = await invokeResidentsRouter({
       method: 'PUT',
       url: '/10/approve', // User 10 đã có isApproved = true
-      user: { id: 2, role: Role.BQL },
+      user: { id: 2, role: Role.STAFF, department: StaffDepartment.RECEPTION },
       params: { id: '10' },
     });
     assert(idempotentRes.statusCode === 200, 'Duyệt lại tài khoản đã duyệt hành xử Idempotent (200 OK)');
@@ -895,7 +917,7 @@ async function runAllTests() {
     const notFoundUserRes = await invokeResidentsRouter({
       method: 'PUT',
       url: '/9999/approve',
-      user: { id: 2, role: Role.BQL },
+      user: { id: 2, role: Role.STAFF, department: StaffDepartment.RECEPTION },
       params: { id: '9999' },
     });
     assert(notFoundUserRes.statusCode === 404, 'Duyệt User không tồn tại trả về 404 Not Found');
@@ -904,7 +926,7 @@ async function runAllTests() {
     const nonResidentApprove = await invokeResidentsRouter({
       method: 'PUT',
       url: '/1/approve',
-      user: { id: 1, role: Role.ADMIN },
+      user: { id: 2, role: Role.STAFF, department: StaffDepartment.RECEPTION },
       params: { id: '1' },
     });
     assert(nonResidentApprove.statusCode === 400, 'Từ chối duyệt tài khoản không có vai trò RESIDENT (400 Bad Request)');
@@ -913,7 +935,7 @@ async function runAllTests() {
     const noRoomApprove = await invokeResidentsRouter({
       method: 'PUT',
       url: '/12/approve',
-      user: { id: 2, role: Role.BQL },
+      user: { id: 2, role: Role.STAFF, department: StaffDepartment.RECEPTION },
       params: { id: '12' },
     });
     assert(noRoomApprove.statusCode === 400, 'Từ chối duyệt cư dân chưa được gán vào căn hộ (400 Bad Request)');
@@ -932,7 +954,7 @@ async function runAllTests() {
     const maintApproveRes = await invokeResidentsRouter({
       method: 'PUT',
       url: '/13/approve',
-      user: { id: 2, role: Role.BQL },
+      user: { id: 2, role: Role.STAFF, department: StaffDepartment.RECEPTION },
       params: { id: '13' },
     });
     assert(maintApproveRes.statusCode === 400, 'Chặn duyệt cư dân khi căn hộ đang bảo trì (400 Bad Request)');
@@ -959,7 +981,7 @@ async function runAllTests() {
     const techAssign = await invokeResidentsRouter({
       method: 'PUT',
       url: '/12/room',
-      user: { id: 3, role: Role.TECHNICIAN },
+      user: { id: 3, role: Role.STAFF, department: StaffDepartment.TECHNICAL },
       body: { roomId: 2 },
       params: { id: '12' },
     });
@@ -979,7 +1001,7 @@ async function runAllTests() {
     const invalidIdAssign = await invokeResidentsRouter({
       method: 'PUT',
       url: '/abc/room',
-      user: { id: 2, role: Role.BQL },
+      user: { id: 2, role: Role.STAFF, department: StaffDepartment.RECEPTION },
       body: { roomId: 2 },
       params: { id: 'abc' },
     });
@@ -989,7 +1011,7 @@ async function runAllTests() {
     const invalidBodyAssign = await invokeResidentsRouter({
       method: 'PUT',
       url: '/12/room',
-      user: { id: 2, role: Role.BQL },
+      user: { id: 2, role: Role.STAFF, department: StaffDepartment.RECEPTION },
       body: { roomId: -99 },
       params: { id: '12' },
     });
@@ -999,7 +1021,7 @@ async function runAllTests() {
     const notFoundUserAssign = await invokeResidentsRouter({
       method: 'PUT',
       url: '/9999/room',
-      user: { id: 2, role: Role.BQL },
+      user: { id: 2, role: Role.STAFF, department: StaffDepartment.RECEPTION },
       body: { roomId: 2 },
       params: { id: '9999' },
     });
@@ -1009,7 +1031,7 @@ async function runAllTests() {
     const nonResUserAssign = await invokeResidentsRouter({
       method: 'PUT',
       url: '/1/room',
-      user: { id: 2, role: Role.BQL },
+      user: { id: 2, role: Role.STAFF, department: StaffDepartment.RECEPTION },
       body: { roomId: 2 },
       params: { id: '1' },
     });
@@ -1019,7 +1041,7 @@ async function runAllTests() {
     const notFoundRoomAssign = await invokeResidentsRouter({
       method: 'PUT',
       url: '/12/room',
-      user: { id: 2, role: Role.BQL },
+      user: { id: 2, role: Role.STAFF, department: StaffDepartment.RECEPTION },
       body: { roomId: 9999 },
       params: { id: '12' },
     });
@@ -1029,7 +1051,7 @@ async function runAllTests() {
     const maintRoomAssign = await invokeResidentsRouter({
       method: 'PUT',
       url: '/12/room',
-      user: { id: 2, role: Role.BQL },
+      user: { id: 2, role: Role.STAFF, department: StaffDepartment.RECEPTION },
       body: { roomId: 3 }, // Room 3 đang MAINTENANCE
       params: { id: '12' },
     });
@@ -1039,7 +1061,7 @@ async function runAllTests() {
     const unapprovedAssign = await invokeResidentsRouter({
       method: 'PUT',
       url: '/12/room',
-      user: { id: 2, role: Role.BQL },
+      user: { id: 2, role: Role.STAFF, department: StaffDepartment.RECEPTION },
       body: { roomId: 2, isApproved: true, role: 'ADMIN' }, // Cố ý gửi Mass Assignment
       params: { id: '12' },
     });
@@ -1052,7 +1074,7 @@ async function runAllTests() {
     const sameRoomAssign = await invokeResidentsRouter({
       method: 'PUT',
       url: '/10/room',
-      user: { id: 2, role: Role.BQL },
+      user: { id: 2, role: Role.STAFF, department: StaffDepartment.RECEPTION },
       body: { roomId: 1 }, // User 10 đã ở phòng 1
       params: { id: '10' },
     });
@@ -1071,7 +1093,7 @@ async function runAllTests() {
     const transferRes = await invokeResidentsRouter({
       method: 'PUT',
       url: '/10/room',
-      user: { id: 2, role: Role.BQL },
+      user: { id: 2, role: Role.STAFF, department: StaffDepartment.RECEPTION },
       body: { roomId: 2 },
       params: { id: '10' },
     });
@@ -1130,7 +1152,7 @@ async function runAllTests() {
     const rootBqlGetUsers = await invokeRootApp({
       method: 'GET',
       url: '/api/admin/users',
-      user: { id: 2, role: Role.BQL },
+      user: { id: 2, role: Role.STAFF, department: StaffDepartment.RECEPTION },
     });
     assert(
       rootBqlGetUsers.statusCode === 200,
@@ -1138,7 +1160,7 @@ async function runAllTests() {
     );
     assert(
       Array.isArray(rootBqlGetUsers.body?.data) &&
-        rootBqlGetUsers.body?.data.every((u: any) => u.role === Role.TECHNICIAN),
+        rootBqlGetUsers.body?.data.every((u: any) => u.role === Role.STAFF && u.department === StaffDepartment.TECHNICAL),
       'Root App: GET /api/admin/users với role BQL chỉ trả về danh sách TECHNICIAN (Least Privilege)'
     );
 
@@ -1156,7 +1178,7 @@ async function runAllTests() {
     const rootBqlCreate = await invokeRootApp({
       method: 'POST',
       url: '/api/admin/users',
-      user: { id: 2, role: Role.BQL },
+      user: { id: 2, role: Role.STAFF, department: StaffDepartment.RECEPTION },
       body: { username: 'root_user', password: 'Password123!', fullName: 'Root User', role: 'TECHNICIAN' },
     });
     assert(
@@ -1168,7 +1190,7 @@ async function runAllTests() {
       method: 'POST',
       url: '/api/admin/users',
       user: { id: 1, role: Role.ADMIN },
-      body: { username: 'root_tech_01', password: 'Password123!', fullName: 'Kỹ Thuật Viên Mới', role: 'TECHNICIAN' },
+      body: { username: 'root_tech_01', password: 'Password123!', fullName: 'Kỹ Thuật Viên Mới', role: 'STAFF', department: 'TECHNICAL' },
     });
     assert(
       rootAdminCreate.statusCode === 201,
@@ -1189,7 +1211,7 @@ async function runAllTests() {
     const rootTechResidents = await invokeRootApp({
       method: 'GET',
       url: '/api/apartments/residents',
-      user: { id: 3, role: Role.TECHNICIAN },
+      user: { id: 3, role: Role.STAFF, department: StaffDepartment.TECHNICAL },
     });
     assert(
       rootTechResidents.statusCode === 403,
@@ -1199,7 +1221,7 @@ async function runAllTests() {
     const rootBqlResidents = await invokeRootApp({
       method: 'GET',
       url: '/api/apartments/residents',
-      user: { id: 2, role: Role.BQL },
+      user: { id: 2, role: Role.STAFF, department: StaffDepartment.RECEPTION },
     });
     assert(
       rootBqlResidents.statusCode === 200,
@@ -1234,7 +1256,7 @@ async function runAllTests() {
     const rootBqlApproveCanonical = await invokeRootApp({
       method: 'PUT',
       url: '/api/apartments/residents/11/approve',
-      user: { id: 2, role: Role.BQL },
+      user: { id: 2, role: Role.STAFF, department: StaffDepartment.RECEPTION },
     });
     assert(
       rootBqlApproveCanonical.statusCode === 200,
@@ -1258,11 +1280,11 @@ async function runAllTests() {
     const rootAdminApproveAlias = await invokeRootApp({
       method: 'PUT',
       url: '/api/admin/users/11/approve',
-      user: { id: 1, role: Role.ADMIN },
+      user: { id: 2, role: Role.STAFF, department: StaffDepartment.RECEPTION },
     });
     assert(
       rootAdminApproveAlias.statusCode === 200,
-      'Root App (Alias): PUT /api/admin/users/11/approve với ADMIN nhận HTTP 200 OK'
+      'Root App (Alias): PUT /api/admin/users/11/approve với STAFF/RECEPTION nhận HTTP 200 OK'
     );
     assert(
       rootAdminApproveAlias.body?.data?.isApproved === true,
@@ -1294,7 +1316,7 @@ async function runAllTests() {
     const rootBqlAssignRoom = await invokeRootApp({
       method: 'PUT',
       url: '/api/apartments/residents/12/room',
-      user: { id: 2, role: Role.BQL },
+      user: { id: 2, role: Role.STAFF, department: StaffDepartment.RECEPTION },
       body: { roomId: 2 },
     });
     assert(
@@ -1379,7 +1401,7 @@ async function runAllTests() {
     const bqlCreateRes = await invokeRootApp({
       method: 'POST',
       url: '/api/apartments/residents',
-      user: { id: 2, role: Role.BQL },
+      user: { id: 2, role: Role.STAFF, department: StaffDepartment.RECEPTION },
       body: {
         username: 'res_bql_created',
         password: 'Password123!',
@@ -1413,7 +1435,7 @@ async function runAllTests() {
       const bqlMoveOutRes = await invokeRootApp({
         method: 'PUT',
         url: '/api/apartments/residents/10/room',
-        user: { id: 2, role: Role.BQL },
+        user: { id: 2, role: Role.STAFF, department: StaffDepartment.RECEPTION },
         body: { roomId: null },
       });
       assert(
@@ -1424,7 +1446,7 @@ async function runAllTests() {
       const bqlRevokeRes = await invokeRootApp({
         method: 'PUT',
         url: '/api/apartments/residents/10/revoke',
-        user: { id: 2, role: Role.BQL },
+        user: { id: 2, role: Role.STAFF, department: StaffDepartment.RECEPTION },
       });
       assert(
         bqlRevokeRes.statusCode === 200 && bqlRevokeRes.body?.data?.isApproved === false,
@@ -1445,8 +1467,8 @@ async function runAllTests() {
       (prisma.user as any).count = async () => 5;
       (prisma.user as any).groupBy = async () => [
         { role: Role.ADMIN, isActive: true, _count: { _all: 1 } },
-        { role: Role.BQL, isActive: true, _count: { _all: 2 } },
-        { role: Role.TECHNICIAN, isActive: true, _count: { _all: 2 } },
+        { role: Role.STAFF, department: StaffDepartment.RECEPTION, isActive: true, _count: { _all: 2 } },
+        { role: Role.STAFF, department: StaffDepartment.TECHNICAL, isActive: true, _count: { _all: 2 } },
         { role: Role.RESIDENT, isActive: false, _count: { _all: 3 } },
       ];
       (prisma.user as any).findUnique = async (args: any) => {
@@ -1455,7 +1477,7 @@ async function runAllTests() {
             id: 2,
             username: 'bql02',
             fullName: 'BQL Cũ',
-            role: Role.BQL,
+            role: Role.STAFF, department: StaffDepartment.RECEPTION,
             phone: '0900000002',
             email: 'bql02@example.com',
             roomId: null,
@@ -1475,7 +1497,7 @@ async function runAllTests() {
             id: 2,
             username: 'bql02',
             fullName: args?.data?.fullName ?? 'BQL Cũ',
-            role: Role.BQL,
+            role: Role.STAFF, department: StaffDepartment.RECEPTION,
             phone: args?.data?.phone ?? '0900000002',
             email: args?.data?.email ?? 'bql02@example.com',
             roomId: null,
@@ -1497,7 +1519,7 @@ async function runAllTests() {
       const bqlSummaryForbidden = await invokeRootApp({
         method: 'GET',
         url: '/api/admin/users/summary',
-        user: { id: 2, role: Role.BQL },
+        user: { id: 2, role: Role.STAFF, department: StaffDepartment.RECEPTION },
       });
       assert(bqlSummaryForbidden.statusCode === 403, 'GET /api/admin/users/summary: Chặn BQL truy cập (403 Forbidden)');
 
@@ -1515,7 +1537,7 @@ async function runAllTests() {
       const bqlUpdateForbidden = await invokeRootApp({
         method: 'PUT',
         url: '/api/admin/users/2',
-        user: { id: 2, role: Role.BQL },
+        user: { id: 2, role: Role.STAFF, department: StaffDepartment.RECEPTION },
         body: { fullName: 'BQL Hack' },
       });
       assert(bqlUpdateForbidden.statusCode === 403, 'PUT /api/admin/users/:id: Chặn BQL sửa tài khoản quản trị (403 Forbidden)');

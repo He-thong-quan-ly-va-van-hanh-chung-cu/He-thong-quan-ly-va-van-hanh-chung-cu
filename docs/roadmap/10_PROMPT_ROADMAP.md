@@ -36,8 +36,9 @@ flowchart LR
 - **Deliverables:** 6 file tài liệu trong `docs/{product,architecture,ux,roadmap,quality}/`.
 - **Definition of Done:** 6 tài liệu nhất quán tuyệt đối, không chứa tính năng ngoài phạm vi, `git diff --check` PASS, CI xanh trên branch `Hiếu`.
 
-### Prompt 2 — Security Lockdown, Permission RBAC, Staff Org, AuditLog & BuildingConfig
+### Prompt 2 — Security Lockdown, Permission RBAC, Staff Org, AuditLog & BuildingConfig *(HOÀN TẤT)*
 - **Phụ thuộc:** Prompt 1.
+- **Trạng thái:** Đã triển khai migration `20261226000000_rbac_staff_org_sessions_audit_config` (**17 bảng**, **16 sequences**, **14 CHECK constraints**), khóa fail-closed Demo Mode (`DEF-01`/`DEF-02`), Permission-based RBAC (58 mã quyền, `ADMIN` ít đặc quyền, không wildcard, `REVOKE` thắng `GRANT`), `UserSession` (JWT `sid` + SHA-256 `tokenHash`), `AuditLog` append-only (`REVOKE UPDATE, DELETE, TRUNCATE` trên `test_app_user`), `BuildingConfig` singleton (`id = 1`), 4 trang Admin (`/admin/staff`, `/admin/staff/permissions`, `/admin/audit-logs`, `/admin/settings`), quản lý phiên trên `/account`, nút Đăng xuất ở chân Sidebar và banner cảnh báo `UNASSIGNED`.
 - **Phạm vi (DB Migration #1):**
   - Khóa cứng `DEF-01` & `DEF-02`: `POST /api/auth/demo-sessions` fail-closed ở mọi env trừ `dev`/`test`; sửa `portalMode.ts` không cho `sessionStorage` vượt qua production lock; ẩn nút `DEMO` trên build production.
   - Migration không mất dữ liệu `Role` (`ADMIN`, `STAFF`, `RESIDENT`, `BQT`) + `StaffDepartment` (`RECEPTION`, `TECHNICAL`, `SECURITY`, `ACCOUNTING`, `OPERATIONS`, `OTHER`, `UNASSIGNED`) + `StaffProfile` + `Permission` + `RolePermission` + `DepartmentPermission` + `UserPermissionOverride` + `UserSession` + `AuditLog` + `BuildingConfig` + `User.mustChangePassword`.

@@ -1,6 +1,5 @@
 // ===================================================
-// FRONTEND ROUTE GUARDS (RBAC & AUTHENTICATION)
-// Phụ trách: Đăng Hoàng (Web Lead)
+// FRONTEND ROUTE GUARDS (RBAC, PERMISSION & PASSWORD CHANGE)
 // ===================================================
 
 import React from 'react';
@@ -11,7 +10,8 @@ import { UnauthorizedPage } from '../pages/UnauthorizedPage';
 import { AppRole } from '../constants/menu';
 
 /**
- * 1. RequireAuth: Bảo vệ các tuyến đường yêu cầu người dùng phải đăng nhập
+ * 1. RequireAuth: Bảo vệ các tuyến đường yêu cầu người dùng phải đăng nhập.
+ *    Bắt buộc chuyển hướng tới /account?forcePasswordChange=1 nếu mustChangePassword = true.
  */
 export const RequireAuth: React.FC = () => {
   const { activeUser: user, activeToken } = useAuth();
@@ -24,6 +24,13 @@ export const RequireAuth: React.FC = () => {
 
   if (decision.status === 403) {
     return <UnauthorizedPage standalone />;
+  }
+
+  if (
+    user?.mustChangePassword &&
+    location.pathname !== '/account'
+  ) {
+    return <Navigate to="/account?forcePasswordChange=1" replace />;
   }
 
   return <Outlet />;
@@ -51,11 +58,37 @@ export const RequireRole: React.FC<RequireRoleProps> = ({ allowedRoles }) => {
   return <Outlet />;
 };
 
+interface RequirePermissionProps {
+  requiredAnyPermissions: string[];
+  allowedRoles?: AppRole[];
+}
+
 /**
- * 3. RootRedirect: Tự động điều hướng từ trang gốc '/' tới màn hình làm việc mặc định theo từng vai trò
+ * 2b. RequirePermission: Kiểm soát phân quyền theo mã Permission chuẩn (OR logic).
+ */
+export const RequirePermission: React.FC<RequirePermissionProps> = ({
+  requiredAnyPermissions,
+  allowedRoles,
+}) => {
+  const { activeUser: user, activeToken } = useAuth();
+  const decision = evaluateRouteAccess(user, allowedRoles, activeToken, requiredAnyPermissions);
+
+  if (decision.status === 302) {
+    return <Navigate to="/login" replace />;
+  }
+
+  if (decision.status === 403) {
+    return <UnauthorizedPage requiredRoles={allowedRoles} />;
+  }
+
+  return <Outlet />;
+};
+
+/**
+ * 3. RootRedirect: Tự động điều hướng từ trang gốc '/' tới màn hình làm việc mặc định theo vai trò & phòng ban
  */
 export const RootRedirect: React.FC = () => {
   const { activeUser: user } = useAuth();
-  const targetPath = getRootRedirectPath(user?.role);
+  const targetPath = getRootRedirectPath(user?.role, user?.department ?? null, user?.permissions);
   return <Navigate to={targetPath} replace />;
 };

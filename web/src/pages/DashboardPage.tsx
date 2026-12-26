@@ -27,8 +27,10 @@ const FeedbackManagementPage = React.lazy(() =>
 
 export const DashboardPage: React.FC = () => {
   const user = getStoredUser();
-  const isBql = user?.role === 'BQL';
-  const isAdmin = user?.role === 'ADMIN';
+  const isBql =
+    user?.role === 'STAFF' &&
+    (user?.department === 'RECEPTION' || user?.department === 'OPERATIONS');
+  const isAdmin = user?.role === 'ADMIN' || user?.role === 'BQT';
   const isMountedRef = useRef<boolean>(true);
   const fetchSeqRef = useRef<number>(0);
 

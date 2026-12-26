@@ -1,10 +1,12 @@
 import { Request, Response } from 'express';
-import { TicketStatus, Role } from '@prisma/client';
+import { AuditSeverity, TicketStatus, Role, StaffDepartment } from '@prisma/client';
 import prisma from '../../../database/prisma';
+import { hasRequestPermission } from '../../../common/middleware/auth';
 import { sanitizeForLog } from '../../../common/middleware/error-handler';
 import { parsePositiveInt } from '../../../common/utils/validation';
 import { validateRatingInput } from '../tickets.validator';
 import { emitActivityEvent } from '../../notifications/notifications.socket';
+import { buildAuditContextFromRequest, writeAuditLog } from '../../audit/audit.service';
 
 // =========================================================================
 // 5. BAN QUẢN LÝ GÁN VIỆC CHO THỢ KỸ THUẬT (ACID Transaction + FOR UPDATE)
@@ -12,6 +14,14 @@ import { emitActivityEvent } from '../../notifications/notifications.socket';
 // =========================================================================
 export async function assignTicketHandler(req: Request, res: Response) {
   try {
+    if (!hasRequestPermission(req.user, 'tickets.assign')) {
+      return res.status(403).json({
+        success: false,
+        data: null,
+        message: 'Bạn không có quyền phân công kỹ thuật viên (cần quyền tickets.assign).',
+      });
+    }
+
     const ticketId = parsePositiveInt(req.params.id);
     const technicianIdNum = parsePositiveInt(req.body.technicianId);
 
@@ -38,19 +48,21 @@ export async function assignTicketHandler(req: Request, res: Response) {
         throw new Error('INVALID_STATUS: Phiếu đã hoàn thành sửa chữa (COMPLETED). Không thể phân công lùi về ASSIGNED.');
       }
 
-      // 2. Kiểm tra tài khoản thợ có đúng Role TECHNICIAN và đang hoạt động không
+      // 2. Kiểm tra tài khoản thợ có đúng Role STAFF + Department TECHNICAL và đang hoạt động không
       const technician = await tx.user.findUnique({ where: { id: technicianIdNum } });
       if (!technician) {
         throw new Error('NOT_FOUND_TECH: Không tìm thấy tài khoản thợ kỹ thuật.');
       }
-      if (technician.role !== Role.TECHNICIAN) {
-        throw new Error(`INVALID_ROLE: Tài khoản [${technician.fullName}] có vai trò là [${technician.role}], không phải [TECHNICIAN].`);
+      if (technician.role !== Role.STAFF || technician.department !== StaffDepartment.TECHNICAL) {
+        throw new Error(
+          `INVALID_ROLE: Tài khoản [${technician.fullName}] không thuộc phòng Kỹ thuật (${technician.role}/${technician.department ?? 'NONE'}).`
+        );
       }
       if (technician.isActive === false) {
         throw new Error(`INVALID_ROLE: Tài khoản thợ [${technician.fullName}] hiện đã bị vô hiệu hóa.`);
       }
 
-      return tx.ticket.update({
+      const nextTicket = await tx.ticket.update({
         where: { id: ticketId },
         data: {
           technicianId: technicianIdNum,
@@ -62,6 +74,21 @@ export async function assignTicketHandler(req: Request, res: Response) {
           technician: { select: { id: true, fullName: true, phone: true } },
         },
       });
+
+      await writeAuditLog(
+        {
+          ...buildAuditContextFromRequest(req),
+          action: 'TICKET_ASSIGN',
+          entityType: 'Ticket',
+          entityId: ticketId,
+          severity: AuditSeverity.INFO,
+          beforeData: { status: ticket.status, technicianId: ticket.technicianId },
+          afterData: { status: nextTicket.status, technicianId: nextTicket.technicianId },
+        },
+        tx
+      );
+
+      return nextTicket;
     });
 
     try {
@@ -83,7 +110,7 @@ export async function assignTicketHandler(req: Request, res: Response) {
           createdAt: updatedIso,
           actorUserId: req.user?.id ?? null,
           targetPathByRole: {
-            TECHNICIAN: '/technician/tasks',
+            STAFF: '/technician/tasks',
             RESIDENT: '/resident/tickets',
           },
         }
@@ -191,8 +218,7 @@ export async function rateTicketHandler(req: Request, res: Response) {
           actorUserId: currentUser.id,
           targetPathByRole: {
             ADMIN: '/dashboard',
-            BQL: '/tickets/dispatch',
-            TECHNICIAN: '/technician/tasks',
+            STAFF: '/tickets/dispatch',
           },
         }
       );

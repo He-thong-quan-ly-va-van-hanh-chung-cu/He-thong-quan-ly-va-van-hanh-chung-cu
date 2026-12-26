@@ -4,7 +4,7 @@
 // =========================================================================
 import assert from 'assert';
 import jwt from 'jsonwebtoken';
-import { Role, TicketStatus } from '@prisma/client';
+import { Role, StaffDepartment, TicketStatus } from '@prisma/client';
 import { v2 as cloudinary } from 'cloudinary';
 import {
   isCloudinaryConfigured,
@@ -28,6 +28,8 @@ import {
   confirmedAssetsStore,
 } from './media.service';
 import prisma from '../../database/prisma';
+import { installUnitTestRbacStubs } from '../../test/mock-rbac';
+installUnitTestRbacStubs(prisma);
 import { getJwtSecret } from '../../common/middleware/auth';
 
 let totalAssertions = 0;
@@ -269,7 +271,7 @@ async function runMediaUnitTests() {
     let techTicketsBlocked = false;
     try {
       await createUploadSignature(
-        { id: 801, role: Role.TECHNICIAN },
+        { id: 801, role: Role.STAFF, department: StaffDepartment.TECHNICAL },
         { purpose: 'tickets', resourceType: 'image', ticketId: 1 }
       );
     } catch (err: any) {
@@ -279,7 +281,7 @@ async function runMediaUnitTests() {
 
     // D. Thợ kỹ thuật yêu cầu purpose materials cho phiếu được giao (IN_PROGRESS) -> Thành công
     const techSig = await createUploadSignature(
-      { id: 801, role: Role.TECHNICIAN },
+      { id: 801, role: Role.STAFF, department: StaffDepartment.TECHNICAL },
       { purpose: 'materials', resourceType: 'image', ticketId: 1 }
     );
     check(techSig.folder === 'apartment/materials/ticket_1', 'Folder vật tư được thiết lập chính xác');
@@ -288,7 +290,7 @@ async function runMediaUnitTests() {
     let techOtherTicketBlocked = false;
     try {
       await createUploadSignature(
-        { id: 801, role: Role.TECHNICIAN },
+        { id: 801, role: Role.STAFF, department: StaffDepartment.TECHNICAL },
         { purpose: 'materials', resourceType: 'image', ticketId: 2 } // Phiếu 2 chưa gán thợ
       );
     } catch (err: any) {
@@ -310,7 +312,7 @@ async function runMediaUnitTests() {
 
     // G. Ban Quản Lý yêu cầu announcements (thông báo tòa nhà) -> Thành công
     const bqlSig = await createUploadSignature(
-      { id: 900, role: Role.BQL },
+      { id: 900, role: Role.STAFF, department: StaffDepartment.RECEPTION },
       { purpose: 'announcements', resourceType: 'image' }
     );
     check(bqlSig.folder === 'apartment/announcements', 'Folder thông báo chung được cấp đúng');
@@ -567,7 +569,7 @@ async function runMediaUnitTests() {
 
       // 6B.1: BQL lấy intent announcements, sau đó bị đổi role thành RESIDENT -> confirm bị từ chối
       const bqlAnnSig = await createUploadSignature(
-        { id: 900, role: Role.BQL },
+        { id: 900, role: Role.STAFF, department: StaffDepartment.RECEPTION },
         { purpose: 'announcements', resourceType: 'image' }
       );
       const bqlFullPublicId = `${bqlAnnSig.folder}/${bqlAnnSig.publicId}`;
@@ -591,7 +593,7 @@ async function runMediaUnitTests() {
       let fakeFolderRejected = false;
       try {
         await confirmUploadedAsset(
-          { id: 900, role: Role.BQL },
+          { id: 900, role: Role.STAFF, department: StaffDepartment.RECEPTION },
           {
             publicId: `apartment/wrong_folder/${bqlAnnSig.publicId}`,
             intentToken: bqlAnnSig.intentToken,
@@ -605,7 +607,7 @@ async function runMediaUnitTests() {
 
       // 6B.2: TECHNICIAN lấy intent materials khi đang được assign, sau đó bị gỡ phân công -> từ chối
       const techMatSig = await createUploadSignature(
-        { id: 801, role: Role.TECHNICIAN },
+        { id: 801, role: Role.STAFF, department: StaffDepartment.TECHNICAL },
         { purpose: 'materials', resourceType: 'image', ticketId: 10 }
       );
       const techFullPublicId = `${techMatSig.folder}/${techMatSig.publicId}`;
@@ -621,7 +623,7 @@ async function runMediaUnitTests() {
       let unassignedTechRejected = false;
       try {
         await confirmUploadedAsset(
-          { id: 801, role: Role.TECHNICIAN },
+          { id: 801, role: Role.STAFF, department: StaffDepartment.TECHNICAL },
           { publicId: techFullPublicId, intentToken: techMatSig.intentToken, resourceType: 'image' }
         );
       } catch (err: any) {
@@ -643,7 +645,7 @@ async function runMediaUnitTests() {
       let closedStatusRejected = false;
       try {
         await confirmUploadedAsset(
-          { id: 801, role: Role.TECHNICIAN },
+          { id: 801, role: Role.STAFF, department: StaffDepartment.TECHNICAL },
           { publicId: techFullPublicId, intentToken: techMatSig.intentToken, resourceType: 'image' }
         );
       } catch (err: any) {
@@ -718,7 +720,7 @@ async function runMediaUnitTests() {
 
       // 6B.5: User vẫn có quyền hợp lệ (TECHNICIAN, BQL, ADMIN) -> confirm tiếp tục hoạt động với cả folder/publicId
       const techOkConfirmed = await confirmUploadedAsset(
-        { id: 801, role: Role.TECHNICIAN },
+        { id: 801, role: Role.STAFF, department: StaffDepartment.TECHNICAL },
         { publicId: techFullPublicId, intentToken: techMatSig.intentToken, resourceType: 'image' }
       );
       check(
@@ -727,11 +729,11 @@ async function runMediaUnitTests() {
       );
 
       const bqlTicketSig = await createUploadSignature(
-        { id: 900, role: Role.BQL },
+        { id: 900, role: Role.STAFF, department: StaffDepartment.RECEPTION },
         { purpose: 'tickets', resourceType: 'image', ticketId: 10 }
       );
       const bqlTicketConfirmed = await confirmUploadedAsset(
-        { id: 900, role: Role.BQL },
+        { id: 900, role: Role.STAFF, department: StaffDepartment.RECEPTION },
         {
           publicId: `${bqlTicketSig.folder}/${bqlTicketSig.publicId}`,
           intentToken: bqlTicketSig.intentToken,
@@ -744,11 +746,11 @@ async function runMediaUnitTests() {
       );
 
       const adminMatSig = await createUploadSignature(
-        { id: 901, role: Role.ADMIN },
+        { id: 901, role: Role.ADMIN, permissions: ['media.upload_materials', 'tickets.view_all'] },
         { purpose: 'materials', resourceType: 'image', ticketId: 10 }
       );
       const adminMatConfirmed = await confirmUploadedAsset(
-        { id: 901, role: Role.ADMIN },
+        { id: 901, role: Role.ADMIN, permissions: ['media.upload_materials', 'tickets.view_all'] },
         {
           publicId: `${adminMatSig.folder}/${adminMatSig.publicId}`,
           intentToken: adminMatSig.intentToken,
@@ -757,7 +759,7 @@ async function runMediaUnitTests() {
       );
       check(
         adminMatConfirmed.purpose === 'materials' && upsertCalledCount === 3,
-        'REVALIDATION: Luồng ADMIN tải và xác nhận ảnh materials vẫn hoạt động bình thường'
+        'REVALIDATION: Luồng ADMIN được cấp override media.upload_materials tải & xác nhận ảnh materials thành công'
       );
 
       // 6B.6: DB lỗi khi revalidate -> Production Fail-Closed, không persist MediaAsset
@@ -770,7 +772,7 @@ async function runMediaUnitTests() {
       confirmedAssetsStore.delete(prodDbOutagePublicId);
       const prodDbOutageToken = generateIntentToken({
         userId: 801,
-        userRole: Role.TECHNICIAN,
+        userRole: Role.STAFF,
         purpose: 'materials',
         ticketId: 10,
         publicId: 'materials_u801_db_outage',
@@ -786,7 +788,7 @@ async function runMediaUnitTests() {
       let dbErrorCaught = false;
       try {
         await confirmUploadedAsset(
-          { id: 801, role: Role.TECHNICIAN },
+          { id: 801, role: Role.STAFF, department: StaffDepartment.TECHNICAL },
           { publicId: prodDbOutagePublicId, intentToken: prodDbOutageToken, resourceType: 'image' }
         );
       } catch (err: any) {

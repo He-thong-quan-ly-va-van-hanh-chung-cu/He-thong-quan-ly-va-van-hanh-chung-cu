@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
 import { TicketStatus, Role } from '@prisma/client';
+import { hasRequestPermission } from '../../../common/middleware/auth';
 import { sanitizeForLog } from '../../../common/middleware/error-handler';
 import {
   executeWithIdempotency,
@@ -56,11 +57,11 @@ export async function createTicketHandler(req: Request, res: Response) {
     const primaryMediaUrl = normalizedMediaUrls[0] || null;
     const currentUser = req.user!;
 
-    if (currentUser.role === Role.TECHNICIAN) {
+    if (!hasRequestPermission(currentUser, 'tickets.create')) {
       return res.status(403).json({
         success: false,
         data: null,
-        message: 'Tài khoản Thợ kỹ thuật không có quyền tạo phiếu báo hỏng. Vui lòng sử dụng tài khoản Cư dân hoặc Ban quản lý.',
+        message: 'Bạn không có quyền tạo phiếu báo hỏng (cần quyền tickets.create).',
       });
     }
 
@@ -339,7 +340,8 @@ export async function createTicketHandler(req: Request, res: Response) {
               actorUserId: actingUserId,
               targetPathByRole: {
                 ADMIN: '/dashboard',
-                BQL: '/tickets/dispatch',
+                STAFF: '/tickets/dispatch',
+                BQT: '/tickets/dispatch',
               },
             }
           );

@@ -15,7 +15,7 @@
 
 import express from 'express';
 import jwt from 'jsonwebtoken';
-import { Role } from '@prisma/client';
+import { Role, StaffDepartment } from '@prisma/client';
 import rootRouter from '../../app.module';
 import { hashPassword } from '../../common/utils/security';
 import { getJwtSecret } from '../../common/middleware/auth';
@@ -196,7 +196,8 @@ export async function runNotificationsIntegrationTests(
       username: `n_bql_${ts}`,
       password: hashedPassword,
       fullName: 'BQL Test Notifications',
-      role: Role.BQL,
+      role: Role.STAFF,
+      department: StaffDepartment.RECEPTION,
       isApproved: true,
     },
   });
@@ -208,7 +209,8 @@ export async function runNotificationsIntegrationTests(
       username: `n_tech_${ts}`,
       password: hashedPassword,
       fullName: 'Thợ Test Notifications',
-      role: Role.TECHNICIAN,
+      role: Role.STAFF,
+      department: StaffDepartment.TECHNICAL,
       isApproved: true,
     },
   });

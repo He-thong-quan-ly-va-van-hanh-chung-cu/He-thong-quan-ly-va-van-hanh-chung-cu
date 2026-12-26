@@ -95,69 +95,69 @@ Ký hiệu trong bảng:
 | `staff.view` | ✓ | ✓ | O | O | O | O | O | ✓ | — |
 | **Căn hộ, Cư dân & Phương tiện** | | | | | | | | | |
 | `rooms.view` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — | ✓ | O |
-| `rooms.create` / `rooms.update` / `rooms.archive` | ✓ | — | — | — | — | — | — | — | — |
+| `rooms.create` / `rooms.update` / `rooms.archive` | C (override) | ✓ | — | — | — | — | — | — | — |
 | `residents.view` | ✓ | ✓ | — | O (xác minh) | O (tên/phòng) | — | — | — | O |
-| `residents.create` / `residents.update` / `residents.approve` | ✓ | ✓ | — | — | — | — | — | — | — |
-| `residents.move_in_out` | ✓ | ✓ | — | — | — | — | — | — | — |
-| `households.view` / `households.manage` | ✓ | ✓ | — | — | — | — | — | — | O (view/đề xuất) |
+| `residents.create` / `residents.update` / `residents.approve` / `residents.revoke` | C (override) | ✓ | — | — | — | — | — | — | — |
+| `residents.move_in_out` / `residents.assign_room` | C (override) | ✓ | — | — | — | — | — | — | — |
+| `households.view` / `households.manage` | ✓ (view) / C | ✓ | — | — | — | — | — | — | O (view/đề xuất) |
 | `vehicles.view` | ✓ | ✓ | — | ✓ | ✓ | — | — | — | O |
-| `vehicles.create` / `vehicles.update` / `vehicles.approve` | ✓ | ✓ | — | — | — | — | — | — | O (create/hủy) |
+| `vehicles.create` / `vehicles.update` / `vehicles.approve` | C (override) | ✓ | — | — | — | — | — | — | O (create/hủy) |
 | **Khách ra vào & An ninh** | | | | | | | | | |
-| `visitors.view` / `visitors.create` / `visitors.update` | ✓ | ✓ | — | ✓ | — | — | — | — | O (xem/đăng ký trước) |
-| `security_logs.view` / `security_logs.create` / `security_logs.update` | ✓ | — | — | ✓ | — | — | — | ✓ (view) | — |
-| `patrols.view` / `patrols.execute` | ✓ | — | — | ✓ | — | ✓ (view) | — | — | — |
+| `visitors.view` / `visitors.create` / `visitors.update` | ✓ (view) / C | ✓ | — | ✓ | — | — | — | — | O (xem/đăng ký trước) |
+| `security_logs.view` / `security_logs.create` / `security_logs.update` | ✓ (view) / C | — | — | ✓ | — | — | — | ✓ (view) | — |
+| `patrols.view` / `patrols.execute` | ✓ (view) / C | — | — | ✓ | — | ✓ (view) | — | — | — |
 | **Khẩn cấp (SOS & Báo cháy)** | | | | | | | | | |
 | `emergency.trigger` (SOS / Báo cháy) | — | — | — | — | — | — | — | — | O |
 | `emergency.view` | ✓ | ✓ | ✓ (FIRE) | ✓ | — | ✓ | — | ✓ | O (của mình) |
-| `emergency.acknowledge` / `emergency.resolve` | ✓ | ✓ | — | ✓ | — | — | — | — | — |
+| `emergency.acknowledge` / `emergency.resolve` | ✓ (giám sát) | ✓ | — | ✓ | — | — | — | — | — |
 | `emergency.export` | ✓ | — | — | ✓ | — | — | — | ✓ | — |
 | **Ticket & Sửa chữa có phí (Work Order)** | | | | | | | | | |
 | `tickets.view` | ✓ | ✓ | O | — | — | ✓ (view) | — | ✓ (tóm tắt) | O |
-| `tickets.create` | ✓ | ✓ | — | — | — | ✓ | — | — | O |
-| `tickets.update` / `tickets.assign` | ✓ | ✓ (assign/phân loại) | O (cập nhật xử lý) | — | — | — | — | — | O (hủy/nghiệm thu) |
-| `tickets.reopen` / `tickets.archive` | ✓ | — | — | — | — | — | — | — | — |
+| `tickets.create` | C (override) | ✓ | — | — | — | ✓ | — | — | O |
+| `tickets.update` / `tickets.assign` | C (override) | ✓ (assign/phân loại) | O (cập nhật xử lý) | — | — | — | — | — | O (hủy/nghiệm thu) |
+| `tickets.reopen` / `tickets.archive` | ✓ (duyệt mở lại) | — | — | — | — | — | — | — | — |
 | `quotes.view` | ✓ | ✓ | O | — | ✓ | — | — | C | O |
-| `quotes.create` / `quotes.update` | ✓ | — | O (ước tính vật tư) | — | ✓ | — | — | — | — |
-| `quotes.approve` (duyệt nội bộ trước gửi) | ✓ | — | — | — | C | — | — | C (ngưỡng lớn) | — |
+| `quotes.create` / `quotes.update` | C (override) | — | O (ước tính vật tư) | — | ✓ | — | — | — | — |
+| `quotes.approve` (duyệt nội bộ trước gửi) | ✓ (Maker-Checker) | — | — | — | C | — | — | C (ngưỡng lớn) | — |
 | `quotes.resident_respond` (chấp nhận/từ chối) | — | — | — | — | — | — | — | — | O |
-| `workorders.view` / `workorders.update` | ✓ | ✓ (view) | O | — | — | ✓ (view) | — | — | — |
-| `workorders.materials` | ✓ | — | O | — | ✓ (view) | — | — | — | O (view) |
+| `workorders.view` / `workorders.update` | ✓ (view) / C | ✓ (view) | O | — | — | ✓ (view) | — | — | — |
+| `workorders.materials` | ✓ (view) / C | — | O | — | ✓ (view) | — | — | — | O (view) |
 | **Tài sản, Bảo trì & Kho vật tư** | | | | | | | | | |
 | `assets.view` | ✓ | — | ✓ | — | ✓ | ✓ | — | ✓ | — |
-| `assets.create` / `assets.update` / `assets.archive` | ✓ | — | ✓ | — | — | C | — | — | — |
-| `maintenance.view` / `maintenance.execute` | ✓ | — | ✓ | — | — | ✓ (view) | — | ✓ (view) | — |
-| `maintenance.manage` (lập kế hoạch) | ✓ | — | ✓ | — | — | C | — | — | — |
+| `assets.create` / `assets.update` / `assets.archive` | C (override) | — | ✓ | — | — | C | — | — | — |
+| `maintenance.view` / `maintenance.execute` | ✓ (view) / C | — | ✓ | — | — | ✓ (view) | — | ✓ (view) | — |
+| `maintenance.manage` (lập kế hoạch) | C (override) | — | ✓ | — | — | C | — | — | — |
 | `inventory.view` | ✓ | — | ✓ | — | ✓ | ✓ | — | — | — |
-| `inventory.manage` (nhập/điều chỉnh) | ✓ | — | C | — | ✓ | — | — | — | — |
-| `inventory.issue` (xuất gắn Work Order) | ✓ | — | ✓ | — | — | — | — | — | — |
+| `inventory.manage` (nhập/điều chỉnh) | C (override) | — | C | — | ✓ | — | — | — | — |
+| `inventory.issue` (xuất gắn Work Order) | C (override) | — | ✓ | — | — | — | — | — | — |
 | **Chỉ số điện nước & Tài chính nội bộ** | | | | | | | | | |
 | `meters.view` | ✓ | — | ✓ | — | ✓ | — | — | — | O (chỉ số phòng mình) |
-| `meters.record` | ✓ | — | ✓ | — | — | — | — | — | — |
-| `meters.approve` | ✓ | — | — | — | ✓ | — | — | — | — |
+| `meters.record` | C (override) | — | ✓ | — | — | — | — | — | — |
+| `meters.approve` | C (override) | — | — | — | ✓ | — | — | — | — |
 | `tariffs.view` | ✓ | ✓ | — | — | ✓ | — | — | ✓ | ✓ (bảng giá công khai) |
-| `tariffs.manage` | ✓ | — | — | — | ✓ | — | — | C (approve) | — |
+| `tariffs.manage` | C (override) | — | — | — | ✓ | — | — | C (approve) | — |
 | `invoices.view` | ✓ | O (hỏi đáp) | — | — | ✓ | — | — | ✓ (tổng hợp) | O |
-| `invoices.create` / `invoices.update` (khi `DRAFT`) | ✓ | — | — | — | ✓ | — | — | — | — |
-| `invoices.approve` (phát hành) | ✓ | — | — | — | C | — | — | — | — |
-| `invoices.reconcile` (ghi nhận thanh toán) | C | — | — | — | ✓ | — | — | — | — |
-| `invoices.adjust` / `payments.reverse` | ✓ (approve) | — | — | — | ✓ (create đề xuất) | — | — | C | — |
+| `invoices.create` / `invoices.update` (khi `DRAFT`) | C (override) | — | — | — | ✓ | — | — | — | — |
+| `invoices.approve` (phát hành) | ✓ (Maker-Checker) | — | — | — | C | — | — | — | — |
+| `invoices.reconcile` (ghi nhận thanh toán) | C (override) | — | — | — | ✓ | — | — | — | — |
+| `invoices.adjust` / `payments.reverse` | ✓ (approve, M-C) | — | — | — | ✓ (create đề xuất) | — | — | C | — |
 | `expenses.view` | ✓ | — | — | — | ✓ | ✓ (theo HĐ) | — | ✓ | — |
-| `expenses.create` | ✓ | — | — | — | ✓ | C | — | — | — |
-| `expenses.approve` | ✓ | — | — | — | — | — | — | C (ngưỡng lớn) | — |
-| `budgets.view` / `budgets.manage` | ✓ | — | — | — | ✓ (view/đề xuất) | — | — | ✓ (view/C approve) | — |
-| `accounting_periods.close` | ✓ | — | — | — | C | — | — | — | — |
+| `expenses.create` | C (override) | — | — | — | ✓ | C | — | — | — |
+| `expenses.approve` | ✓ (Maker-Checker) | — | — | — | — | — | — | C (ngưỡng lớn) | — |
+| `budgets.view` / `budgets.manage` | ✓ (view) / C | — | — | — | ✓ (view/đề xuất) | — | — | ✓ (view/C approve) | — |
+| `accounting_periods.close` | ✓ (Maker-Checker) | — | — | — | C | — | — | — | — |
 | `finance.export` | ✓ | — | — | — | ✓ | — | — | ✓ | — |
 | **Vận hành, Ca trực, Nhà cung cấp & Hợp đồng** | | | | | | | | | |
 | `shifts.view` | ✓ | O | O | O | O | ✓ | O | — | — |
-| `shifts.manage` | ✓ | — | — | C | — | ✓ | — | — | — |
-| `checklists.view` / `checklists.execute` | ✓ | — | ✓ | ✓ | — | ✓ | C | — | — |
-| `checklists.manage` | ✓ | — | — | — | — | ✓ | — | — | — |
+| `shifts.manage` | C (override) | — | — | C | — | ✓ | — | — | — |
+| `checklists.view` / `checklists.execute` | ✓ (view) / C | — | ✓ | ✓ | — | ✓ | C | — | — |
+| `checklists.manage` | C (override) | — | — | — | — | ✓ | — | — | — |
 | `vendors.view` / `contracts.view` | ✓ | — | O (kỹ thuật) | — | ✓ | ✓ | — | ✓ | — |
-| `vendors.manage` / `contracts.manage` | ✓ | — | — | — | C | ✓ | — | — | — |
+| `vendors.manage` / `contracts.manage` | C (override) | — | — | — | C | ✓ | — | — | — |
 | **Góp ý, Thông báo & Tài liệu** | | | | | | | | | |
-| `feedback.view` / `feedback.reply` | ✓ | ✓ | — | — | — | — | — | ✓ (view) | O (create/view) |
+| `feedback.view` / `feedback.reply` | ✓ (view) / C | ✓ | — | — | — | — | — | ✓ (view) | O (create/view) |
 | `notifications.view` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | O |
-| `notifications.create` | ✓ | ✓ | — | C (khẩn) | C (nhắc nợ) | ✓ | — | — | — |
+| `notifications.create` | ✓ (khẩn/tổ chức) | ✓ | — | C (khẩn) | C (nhắc nợ) | ✓ | — | — | — |
 | `documents.view` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ (công khai) |
 | `documents.manage` | ✓ | ✓ | — | — | — | ✓ | — | — | — |
 | **Báo cáo, Audit Log & Cấu hình** | | | | | | | | | |
@@ -165,7 +165,12 @@ Ký hiệu trong bảng:
 | `audit_logs.view` / `audit_logs.export` | ✓ | — | — | — | — | — | — | ✓ (tóm tắt view) | — |
 | `settings.view` / `settings.manage_settings` | ✓ | — | — | — | — | — | — | ✓ (view) | — |
 
-> **Lưu ý đặc biệt về `audit_logs`:** **Không tồn tại** quyền `audit_logs.update` hay `audit_logs.archive`/`delete` cho bất kỳ role nào, kể cả `ADMIN`.
+> **Quy tắc Least Privilege cho `ADMIN` (hiệu chỉnh tại Prompt 2):**
+> - **Không dùng `*` hay `ALL_PERMISSIONS` wildcard** cho `ADMIN`.
+> - `ADMIN` **KHÔNG mặc nhiên** có các quyền thao tác nghiệp vụ hàng ngày của phòng ban (`invoices.create`, `invoices.reconcile`, `expenses.create`, `tickets.assign`, `workorders.update`, `feedback.reply`, `residents.create`, `residents.move_in_out`, `inventory.issue`, `meters.record`, `shifts.manage`, ...).
+> - Khi cần hỗ trợ khẩn cấp một phòng ban, phải cấp `UserPermissionOverride` có thời hạn (`expiresAt`), lý do bắt buộc (`reason`), và ghi `AuditLog` mức `CRITICAL`.
+> - **Không được dùng quyền `ADMIN` để vượt qua Maker-Checker** (người tạo không tự duyệt giao dịch tài chính).
+> - **Lưu ý đặc biệt về `audit_logs`:** **Không tồn tại** quyền `audit_logs.update` hay `audit_logs.archive`/`delete` cho bất kỳ role nào, kể cả `ADMIN`.
 
 ---
 

@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { Prisma, Role, InvoiceStatus } from '@prisma/client';
 import prisma from '../../../database/prisma';
+import { hasRequestPermission } from '../../../common/middleware/auth';
 import { sanitizeForLog } from '../../../common/middleware/error-handler';
 import { generateVietQRDetails, VietQRConfigError } from '../../../common/utils/vietqr';
 import { parsePaginationParams, parsePositiveInt } from '../../../common/utils/validation';
@@ -14,12 +15,13 @@ export async function listInvoicesHandler(req: Request, res: Response) {
   try {
     const currentUser = req.user!;
 
-    // 1. Phân quyền vai trò: Chỉ Cư dân và Ban Quản Lý được truy cập danh sách hóa đơn/tài chính (IT Admin tách bạch)
-    if (currentUser.role !== Role.RESIDENT && currentUser.role !== Role.BQL) {
+    // 1. Phân quyền vai trò/quyền: Chỉ Cư dân (căn hộ mình) hoặc nhân sự có invoices.view_all
+    const canViewAllInvoices = hasRequestPermission(currentUser, 'invoices.view_all');
+    if (currentUser.role !== Role.RESIDENT && !canViewAllInvoices) {
       return res.status(403).json({
         success: false,
         data: null,
-        message: 'Chỉ Ban Quản Lý hoặc Cư dân (xem hóa đơn căn hộ mình) mới có quyền truy cập hóa đơn/tài chính.',
+        message: 'Bạn không có quyền truy cập danh sách hóa đơn/tài chính.',
       });
     }
 
@@ -50,8 +52,8 @@ export async function listInvoicesHandler(req: Request, res: Response) {
         });
       }
       where.roomId = currentUser.roomId;
-    } else if (currentUser.role === Role.BQL) {
-      // Ban Quản Lý có quyền tra cứu và lọc theo căn hộ
+    } else if (canViewAllInvoices) {
+      // Nhân sự có quyền invoices.view_all được tra cứu và lọc theo căn hộ
       if (roomId !== undefined && roomId !== '') {
         const parsedRoomFilter = parsePositiveInt(roomId);
         if (!parsedRoomFilter) {
@@ -138,11 +140,12 @@ export async function getMyInvoiceHandler(req: Request, res: Response) {
   try {
     const currentUser = req.user!;
 
-    if (currentUser.role !== Role.RESIDENT && currentUser.role !== Role.BQL) {
+    const canViewAllInvoices = hasRequestPermission(currentUser, 'invoices.view_all');
+    if (currentUser.role !== Role.RESIDENT && !canViewAllInvoices) {
       return res.status(403).json({
         success: false,
         data: null,
-        message: 'Chỉ Cư dân hoặc Ban Quản Lý mới có quyền tra cứu hóa đơn căn hộ.',
+        message: 'Chỉ Cư dân hoặc nhân sự có quyền xem hóa đơn mới có thể tra cứu hóa đơn căn hộ.',
       });
     }
 
@@ -233,11 +236,12 @@ export async function getInvoiceVietQrHandler(req: Request, res: Response) {
   try {
     const currentUser = req.user!;
 
-    if (currentUser.role !== Role.RESIDENT && currentUser.role !== Role.BQL) {
+    const canViewAllInvoices = hasRequestPermission(currentUser, 'invoices.view_all');
+    if (currentUser.role !== Role.RESIDENT && !canViewAllInvoices) {
       return res.status(403).json({
         success: false,
         data: null,
-        message: 'Chỉ Cư dân hoặc Ban Quản Lý mới có quyền tạo mã thanh toán VietQR.',
+        message: 'Chỉ Cư dân hoặc nhân sự có quyền xem hóa đơn mới có thể tạo mã thanh toán VietQR.',
       });
     }
 

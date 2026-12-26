@@ -1,9 +1,10 @@
 import { Request, Response } from 'express';
-import { Role, RoomStatus } from '@prisma/client';
+import { AuditSeverity, Role, RoomStatus } from '@prisma/client';
 import prisma from '../../../database/prisma';
 import { sanitizeForLog } from '../../../common/middleware/error-handler';
 import { hashPassword } from '../../../common/utils/security';
 import { validateCreateResidentInput } from '../users.validator';
+import { buildAuditContextFromRequest, writeAuditLog } from '../../audit/audit.service';
 
 // =========================================================================
 // BQL TẠO TÀI KHOẢN CƯ DÂN MỚI (POST /api/apartments/residents)
@@ -85,6 +86,18 @@ export async function createResidentHandler(req: Request, res: Response) {
           newUser.room.status = RoomStatus.OCCUPIED;
         }
       }
+
+      await writeAuditLog(
+        {
+          ...buildAuditContextFromRequest(req),
+          action: 'RESIDENT_CREATE',
+          entityType: 'User',
+          entityId: newUser.id,
+          severity: AuditSeverity.INFO,
+          afterData: { username: newUser.username, roomId: newUser.roomId, isApproved: newUser.isApproved },
+        },
+        tx
+      );
 
       return newUser;
     });

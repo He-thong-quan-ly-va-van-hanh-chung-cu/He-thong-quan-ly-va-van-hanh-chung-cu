@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
-import { Role } from '@prisma/client';
+import { AuditSeverity, Role } from '@prisma/client';
 import prisma from '../../../database/prisma';
+import { hasRequestPermission } from '../../../common/middleware/auth';
 import { sanitizeForLog } from '../../../common/middleware/error-handler';
 import { parsePositiveInt } from '../../../common/utils/validation';
 import {
@@ -9,6 +10,7 @@ import {
   validateStatusInput,
 } from '../feedback.validator';
 import { emitActivityEvent } from '../../notifications/notifications.socket';
+import { buildAuditContextFromRequest, writeAuditLog } from '../../audit/audit.service';
 
 // =========================================================================
 // 1. CƯ DÂN GỬI PHẢN ÁNH / GÓP Ý MỚI
@@ -99,7 +101,7 @@ export async function createFeedbackHandler(req: Request, res: Response) {
           actorUserId: effectiveResidentId,
           targetPathByRole: {
             ADMIN: '/dashboard',
-            BQL: '/feedback',
+            STAFF: '/feedback',
           },
         }
       );
@@ -128,6 +130,14 @@ export async function createFeedbackHandler(req: Request, res: Response) {
 // =========================================================================
 export async function replyFeedbackHandler(req: Request, res: Response) {
   try {
+    if (!hasRequestPermission(req.user, 'feedback.reply')) {
+      return res.status(403).json({
+        success: false,
+        data: null,
+        message: 'Bạn không có quyền phản hồi góp ý (cần quyền feedback.reply).',
+      });
+    }
+
     const feedbackId = parsePositiveInt(req.params.id);
     if (!feedbackId) {
       return res.status(400).json({
@@ -157,7 +167,7 @@ export async function replyFeedbackHandler(req: Request, res: Response) {
         return null;
       }
 
-      return tx.feedback.update({
+      const nextFb = await tx.feedback.update({
         where: { id: feedbackId },
         data: {
           reply: String(req.body.reply).trim(),
@@ -171,6 +181,21 @@ export async function replyFeedbackHandler(req: Request, res: Response) {
           repliedBy: { select: { id: true, fullName: true, role: true } },
         },
       });
+
+      await writeAuditLog(
+        {
+          ...buildAuditContextFromRequest(req),
+          action: 'FEEDBACK_REPLY',
+          entityType: 'Feedback',
+          entityId: feedbackId,
+          severity: AuditSeverity.INFO,
+          beforeData: { isResolved: existing.isResolved, hasReply: Boolean(existing.reply) },
+          afterData: { isResolved: nextFb.isResolved, hasReply: true },
+        },
+        tx
+      );
+
+      return nextFb;
     });
 
     if (!updatedFeedback) {
@@ -225,6 +250,14 @@ export async function replyFeedbackHandler(req: Request, res: Response) {
 // =========================================================================
 export async function updateFeedbackStatusHandler(req: Request, res: Response) {
   try {
+    if (!hasRequestPermission(req.user, 'feedback.reply')) {
+      return res.status(403).json({
+        success: false,
+        data: null,
+        message: 'Bạn không có quyền cập nhật trạng thái góp ý (cần quyền feedback.reply).',
+      });
+    }
+
     const feedbackId = parsePositiveInt(req.params.id);
     if (!feedbackId) {
       return res.status(400).json({
@@ -252,7 +285,7 @@ export async function updateFeedbackStatusHandler(req: Request, res: Response) {
         return null;
       }
 
-      return tx.feedback.update({
+      const nextFb = await tx.feedback.update({
         where: { id: feedbackId },
         data: {
           isResolved: Boolean(req.body.isResolved),
@@ -262,6 +295,21 @@ export async function updateFeedbackStatusHandler(req: Request, res: Response) {
           resident: { select: { id: true, fullName: true, roomId: true } },
         },
       });
+
+      await writeAuditLog(
+        {
+          ...buildAuditContextFromRequest(req),
+          action: 'FEEDBACK_STATUS_UPDATE',
+          entityType: 'Feedback',
+          entityId: feedbackId,
+          severity: AuditSeverity.INFO,
+          beforeData: { isResolved: existing.isResolved },
+          afterData: { isResolved: nextFb.isResolved },
+        },
+        tx
+      );
+
+      return nextFb;
     });
 
     if (!updatedFeedback) {

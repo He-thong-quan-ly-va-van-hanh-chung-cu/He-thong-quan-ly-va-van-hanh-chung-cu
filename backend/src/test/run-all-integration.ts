@@ -85,6 +85,14 @@ async function main() {
 
     totalPassed += mediaResult.passed;
     totalFailed += mediaResult.failed;
+
+    // BƯỚC 2I: DYNAMIC IMPORT VÀ CHẠY RBAC / SESSIONS / AUDIT LOG / BUILDING CONFIG INTEGRATION TESTS
+    console.log('📦 BƯỚC 2I: Nạp và chạy phân hệ RBAC, Sessions, AuditLog & Settings Integration Tests...');
+    const { runRbacIntegrationTests } = await import('../modules/rbac/rbac.integration.test');
+    const rbacResult = await runRbacIntegrationTests(prisma, tracker);
+
+    totalPassed += rbacResult.passed;
+    totalFailed += rbacResult.failed;
   } catch (testError: any) {
     console.error('❌ Ngoại lệ nghiêm trọng trong quá trình chạy test:', testError);
     totalFailed++;

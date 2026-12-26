@@ -1,8 +1,9 @@
 import { Router, Request, Response } from 'express';
 import { Role } from '@prisma/client';
 import prisma from '../../database/prisma';
-import { extractUser, requireRoles } from '../../common/middleware/auth';
+import { extractUser, requireAuth, requirePermissions } from '../../common/middleware/auth';
 import { sanitizeForLog } from '../../common/middleware/error-handler';
+import { residentsRateLimiter } from '../../common/middleware/rate-limit';
 import { validateResidentsQuery } from './users.validator';
 import {
   approveResidentHandler,
@@ -18,12 +19,14 @@ import {
 export const residentsRouter = Router();
 
 residentsRouter.use(extractUser);
+residentsRouter.use(requireAuth);
+residentsRouter.use(residentsRateLimiter);
 
 /**
  * GET /api/apartments/residents
  * Lấy danh sách cư dân phục vụ trang Quản lý Căn hộ & Cư dân (ResidentsPage.tsx)
  */
-residentsRouter.get('/', requireRoles(Role.ADMIN, Role.BQL), async (req: Request, res: Response) => {
+residentsRouter.get('/', requirePermissions('residents.view'), async (req: Request, res: Response) => {
   try {
     const validation = validateResidentsQuery(req.query);
 
@@ -136,22 +139,22 @@ residentsRouter.get('/', requireRoles(Role.ADMIN, Role.BQL), async (req: Request
  * POST /api/apartments/residents
  * Ban Quản Lý tạo tài khoản cư dân mới
  */
-residentsRouter.post('/', requireRoles(Role.BQL), createResidentHandler);
+residentsRouter.post('/', requirePermissions('residents.create'), createResidentHandler);
 
 /**
  * PUT /api/apartments/residents/:id/approve
  * Canonical Endpoint cho thao tác duyệt tài khoản cư dân
  */
-residentsRouter.put('/:id/approve', requireRoles(Role.ADMIN, Role.BQL), approveResidentHandler);
+residentsRouter.put('/:id/approve', requirePermissions('residents.approve'), approveResidentHandler);
 
 /**
  * PUT /api/apartments/residents/:id/revoke
- * Ban Quản Lý thu hồi phê duyệt tài khoản cư dân
+ * Thu hồi phê duyệt tài khoản cư dân
  */
-residentsRouter.put('/:id/revoke', requireRoles(Role.BQL), revokeResidentApprovalHandler);
+residentsRouter.put('/:id/revoke', requirePermissions('residents.revoke'), revokeResidentApprovalHandler);
 
 /**
  * PUT /api/apartments/residents/:id/room
  * Endpoint riêng gán và chuyển căn hộ cho cư dân
  */
-residentsRouter.put('/:id/room', requireRoles(Role.BQL), assignResidentRoomHandler);
+residentsRouter.put('/:id/room', requirePermissions('residents.assign_room'), assignResidentRoomHandler);

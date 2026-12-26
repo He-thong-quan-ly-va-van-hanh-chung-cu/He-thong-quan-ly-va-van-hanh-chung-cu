@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { Role } from '@prisma/client';
+import { Role, StaffDepartment } from '@prisma/client';
 import prisma from '../../../database/prisma';
 import { sanitizeForLog } from '../../../common/middleware/error-handler';
 import {
@@ -24,7 +24,7 @@ import { validateMediaPermission } from './media-permission.service';
  * 1. CẤP CHỮ KÝ TẢI LÊN TRỰC TIẾP (DIRECT SIGNED UPLOAD)
  */
 export async function createUploadSignature(
-  currentUser: { id: number; role: Role; roomId?: number | null },
+  currentUser: { id: number; role: Role; department?: StaffDepartment | null; roomId?: number | null; permissions?: string[] },
   input: SignatureRequestInput
 ): Promise<SignatureResponseData> {
   const { purpose, resourceType, ticketId } = input;
@@ -109,7 +109,7 @@ export async function createUploadSignature(
  * 2. XÁC NHẬN VÀ KIỂM DUYỆT TÀI SẢN ĐÃ TẢI LÊN (CONFIRM UPLOADED ASSET)
  */
 export async function confirmUploadedAsset(
-  currentUser: { id: number; role: Role; roomId?: number | null },
+  currentUser: { id: number; role: Role; department?: StaffDepartment | null; roomId?: number | null; permissions?: string[] },
   input: ConfirmRequestInput
 ): Promise<ConfirmedAssetData> {
   const { publicId, intentToken, resourceType } = input;

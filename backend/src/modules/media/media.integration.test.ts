@@ -4,7 +4,7 @@
 // Mục tiêu: Xác thực luồng cấp chữ ký, phân quyền theo Ticket và liên kết media
 // =========================================================================
 import express from 'express';
-import { Role, TicketStatus } from '@prisma/client';
+import { Role, StaffDepartment, TicketStatus } from '@prisma/client';
 import rootRouter from '../../app.module';
 import { ResourceTracker } from '../../test/integration-setup';
 import { getJwtSecret } from '../../common/middleware/auth';
@@ -129,7 +129,7 @@ export async function runMediaIntegrationTests(
   console.log('============================================================\n');
 
   const secret = getJwtSecret();
-  function signToken(payload: { id: number; role: Role; username: string; fullName: string; roomId?: number | null }) {
+  function signToken(payload: { id: number; role: Role; department?: StaffDepartment | null; username: string; fullName: string; roomId?: number | null }) {
     return jwt.sign(payload, secret, { expiresIn: '1h' });
   }
 
@@ -186,7 +186,8 @@ export async function runMediaIntegrationTests(
         username: `tech_media_${Date.now()}`,
         password: 'hashed_password_sample',
         fullName: 'Thợ Kỹ Thuật Test',
-        role: Role.TECHNICIAN,
+        role: Role.STAFF,
+      department: StaffDepartment.TECHNICAL,
         isApproved: true,
       },
     });
@@ -198,7 +199,8 @@ export async function runMediaIntegrationTests(
         username: `tech_other_${Date.now()}`,
         password: 'hashed_password_sample',
         fullName: 'Thợ Khác Test',
-        role: Role.TECHNICIAN,
+        role: Role.STAFF,
+      department: StaffDepartment.TECHNICAL,
         isApproved: true,
       },
     });
@@ -227,13 +229,15 @@ export async function runMediaIntegrationTests(
     });
     const tokenTechAssigned = signToken({
       id: techAssigned.id,
-      role: Role.TECHNICIAN,
+      role: Role.STAFF,
+      department: StaffDepartment.TECHNICAL,
       username: techAssigned.username,
       fullName: techAssigned.fullName,
     });
     const tokenTechOther = signToken({
       id: techOther.id,
-      role: Role.TECHNICIAN,
+      role: Role.STAFF,
+      department: StaffDepartment.TECHNICAL,
       username: techOther.username,
       fullName: techOther.fullName,
     });

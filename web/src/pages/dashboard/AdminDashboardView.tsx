@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import axiosClient from '../../api/axiosClient';
 import { API_ENDPOINTS } from '../../api/endpoints';
 import { validateWebPassword } from '../../utils/auth';
@@ -25,10 +26,10 @@ function getRoleBadgeVariant(role: string) {
   switch (role) {
     case 'ADMIN':
       return 'danger' as const;
-    case 'BQL':
+    case 'STAFF':
       return 'primary' as const;
-    case 'TECHNICIAN':
-      return 'success' as const;
+    case 'BQT':
+      return 'warning' as const;
     case 'RESIDENT':
       return 'sky' as const;
     default:
@@ -54,13 +55,13 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   adminSummary,
 }) => {
   const isMountedRef = useRef(true);
-  const [selectedCategory, setSelectedCategory] = useState<AdminDashboardCategory>('BQL');
+  const [selectedCategory, setSelectedCategory] = useState<AdminDashboardCategory>('RECEPTION');
   const [listRefreshTrigger, setListRefreshTrigger] = useState(0);
 
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
-  const [role, setRole] = useState<'BQL' | 'TECHNICIAN'>('BQL');
+  const [role, setRole] = useState<'RECEPTION' | 'TECHNICAL'>('RECEPTION');
   const [creating, setCreating] = useState(false);
   const [createMsg, setCreateMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
@@ -106,16 +107,17 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         username: trimmedUsername,
         password,
         fullName: trimmedFullName,
-        role,
+        role: 'STAFF',
+        department: role,
       });
 
       if (!isMountedRef.current) return;
       const createdRole = role;
-      setCreateMsg({ type: 'success', text: `Tạo tài khoản ${getRoleDisplayName(createdRole)} thành công!` });
+      setCreateMsg({ type: 'success', text: `Tạo tài khoản ${getRoleDisplayName('STAFF', createdRole)} thành công!` });
       setUsername('');
       setPassword('');
       setFullName('');
-      setRole('BQL');
+      setRole('RECEPTION');
       setSelectedCategory(createdRole);
       setListRefreshTrigger((prev) => prev + 1);
       onRefresh();
@@ -144,21 +146,55 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
 
       {errorMsg && <AlertBanner type="error" message={errorMsg} onClose={onDismissError} />}
 
+      {(adminSummary?.unassignedStaffCount ?? 0) > 0 && (
+        <AlertBanner
+          type="warning"
+          message={`Cảnh báo: Có ${adminSummary?.unassignedStaffCount} nhân viên Ban quản lý chưa được phân phòng ban (UNASSIGNED). Vui lòng mở trang Nhân sự & Phòng ban để gán bộ phận.`}
+        />
+      )}
+
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <Link
+          to="/admin/staff"
+          className="p-3 rounded-xl bg-white border border-slate-200 hover:border-rose-300 text-sm font-semibold text-slate-800 shadow-sm transition"
+        >
+          Nhân sự & Phòng ban →
+        </Link>
+        <Link
+          to="/admin/staff/permissions"
+          className="p-3 rounded-xl bg-white border border-slate-200 hover:border-rose-300 text-sm font-semibold text-slate-800 shadow-sm transition"
+        >
+          Phân quyền chi tiết →
+        </Link>
+        <Link
+          to="/admin/audit-logs"
+          className="p-3 rounded-xl bg-white border border-slate-200 hover:border-rose-300 text-sm font-semibold text-slate-800 shadow-sm transition"
+        >
+          Nhật ký kiểm toán →
+        </Link>
+        <Link
+          to="/admin/settings"
+          className="p-3 rounded-xl bg-white border border-slate-200 hover:border-rose-300 text-sm font-semibold text-slate-800 shadow-sm transition"
+        >
+          Cấu hình tòa nhà →
+        </Link>
+      </div>
+
       {/* 4 khung thống kê: nhấn vào để hiển thị danh sách tài khoản ngay bên dưới */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard
-          title="Ban Quản Lý"
-          value={adminSummary?.byRole.BQL ?? '-'}
+          title="Lễ tân & CSKH"
+          value={adminSummary?.byDepartment?.RECEPTION ?? adminSummary?.byRole.STAFF ?? '-'}
           colorScheme="indigo"
-          selected={selectedCategory === 'BQL'}
-          onClick={() => setSelectedCategory('BQL')}
+          selected={selectedCategory === 'RECEPTION'}
+          onClick={() => setSelectedCategory('RECEPTION')}
         />
         <StatCard
           title="Ban Kỹ Thuật"
-          value={adminSummary?.byRole.TECHNICIAN ?? '-'}
+          value={adminSummary?.byDepartment?.TECHNICAL ?? '-'}
           colorScheme="emerald"
-          selected={selectedCategory === 'TECHNICIAN'}
-          onClick={() => setSelectedCategory('TECHNICIAN')}
+          selected={selectedCategory === 'TECHNICAL'}
+          onClick={() => setSelectedCategory('TECHNICAL')}
         />
         <StatCard
           title="Cư Dân"

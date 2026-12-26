@@ -4,7 +4,7 @@
 // Đặc tả: Milestone 8.1 – Hardened Zero-Asset Policy & No Untrusted Ingestion
 // =========================================================================
 
-import { Role } from '@prisma/client';
+import { Role, StaffDepartment } from '@prisma/client';
 import { DATASET_CONFIG } from '../../config/dataset.config';
 import type { GeneratedUser } from './user.generator';
 import type { GeneratedTicket } from './ticket.generator';
@@ -21,9 +21,15 @@ export type MediaPurpose = (typeof WHITELISTED_MEDIA_PURPOSES)[number];
  * Nguồn chân lý: backend/src/modules/media/media.config.ts
  */
 export const MEDIA_PURPOSE_ROLE_PERMISSIONS: Record<MediaPurpose, Role[]> = {
-  tickets: [Role.RESIDENT, Role.BQL, Role.ADMIN],
-  materials: [Role.TECHNICIAN, Role.BQL, Role.ADMIN],
-  announcements: [Role.BQL, Role.ADMIN],
+  tickets: [Role.RESIDENT, Role.STAFF, Role.ADMIN],
+  materials: [Role.STAFF, Role.ADMIN],
+  announcements: [Role.STAFF, Role.ADMIN],
+};
+
+export const MEDIA_PURPOSE_DEPARTMENT_PERMISSIONS: Partial<Record<MediaPurpose, StaffDepartment[]>> = {
+  tickets: [StaffDepartment.RECEPTION, StaffDepartment.OPERATIONS],
+  materials: [StaffDepartment.TECHNICAL],
+  announcements: [StaffDepartment.RECEPTION, StaffDepartment.OPERATIONS],
 };
 
 /**

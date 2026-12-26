@@ -5,9 +5,10 @@
 //           module khác (Tickets, Invoices) trong tương lai.
 // =========================================================================
 
-import { PrismaClient, Role } from '@prisma/client';
+import { PrismaClient, Role, StaffDepartment } from '@prisma/client';
 import defaultPrisma from '../../database/prisma';
 import { AuthUser } from '../../common/types/auth';
+import { hasRequestPermission } from '../../common/middleware/auth';
 import { sanitizeForLog } from '../../common/middleware/error-handler';
 import { emitNewNotification, NotificationPayload } from './notifications.socket';
 
@@ -69,6 +70,7 @@ export class NotificationService {
             id: true,
             fullName: true,
             role: true,
+            department: true,
             username: true,
           },
         },
@@ -111,8 +113,12 @@ export class NotificationService {
     // Xây dựng điều kiện lọc (WHERE clause) bảo vệ cấp cơ sở dữ liệu
     const where: any = {};
 
-    if (user.role === Role.ADMIN || user.role === Role.BQL) {
-      // Ban quản trị và BQL: Xem toàn bộ thông báo của tòa nhà, có thể lọc theo targetRoom
+    if (
+      user.role === Role.ADMIN ||
+      user.role === Role.BQT ||
+      hasRequestPermission(user, 'notifications.create')
+    ) {
+      // Ban quản trị, BQT và nhân sự có quyền phát hành thông báo: Xem toàn bộ thông báo của tòa nhà
       if (targetRoom) {
         where.targetRoom = targetRoom;
       }
@@ -152,9 +158,13 @@ export class NotificationService {
         where.targetRoom = null;
         where.targetRoomId = null;
       }
-    } else if (user.role === Role.TECHNICIAN) {
-      // Thợ kỹ thuật: Chỉ xem thông báo do BQL/Admin gửi riêng cho Ban Kỹ Thuật
+    } else if (user.role === Role.STAFF && user.department === StaffDepartment.TECHNICAL) {
+      // Kỹ thuật viên: Xem thông báo gửi riêng cho Ban Kỹ Thuật
       where.targetRoom = TECHNICIAN_NOTIFICATION_TARGET;
+      where.targetRoomId = null;
+    } else if (user.role === Role.STAFF) {
+      // Các phòng ban khác (SECURITY/ACCOUNTING/OTHER/UNASSIGNED): Xem thông báo chung toàn tòa nhà
+      where.targetRoom = null;
       where.targetRoomId = null;
     } else {
       const error: any = new Error('Vai trò người dùng không được phép xem thông báo.');

@@ -1,6 +1,6 @@
 # MA TRẬN KIỂM THỬ NGHIỆM THU (ACCEPTANCE TEST MATRIX)
 
-> **Phiên bản baseline mã nguồn:** `e1a47a41a2e047310fd292256913807c53ee5841`
+> **Phiên bản baseline mã nguồn:** `e1a47a41a2e047310fd292256913807c53ee5841` (đã cập nhật hiện trạng kiểm thử Prompt 2/10)
 > **Mục tiêu:** Đảm bảo mọi chức năng trong lộ trình Prompts 2–10 được kiểm chứng đầy đủ bằng automated tests ở tầng Unit, PostgreSQL 16 Integration (`test_app_user`), Security/RBAC, Business Workflow, Dataset, Frontend và E2E trước khi phát hành.
 
 ---
@@ -9,10 +9,10 @@
 
 | Tầng kiểm thử | Công cụ / Môi trường | Mục tiêu | Baseline hiện tại (`e1a47a4`) |
 | :--- | :--- | :--- | :--- |
-| **1. Backend Unit Tests** | `ts-node`, Node assert | Logic thuần, validator, state machine, Decimal, RBAC resolver | **10 suites — PASS** |
-| **2. Backend Integration Tests** | PostgreSQL 16 Docker cô lập + role ít quyền `test_app_user` | Transaction, `FOR UPDATE`, CHECK constraints, migration, API ACL | **8 suites — PASS trên CI** |
+| **1. Backend Unit Tests** | `ts-node`, Node assert | Logic thuần, validator, state machine, Decimal, RBAC resolver | **11 suites (868 PASS \| 0 FAIL)** |
+| **2. Backend Integration Tests** | PostgreSQL 16 Docker cô lập + role ít quyền `test_app_user` | Transaction, `FOR UPDATE`, CHECK constraints, migration, API ACL | **9 suites (453 PASS \| 0 FAIL)** |
 | **3. Dataset Validation & Tests** | `test:dataset` & `validate:dataset` | Dữ liệu sinh nhất quán, không PII, khớp schema & business rules | **8 test suites + 8 checks — PASS** |
-| **4. Web Unit & Contract Tests** | `node:test`, `node:assert/strict` | Helpers, auth vault, pagination, media upload, CSS isolation | **11 suites — PASS** |
+| **4. Web Unit & Contract Tests** | `node:test`, `node:assert/strict` | Helpers, auth vault, demo lockdown, pagination, media upload, CSS isolation | **11 suites (177 PASS \| 0 FAIL)** |
 | **5. Web Component / DOM Tests** *(mới — từ Prompt 2)* | Vitest + React Testing Library *(bổ sung sau)* | Render form, modal, RBAC menu, validation UX | Chưa có |
 | **6. E2E Scenarios** *(mới — hoàn thiện Prompt 10)* | Playwright | Luồng xuyên suốt cả 8 actor trên trình duyệt thật (desktop & mobile viewport) | Chưa có |
 | **7. Security / Migration Gates** | CI Step 9b, Step 11, secret scan, `npm audit` | Drift schema, ACL ít quyền, không lộ secret, zero-data-loss migration | Đang hoạt động trong `.github/workflows/ci.yml` |

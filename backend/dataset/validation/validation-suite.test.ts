@@ -7,7 +7,7 @@
 import * as assert from 'assert';
 import * as fs from 'fs';
 import * as path from 'path';
-import { Role, TicketStatus, InvoiceStatus, RoomStatus, PaymentMethod, Prisma } from '@prisma/client';
+import { Role, StaffDepartment, TicketStatus, InvoiceStatus, RoomStatus, PaymentMethod, Prisma } from '@prisma/client';
 import {
   validateDataset,
   validateInMemory,
@@ -2220,7 +2220,9 @@ async function runAllTests() {
     assert.ok(r2.errors?.some((e) => e.includes('OCCUPIED')));
 
     const s3 = createBaseValidSnapshot();
-    const staffIdx = s3.users.findIndex((u) => u.role === Role.BQL);
+    const staffIdx = s3.users.findIndex(
+      (u) => u.role === Role.STAFF && u.department === StaffDepartment.RECEPTION
+    );
     s3.users[staffIdx].roomId = s3.rooms[0].id;
     const r3 = validateRelationalIntegrity(s3);
     assert.strictEqual(r3.passed, false);
@@ -2235,9 +2237,13 @@ async function runAllTests() {
 
   await runTest('11.2 Roles: Từ chối sai vai trò khi tạo Ticket, gán thợ, tạo Feedback hoặc đăng Notification', () => {
     const s = createBaseValidSnapshot();
-    const tech = s.users.find((u) => u.role === Role.TECHNICIAN)!;
+    const tech = s.users.find(
+      (u) => u.role === Role.STAFF && u.department === StaffDepartment.TECHNICAL
+    )!;
     const resident = s.users.find((u) => u.role === Role.RESIDENT)!;
-    const bql = s.users.find((u) => u.role === Role.BQL)!;
+    const bql = s.users.find(
+      (u) => u.role === Role.STAFF && u.department === StaffDepartment.RECEPTION
+    )!;
 
     // TECHNICIAN tạo ticket
     const sTicketCreator = createBaseValidSnapshot();

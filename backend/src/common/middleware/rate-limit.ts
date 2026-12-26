@@ -4,6 +4,7 @@
 // Không tuyên bố bảo vệ phân tán đa instance cho đến khi cấu hình adapter Redis dùng chung.
 // =========================================================================
 
+import crypto from 'crypto';
 import { Request, Response, NextFunction } from 'express';
 
 export interface RateLimitCounter {
@@ -84,7 +85,11 @@ export class InMemoryRateLimitStore implements RateLimitStore {
 
 export function getClientIp(req: Request): string {
   // req.ip đã tôn trọng cấu hình Express app.set('trust proxy', ...) một cách an toàn
-  return String(req.ip || req.socket?.remoteAddress || 'unknown');
+  try {
+    return String(req?.socket?.remoteAddress || req?.ip || 'unknown');
+  } catch {
+    return 'unknown';
+  }
 }
 
 export interface RouteRateLimitOptions {
@@ -221,6 +226,43 @@ export function clearAccountLoginFailure(keys: string[]): void {
   }
 }
 
+export function hashThrottleIdentifier(value: string): string {
+  return crypto.createHash('sha256').update(value.trim().toLowerCase()).digest('hex').slice(0, 24);
+}
+
+/**
+ * Xóa toàn bộ các bộ đếm/khóa đăng nhập liên quan tới định danh người dùng (khi Admin reset mật khẩu).
+ * Hỗ trợ định dạng key cũ và key mới `ip:<ip>:id:<hash>`.
+ */
+export function clearUserLoginLockouts(identifiers: Array<string | null | undefined>, userId?: number): void {
+  const normalizedHashes = identifiers
+    .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+    .map((v) => hashThrottleIdentifier(v));
+  const rawLowers = identifiers
+    .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+    .map((v) => v.trim().toLowerCase());
+
+  const matchesKey = (key: string): boolean => {
+    if (userId && (key === `user:${userId}` || key.endsWith(`:user:${userId}`))) {
+      return true;
+    }
+    for (const h of normalizedHashes) {
+      if (key.endsWith(`:id:${h}`)) return true;
+    }
+    for (const raw of rawLowers) {
+      if (key === `id:${raw}` || key.endsWith(`:${raw}`)) return true;
+    }
+    return false;
+  };
+
+  for (const key of Array.from(activeAccountLocks.keys())) {
+    if (matchesKey(key)) activeAccountLocks.delete(key);
+  }
+  for (const key of Array.from(accountFailureCounters.keys())) {
+    if (matchesKey(key)) accountFailureCounters.delete(key);
+  }
+}
+
 export function getActiveLockoutStoreSize(): number {
   return activeAccountLocks.size;
 }
@@ -262,6 +304,46 @@ export const mediaSignatureRateLimiter = createRateLimiterMiddleware({
   maxRequests: 30,
   keyGenerator: (req) => (req.user?.id ? `user:${req.user.id}` : `ip:${getClientIp(req)}`),
   message: 'Bạn đã yêu cầu chữ ký tải tệp quá nhiều lần liên tiếp.',
+});
+
+export const mediaConfirmRateLimiter = createRateLimiterMiddleware({
+  namespace: 'media:confirm',
+  windowMs: 15 * 60 * 1000,
+  maxRequests: 40,
+  keyGenerator: (req) => (req.user?.id ? `user:${req.user.id}` : `ip:${getClientIp(req)}`),
+  message: 'Bạn đã xác nhận tệp quá nhiều lần liên tiếp.',
+});
+
+export const mediaAccessRateLimiter = createRateLimiterMiddleware({
+  namespace: 'media:access',
+  windowMs: 5 * 60 * 1000,
+  maxRequests: 120,
+  keyGenerator: (req) => (req.user?.id ? `user:${req.user.id}` : `ip:${getClientIp(req)}`),
+  message: 'Quá nhiều yêu cầu truy cập tệp đa phương tiện.',
+});
+
+export const invoicesRateLimiter = createRateLimiterMiddleware({
+  namespace: 'invoices:api',
+  windowMs: 10 * 60 * 1000,
+  maxRequests: 120,
+  keyGenerator: (req) => (req.user?.id ? `user:${req.user.id}` : `ip:${getClientIp(req)}`),
+  message: 'Quá nhiều yêu cầu thao tác hóa đơn trong thời gian ngắn.',
+});
+
+export const roomsRateLimiter = createRateLimiterMiddleware({
+  namespace: 'rooms:api',
+  windowMs: 10 * 60 * 1000,
+  maxRequests: 120,
+  keyGenerator: (req) => (req.user?.id ? `user:${req.user.id}` : `ip:${getClientIp(req)}`),
+  message: 'Quá nhiều yêu cầu thao tác căn hộ trong thời gian ngắn.',
+});
+
+export const residentsRateLimiter = createRateLimiterMiddleware({
+  namespace: 'residents:api',
+  windowMs: 10 * 60 * 1000,
+  maxRequests: 120,
+  keyGenerator: (req) => (req.user?.id ? `user:${req.user.id}` : `ip:${getClientIp(req)}`),
+  message: 'Quá nhiều yêu cầu thao tác cư dân trong thời gian ngắn.',
 });
 
 export const ticketCreateRateLimiter = createRateLimiterMiddleware({

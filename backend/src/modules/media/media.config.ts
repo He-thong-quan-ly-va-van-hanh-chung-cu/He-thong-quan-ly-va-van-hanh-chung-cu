@@ -19,12 +19,21 @@ export const WHITELISTED_PURPOSES = ['tickets', 'materials', 'announcements'] as
 export type MediaPurpose = typeof WHITELISTED_PURPOSES[number];
 
 /**
- * Phân quyền vai trò được phép yêu cầu từng mục đích tải lên
+ * Mã quyền yêu cầu theo từng mục đích tải lên (Permission-based RBAC)
+ */
+export const PURPOSE_REQUIRED_PERMISSIONS: Record<MediaPurpose, string> = {
+  tickets: 'media.upload_tickets',
+  materials: 'media.upload_materials',
+  announcements: 'media.upload_announcements',
+};
+
+/**
+ * Giữ bản đồ tham chiếu cũ cho tài liệu/test (ánh xạ theo enum Role hiện tại)
  */
 export const PURPOSE_ROLE_PERMISSIONS: Record<MediaPurpose, Role[]> = {
-  tickets: [Role.RESIDENT, Role.BQL, Role.ADMIN],
-  materials: [Role.TECHNICIAN, Role.BQL, Role.ADMIN],
-  announcements: [Role.BQL, Role.ADMIN],
+  tickets: [Role.RESIDENT, Role.STAFF, Role.ADMIN],
+  materials: [Role.STAFF, Role.ADMIN],
+  announcements: [Role.STAFF, Role.ADMIN],
 };
 
 /**

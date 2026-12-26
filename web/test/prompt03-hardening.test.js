@@ -146,7 +146,7 @@ describe('Prompt 03 Web Hardening & Contract Verification', () => {
   });
 
   it('W03: 403 ACCOUNT_DEACTIVATED clears session and redirects; normal 403 preserves session; 429 parses Retry-After & X-Request-Id', () => {
-    setAuthSession('jwt-active', { id: 2, role: 'BQL', username: 'bql1' });
+    setAuthSession('jwt-active', { id: 2, role: 'STAFF', department: 'RECEPTION', username: 'bql1' });
     let redirectedTo = '';
 
     // Normal 403 must keep session (consistent with RBAC tests)
@@ -221,7 +221,7 @@ describe('Prompt 03 Web Hardening & Contract Verification', () => {
   it('W06: AdminAccounts preserves isActive, Announcements uses pageLimit: 50, TicketDispatch excludes COMPLETED/CLOSED, Billing uses Idempotency-Key & removes VietQrModal', () => {
     const adminRes = validateAdminUsersResponse({
       success: true,
-      data: [{ id: 5, username: 'tech2', fullName: 'Tech 2', role: 'TECHNICIAN', isApproved: true, isActive: false }],
+      data: [{ id: 5, username: 'tech2', fullName: 'Tech 2', role: 'STAFF', department: 'TECHNICAL', isApproved: true, isActive: false }],
       pagination: { page: 1, limit: 10, total: 1, totalPages: 1 },
     });
     assert.strictEqual(adminRes.isValid, true);

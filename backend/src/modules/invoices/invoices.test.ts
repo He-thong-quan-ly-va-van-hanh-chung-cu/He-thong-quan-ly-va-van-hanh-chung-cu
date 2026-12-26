@@ -3,7 +3,7 @@
 // Phụ trách: Hiếu (Bảo vệ tính toàn vẹn tài chính, RBAC, Room Isolation, Anti-IDOR, VietQR)
 // Chạy bằng: npx ts-node src/modules/invoices/invoices.test.ts
 // =========================================================================
-import { Prisma, Role, InvoiceStatus, PaymentMethod } from '@prisma/client';
+import { Prisma, Role, StaffDepartment, InvoiceStatus, PaymentMethod } from '@prisma/client';
 import {
   isValidMonthFormat,
   normalizeMonth,
@@ -255,7 +255,7 @@ async function runAllTests() {
   assert(unauthPutStatus.statusCode === 401, 'Router từ chối PUT /:id/status không có token (401 Unauthorized)');
 
   // 5.2 Phân quyền Thợ kỹ thuật: Bị cấm truy cập toàn bộ quản lý tài chính/hóa đơn (403 Forbidden)
-  const techUser = { id: 20, role: Role.TECHNICIAN };
+  const techUser = { id: 20, role: Role.STAFF, department: StaffDepartment.TECHNICAL };
 
   const techGet = await invokeInvoicesRouter({ method: 'GET', url: '/', user: techUser });
   assert(techGet.statusCode === 403, 'Router chặn Thợ kỹ thuật truy cập danh sách hóa đơn GET / (403 Forbidden)');
@@ -322,8 +322,8 @@ async function runAllTests() {
     'GET /: Cư dân chưa gán căn hộ nhận danh sách rỗng [] an toàn mà không lỗi máy chủ'
   );
 
-  // 6.3 BQL gọi GET / có thể lọc theo roomId bất kỳ
-  const bqlUser = { id: 2, role: Role.BQL };
+  // 6.3 Kế toán (STAFF/ACCOUNTING) gọi GET / có thể lọc theo roomId bất kỳ
+  const bqlUser = { id: 2, role: Role.STAFF, department: StaffDepartment.ACCOUNTING };
   await invokeInvoicesRouter({
     method: 'GET',
     url: '/',
@@ -774,19 +774,31 @@ async function runAllTests() {
     'Chặn khoản phí vượt trần an toàn DECIMAL(12,2)'
   );
 
-  // 7.4 Phân tách IT Admin: ADMIN bị chặn truy cập toàn bộ API tài chính/hóa đơn (403 Forbidden)
+  // 7.4 Least-Privilege ADMIN: được xem tổng quan (invoices.view_all), NHƯNG bị chặn mọi thao tác ghi (POST/PUT 403)
   const adminUser = { id: 1, role: Role.ADMIN };
   const adminGetInvoices = await invokeInvoicesRouter({ method: 'GET', url: '/', user: adminUser });
-  assert(adminGetInvoices.statusCode === 403, 'IT Admin: Chặn ADMIN xem danh sách hóa đơn GET / (403 Forbidden)');
+  assert(adminGetInvoices.statusCode === 200, 'ADMIN giám sát: được xem danh sách hóa đơn GET / (200 OK)');
 
   const adminPostInvoice = await invokeInvoicesRouter({ method: 'POST', url: '/', user: adminUser, body: validCreateInput });
-  assert(adminPostInvoice.statusCode === 403, 'IT Admin: Chặn ADMIN lập hóa đơn POST / (403 Forbidden)');
+  assert(adminPostInvoice.statusCode === 403, 'ADMIN ít đặc quyền: bị chặn lập hóa đơn POST / (403 Forbidden)');
 
-  const adminMyInvoice = await invokeInvoicesRouter({ method: 'GET', url: '/my-invoice', user: adminUser });
-  assert(adminMyInvoice.statusCode === 403, 'IT Admin: Chặn ADMIN xem GET /my-invoice (403 Forbidden)');
+  const adminMyInvoice = await invokeInvoicesRouter({ method: 'GET', url: '/my-invoice', user: adminUser, query: { roomId: '101' } });
+  assert(adminMyInvoice.statusCode === 200, 'ADMIN giám sát: tra cứu được GET /my-invoice?roomId=101 (200 OK)');
 
+  const prevEnvForAdminQr = process.env.NODE_ENV;
+  process.env.NODE_ENV = 'test';
+  process.env.BQL_BANK_ID = 'VCB';
+  process.env.BQL_ACCOUNT_NO = '0011001234567';
+  process.env.BQL_ACCOUNT_NAME = 'BQL CHUNG CU TEST';
+  const prevFindUniqueForAdminQr = (prisma.invoice as any).findUnique;
+  (prisma.invoice as any).findUnique = async (args: any) =>
+    args?.where?.id === 100
+      ? { id: 100, roomId: 101, month: '2026-10', totalAmount: '500000', paidAmount: '0', status: 'UNPAID', room: { roomNumber: '101' } }
+      : null;
   const adminVietQr = await invokeInvoicesRouter({ method: 'GET', url: '/100/vietqr', user: adminUser, params: { id: '100' } });
-  assert(adminVietQr.statusCode === 403, 'IT Admin: Chặn ADMIN sinh VietQR GET /:id/vietqr (403 Forbidden)');
+  (prisma.invoice as any).findUnique = prevFindUniqueForAdminQr;
+  process.env.NODE_ENV = prevEnvForAdminQr;
+  assert(adminVietQr.statusCode === 200, 'ADMIN giám sát: xem được QR hóa đơn GET /:id/vietqr (200 OK)', `status=${adminVietQr.statusCode} msg=${adminVietQr.body?.message}`);
 
   const adminPutStatus = await invokeInvoicesRouter({
     method: 'PUT',
@@ -795,7 +807,7 @@ async function runAllTests() {
     params: { id: '100' },
     body: { paidAmount: '100000' },
   });
-  assert(adminPutStatus.statusCode === 403, 'IT Admin: Chặn ADMIN đối soát thanh toán PUT /:id/status (403 Forbidden)');
+  assert(adminPutStatus.statusCode === 403, 'ADMIN ít đặc quyền: bị chặn đối soát thanh toán PUT /:id/status (403 Forbidden)');
 
   // Khôi phục stubs & env
   if (prevBankId !== undefined) process.env.BQL_BANK_ID = prevBankId;

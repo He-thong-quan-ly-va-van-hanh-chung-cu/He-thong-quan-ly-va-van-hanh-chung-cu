@@ -7,10 +7,11 @@
 // - Giới hạn kích thước payload và số kết nối đồng thời mỗi user + kiểm tra hết hạn JWT
 // =========================================================================
 
+import crypto from 'crypto';
 import { Server as HttpServer } from 'http';
 import { Server as SocketIOServer, Socket } from 'socket.io';
 import jwt from 'jsonwebtoken';
-import { Role } from '@prisma/client';
+import { Role, StaffDepartment } from '@prisma/client';
 import { getJwtSecret } from '../../common/middleware/auth';
 import { createSocketAllowRequest, createSocketCorsOptions } from '../../common/config/cors';
 import { sanitizeForLog } from '../../common/middleware/error-handler';
@@ -19,10 +20,12 @@ import prisma from '../../database/prisma';
 export interface AuthenticatedSocketUser {
   id: number;
   role: Role;
+  department: StaffDepartment | null;
   username: string;
   fullName: string;
   roomId: number | null;
   roomNumber?: string | null;
+  sessionId?: string;
 }
 
 export interface NotificationPayload {
@@ -122,6 +125,7 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
         select: {
           id: true,
           role: true,
+          department: true,
           username: true,
           fullName: true,
           roomId: true,
@@ -145,6 +149,28 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
         return next(new Error('AUTHENTICATION_ERROR: Phiên đăng nhập đã bị thu hồi.'));
       }
 
+      const decodedSid = typeof decoded.sid === 'string' && decoded.sid.trim() ? decoded.sid.trim() : undefined;
+      if (decodedSid && typeof (prisma as any)?.userSession?.findUnique === 'function') {
+        const session = await prisma.userSession.findUnique({
+          where: { sessionId: decodedSid },
+          select: { userId: true, tokenHash: true, revokedAt: true, expiresAt: true },
+        });
+        if (
+          !session ||
+          session.userId !== dbUser.id ||
+          session.revokedAt ||
+          new Date(session.expiresAt).getTime() <= Date.now()
+        ) {
+          return next(new Error('AUTHENTICATION_ERROR: Phiên đăng nhập đã bị thu hồi hoặc hết hạn.'));
+        }
+        const expectedHash = crypto.createHash('sha256').update(token).digest('hex');
+        const bufA = Buffer.from(session.tokenHash, 'utf8');
+        const bufB = Buffer.from(expectedHash, 'utf8');
+        if (bufA.length !== bufB.length || !crypto.timingSafeEqual(bufA, bufB)) {
+          return next(new Error('AUTHENTICATION_ERROR: Phiên đăng nhập không hợp lệ.'));
+        }
+      }
+
       if (dbUser.role === Role.RESIDENT && !dbUser.isApproved) {
         return next(new Error('AUTHENTICATION_ERROR: Tài khoản cư dân chưa được phê duyệt.'));
       }
@@ -152,10 +178,12 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
       const userPayload: AuthenticatedSocketUser = {
         id: dbUser.id,
         role: dbUser.role,
+        department: dbUser.department ?? null,
         username: dbUser.username,
         fullName: dbUser.fullName,
         roomId: dbUser.roomId ?? null,
         roomNumber: dbUser.room?.roomNumber ?? null,
+        ...(decodedSid ? { sessionId: decodedSid } : {}),
       };
 
       socket.data.user = userPayload;
@@ -200,11 +228,26 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
     socket.join(`user:${user.id}`);
     socket.join('building:all');
 
-    // B. Phân bổ Room theo vai trò và căn hộ thực tế từ CSDL (từ chối tự động join từ client):
-    if (user.role === Role.ADMIN || user.role === Role.BQL) {
+    // B. Phân bổ Room theo vai trò, phòng ban và căn hộ thực tế từ CSDL:
+    if (user.role === Role.ADMIN) {
       socket.join('staff:all');
-    } else if (user.role === Role.TECHNICIAN) {
-      socket.join('technician:all');
+      socket.join('role:ADMIN');
+    } else if (user.role === Role.BQT) {
+      socket.join('role:BQT');
+    } else if (user.role === Role.STAFF) {
+      if (user.department && user.department !== StaffDepartment.UNASSIGNED) {
+        socket.join(`dept:${user.department}`);
+      }
+      if (
+        user.department === StaffDepartment.RECEPTION ||
+        user.department === StaffDepartment.OPERATIONS ||
+        user.department === StaffDepartment.ACCOUNTING
+      ) {
+        socket.join('staff:all');
+      }
+      if (user.department === StaffDepartment.TECHNICAL) {
+        socket.join('technician:all');
+      }
     } else if (user.role === Role.RESIDENT) {
       if (user.roomId) {
         socket.join(`room:id:${user.roomId}`);
@@ -255,6 +298,14 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
  */
 export function getSocketServer(): SocketIOServer | null {
   return ioInstance;
+}
+
+/**
+ * Thông báo cho client của một user tải lại effective permissions ngay khi Admin thay đổi quyền / phòng ban.
+ */
+export function emitPermissionsUpdated(userId: number): void {
+  if (!ioInstance) return;
+  ioInstance.to(`user:${userId}`).emit('permissions:updated', { userId, at: new Date().toISOString() });
 }
 
 /**
@@ -528,9 +579,9 @@ export function emitNewNotification(notification: NotificationPayload): void {
       actorUserId: notification.authorId ?? null,
       targetPathByRole: {
         ADMIN: '/dashboard',
-        BQL: '/announcements',
-        TECHNICIAN: '/technician/notifications',
+        STAFF: isTechTarget ? '/technician/notifications' : '/announcements',
         RESIDENT: '/resident/notifications',
+        BQT: '/notifications',
       },
     }
   );

@@ -5,7 +5,7 @@
 // =========================================================================
 
 import assert from 'assert';
-import { Role } from '@prisma/client';
+import { Role, StaffDepartment } from '@prisma/client';
 import { generateRooms, GeneratedRoom } from '../seed/generators/room.generator';
 import { generateUsers, GeneratedUser } from '../seed/generators/user.generator';
 import {
@@ -252,8 +252,11 @@ runTest('3.1 authorId của Notification tham chiếu đúng tài khoản ADMIN 
       const author = userMap.get(n.authorId);
       assert.ok(author, `Notification ${n.id} có authorId ${n.authorId} không tồn tại`);
       assert.ok(
-        author.role === Role.ADMIN || author.role === Role.BQL,
-        `Notification ${n.id} người đăng có vai trò ${author.role}, không phải ADMIN/BQL`
+        author.role === Role.ADMIN ||
+          (author.role === Role.STAFF &&
+            (author.department === StaffDepartment.RECEPTION ||
+              author.department === StaffDepartment.OPERATIONS)),
+        `Notification ${n.id} người đăng có vai trò ${author.role}/${author.department ?? 'NONE'}, không phải ADMIN/STAFF(RECEPTION|OPERATIONS)`
       );
     }
   }
@@ -379,8 +382,15 @@ runTest('5.2 Thiếu vai trò bắt buộc (RESIDENT cho Feedback, ADMIN/BQL cho
   const noResidents = sampleUsers.filter((u) => u.role !== Role.RESIDENT);
   assert.throws(() => generateFeedbacks(noResidents, sampleRooms), /Không tìm thấy User nào có vai trò RESIDENT/);
 
-  const noManagers = sampleUsers.filter((u) => u.role !== Role.ADMIN && u.role !== Role.BQL);
-  assert.throws(() => generateNotifications(noManagers, sampleRooms), /Không tìm thấy User nào có vai trò ADMIN hoặc BQL/);
+  const noManagers = sampleUsers.filter(
+    (u) =>
+      u.role !== Role.ADMIN &&
+      !(
+        u.role === Role.STAFF &&
+        (u.department === StaffDepartment.RECEPTION || u.department === StaffDepartment.OPERATIONS)
+      )
+  );
+  assert.throws(() => generateNotifications(noManagers, sampleRooms), /Không tìm thấy User nào có vai trò ADMIN/);
 });
 
 runTest('5.3 Tham số count không hợp lệ (NaN, số âm, số thực) phải ném lỗi', () => {

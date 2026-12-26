@@ -139,8 +139,8 @@ describe('2. DASHBOARD BQL CALCULATIONS & STATE MANAGEMENT', () => {
 });
 
 describe('3. PRODUCTION MENU & RBAC CONTRACT VERIFICATION', () => {
-  it('MN-01: MENU_ITEMS có đúng 10 danh mục chức năng phân quyền (6 nhân sự + 4 cư dân)', () => {
-    assert.strictEqual(MENU_ITEMS.length, 10);
+  it('MN-01: MENU_ITEMS có đúng 16 danh mục chức năng phân quyền (12 quản trị/vận hành/BQT + 4 cư dân)', () => {
+    assert.strictEqual(MENU_ITEMS.length, 16);
   });
 
   it('MN-01B: activityNotifications đếm đúng chưa đọc, bỏ qua thao tác của chính mình và format thời gian', () => {
@@ -162,18 +162,23 @@ describe('3. PRODUCTION MENU & RBAC CONTRACT VERIFICATION', () => {
     assert.strictEqual(formatRelativeTimeVi('2026-12-25T10:00:00.000Z', now), '2 giờ trước');
   });
 
-  it('MN-02: Route /dashboard được cấp quyền cho cả BQL và ADMIN', () => {
+  it('MN-02: Route /dashboard được cấp quyền cho ADMIN, STAFF và BQT', () => {
     const dashItem = MENU_ITEMS.find((item) => item.path === '/dashboard');
     assert.ok(dashItem, 'Phải có mục menu /dashboard');
-    assert.strictEqual(dashItem.roles.includes('BQL'), true);
+    assert.strictEqual(dashItem.roles.includes('STAFF'), true);
     assert.strictEqual(dashItem.roles.includes('ADMIN'), true);
+    assert.strictEqual(dashItem.roles.includes('BQT'), true);
     assert.strictEqual(dashItem.roles.includes('RESIDENT'), false);
   });
 
-  it('MN-03: getRootRedirectPath tự động chuyển hướng đúng theo từng vai trò kể cả RESIDENT', () => {
-    assert.strictEqual(getRootRedirectPath('BQL'), '/dashboard');
+  it('MN-03: getRootRedirectPath tự động chuyển hướng đúng theo vai trò và phòng ban', () => {
     assert.strictEqual(getRootRedirectPath('ADMIN'), '/dashboard');
-    assert.strictEqual(getRootRedirectPath('TECHNICIAN'), '/technician/tasks');
+    assert.strictEqual(getRootRedirectPath('BQT'), '/dashboard');
+    assert.strictEqual(getRootRedirectPath('STAFF', 'RECEPTION'), '/dashboard');
+    assert.strictEqual(getRootRedirectPath('STAFF', 'OPERATIONS'), '/dashboard');
+    assert.strictEqual(getRootRedirectPath('STAFF', 'TECHNICAL'), '/technician/tasks');
+    assert.strictEqual(getRootRedirectPath('STAFF', 'ACCOUNTING'), '/billing');
+    assert.strictEqual(getRootRedirectPath('STAFF', 'UNASSIGNED'), '/notifications');
     assert.strictEqual(getRootRedirectPath('RESIDENT'), '/resident/notifications');
   });
 

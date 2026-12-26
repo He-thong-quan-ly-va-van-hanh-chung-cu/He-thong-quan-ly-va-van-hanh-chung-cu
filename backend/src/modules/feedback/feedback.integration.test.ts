@@ -7,7 +7,7 @@
 //           Cập nhật trạng thái giải quyết (isResolved), và Chống tiêm dữ liệu (Data Tampering).
 // =========================================================================
 import jwt from 'jsonwebtoken';
-import { Role } from '@prisma/client';
+import { Role, StaffDepartment } from '@prisma/client';
 import feedbackRouter from './feedback.controller';
 import { getJwtSecret } from '../../common/middleware/auth';
 import { ResourceTracker } from '../../test/integration-setup';
@@ -158,7 +158,8 @@ export async function runFeedbackIntegrationTests(
         password: '$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy',
         fullName: 'Trưởng Ban Quản Lý Test',
         email: `bql_fdb_${RUN_KEY}@building.test`,
-        role: Role.BQL,
+        role: Role.STAFF,
+        department: StaffDepartment.RECEPTION,
         isApproved: true,
       },
     });
@@ -172,7 +173,8 @@ export async function runFeedbackIntegrationTests(
         password: '$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy',
         fullName: 'Thợ Kỹ Thuật Test',
         email: `tech_fdb_${RUN_KEY}@building.test`,
-        role: Role.TECHNICIAN,
+        role: Role.STAFF,
+        department: StaffDepartment.TECHNICAL,
         isApproved: true,
       },
     });

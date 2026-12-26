@@ -8,7 +8,7 @@ import http from 'http';
 import { io as ioClient } from 'socket.io-client';
 import express from 'express';
 import jwt from 'jsonwebtoken';
-import { Role } from '@prisma/client';
+import { Role, StaffDepartment } from '@prisma/client';
 import rootRouter from '../../app.module';
 import {
   validateCreateNotificationInput,
@@ -23,6 +23,8 @@ import {
   initSocketServer,
 } from './notifications.socket';
 import prisma from '../../database/prisma';
+import { installUnitTestRbacStubs } from '../../test/mock-rbac';
+installUnitTestRbacStubs(prisma);
 import { getJwtSecret } from '../../common/middleware/auth';
 
 const rootApp = express();
@@ -294,8 +296,8 @@ async function runTests() {
     assert(getNoToken.statusCode === 401, 'GET /api/notifications từ chối khi không có Bearer Token (401 Unauthorized)');
 
     const adminToken = generateTestToken({ id: 1, role: Role.ADMIN, username: 'admin1', fullName: 'Quản trị viên' });
-    const bqlToken = generateTestToken({ id: 2, role: Role.BQL, username: 'bql1', fullName: 'Ban Quản Lý' });
-    const techToken = generateTestToken({ id: 3, role: Role.TECHNICIAN, username: 'tech1', fullName: 'Thợ kỹ thuật' });
+    const bqlToken = generateTestToken({ id: 2, role: Role.STAFF, username: 'bql1', fullName: 'Ban Quản Lý' });
+    const techToken = generateTestToken({ id: 3, role: Role.STAFF, username: 'tech1', fullName: 'Thợ kỹ thuật' });
     const resToken = generateTestToken({ id: 4, role: Role.RESIDENT, username: 'res1', fullName: 'Cư dân 1', roomId: 1 });
 
     // Mock Prisma để kiểm tra RBAC
@@ -313,8 +315,8 @@ async function runTests() {
     (prisma.room.findUnique as any) = async () => ({ id: 1, roomNumber: '101' });
     (prisma.user.findUnique as any) = async ({ where }: any) => {
       if (where?.id === 1) return { id: 1, role: Role.ADMIN, username: 'admin1', fullName: 'Quản trị viên', roomId: null, isApproved: true };
-      if (where?.id === 2) return { id: 2, role: Role.BQL, username: 'bql1', fullName: 'Ban Quản Lý', roomId: null, isApproved: true };
-      if (where?.id === 3) return { id: 3, role: Role.TECHNICIAN, username: 'tech1', fullName: 'Thợ kỹ thuật', roomId: null, isApproved: true };
+      if (where?.id === 2) return { id: 2, role: Role.STAFF, department: StaffDepartment.RECEPTION, username: 'bql1', fullName: 'Ban Quản Lý', roomId: null, isApproved: true };
+      if (where?.id === 3) return { id: 3, role: Role.STAFF, department: StaffDepartment.TECHNICAL, username: 'tech1', fullName: 'Thợ kỹ thuật', roomId: null, isApproved: true };
       if (where?.id === 4) return { id: 4, role: Role.RESIDENT, username: 'res1', fullName: 'Cư dân 1', roomId: 1, isApproved: true, room: { roomNumber: '101' } };
       return null;
     };
@@ -473,7 +475,7 @@ async function runTests() {
 
     // E. Thợ kỹ thuật (TECHNICIAN)
     await NotificationService.getNotifications(
-      { user: { id: 3, role: Role.TECHNICIAN, username: 'tech1', fullName: 'Thợ', roomId: null } },
+      { user: { id: 3, role: Role.STAFF, department: StaffDepartment.TECHNICAL, username: 'tech1', fullName: 'Thợ', roomId: null } },
       mockPrisma
     );
     assert(
@@ -498,7 +500,7 @@ async function runTests() {
             id: 777,
             ...data,
             createdAt: new Date(),
-            author: { id: 2, fullName: 'BQL', role: Role.BQL, username: 'bql111' },
+            author: { id: 2, fullName: 'BQL', role: Role.STAFF, username: 'bql111' },
           };
         },
       },
@@ -563,7 +565,7 @@ async function runTests() {
             id: 99,
             ...data,
             createdAt: new Date(),
-            author: { id: data.authorId, fullName: 'BQL Tòa Nhà', role: Role.BQL, username: 'bql' },
+            author: { id: data.authorId, fullName: 'BQL Tòa Nhà', role: Role.STAFF, username: 'bql' },
           };
         },
       },
@@ -662,12 +664,12 @@ async function runTests() {
   // -------------------------------------------------------------------
   console.log('\n7. Kiểm thử Xử lý Lỗi Cơ sở dữ liệu (Database Errors):');
   {
-    const bqlToken = generateTestToken({ id: 2, role: Role.BQL, username: 'bql1', fullName: 'BQL' });
+    const bqlToken = generateTestToken({ id: 2, role: Role.STAFF, username: 'bql1', fullName: 'BQL' });
 
     const origRoomFind = prisma.room.findUnique;
     const origUserFind = prisma.user.findUnique;
     (prisma.user.findUnique as any) = async ({ where }: any) => {
-      if (where?.id === 2) return { id: 2, role: Role.BQL, username: 'bql1', fullName: 'BQL', roomId: null, isApproved: true };
+      if (where?.id === 2) return { id: 2, role: Role.STAFF, department: StaffDepartment.RECEPTION, username: 'bql1', fullName: 'BQL', roomId: null, isApproved: true };
       return null;
     };
     (prisma.room.findUnique as any) = async () => {
@@ -969,7 +971,8 @@ async function runTests() {
       if (where.id === 900) {
         return {
           id: 900,
-          role: Role.BQL,
+          role: Role.STAFF,
+          department: StaffDepartment.RECEPTION,
           username: 'bql_staff',
           fullName: 'Ban Quản Lý',
           roomId: null,
@@ -980,7 +983,8 @@ async function runTests() {
       if (where.id === 800) {
         return {
           id: 800,
-          role: Role.TECHNICIAN,
+          role: Role.STAFF,
+          department: StaffDepartment.TECHNICAL,
           username: 'tech_staff',
           fullName: 'Kỹ Thuật Viên',
           roomId: null,
@@ -1036,8 +1040,8 @@ async function runTests() {
     // Tạo token cho 4 client: Res1 (101), Res2 (202), BQL (900), Tech (800)
     const tokenRes1 = generateTestToken({ id: 101, role: Role.RESIDENT, username: 'res101', fullName: 'Cư dân 101', roomId: 1 });
     const tokenRes2 = generateTestToken({ id: 202, role: Role.RESIDENT, username: 'res202', fullName: 'Cư dân 202', roomId: 2 });
-    const tokenBql = generateTestToken({ id: 900, role: Role.BQL, username: 'bql_staff', fullName: 'Ban Quản Lý' });
-    const tokenTech = generateTestToken({ id: 800, role: Role.TECHNICIAN, username: 'tech_staff', fullName: 'Kỹ Thuật Viên' });
+    const tokenBql = generateTestToken({ id: 900, role: Role.STAFF, username: 'bql_staff', fullName: 'Ban Quản Lý' });
+    const tokenTech = generateTestToken({ id: 800, role: Role.STAFF, username: 'tech_staff', fullName: 'Kỹ Thuật Viên' });
 
     const clientRes1 = ioClient(serverUrl, { transports: ['websocket'], auth: { token: tokenRes1 } });
     const clientRes2 = ioClient(serverUrl, { transports: ['websocket'], auth: { token: tokenRes2 } });

@@ -1,6 +1,6 @@
 # KIẾN TRÚC THÔNG TIN & ĐẶC TẢ UX/UI (INFORMATION ARCHITECTURE)
 
-> **Phiên bản baseline mã nguồn:** `e1a47a41a2e047310fd292256913807c53ee5841`
+> **Phiên bản baseline mã nguồn:** `e1a47a41a2e047310fd292256913807c53ee5841` (đã cập nhật hiện trạng triển khai Prompt 2/10)
 > **Phạm vi:** Một tòa chung cư quy mô vừa — Unified Responsive Web Portal (Desktop-first responsive cho nhân sự, Mobile-first cho cư dân, định hướng PWA).
 > **Nguyên tắc cốt lõi:** Thiết kế theo **nhiệm vụ thường xuyên của từng actor** và **permission-driven navigation** (menu/nút sinh tự động từ `effectivePermissions` ở Backend — chỉ mang tính UX, không thay thế phân quyền API).
 
@@ -22,11 +22,12 @@
    - **Đủ 4 trạng thái UI:** `Loading` (skeleton/spinner), `Empty` (thông điệp + CTA gợi ý), `Error` (mã lỗi/Retry/requestId thân thiện), `Success` (toast/banner rõ ràng).
    - **Xác nhận bắt buộc (`ConfirmDialog`)** cho hành động nhạy cảm/nguy hiểm: khóa tài khoản, reset MK, duyệt/hủy báo giá, phát hành/hủy hóa đơn, đảo giao dịch, đóng `FALSE_ALARM`, chốt kỳ kế toán.
    - **Accessibility (WCAG 2.2 AA):** Focus ring rõ, `aria-label` đầy đủ cho icon-only buttons, độ tương phản `>= 4.5:1`, trap phím `Escape` đúng tầng modal/lightbox.
-4. **Sửa các bất tiện điều hướng hiện tại (`e1a47a4`):**
-   - Đưa `/tickets/dispatch` và `/feedback` ra **menu rõ ràng** thay vì chỉ giấu trong modal của `DashboardPage`.
-   - Hiển thị nút **Đăng xuất** trực quan ở footer Sidebar / menu tài khoản (không bắt buộc mở icon bánh răng `Cài đặt` mới thấy nút đăng xuất).
-   - Dùng **1 kết nối Socket.IO duy nhất** trong `RealtimeProvider` cấp App (xóa bỏ lỗi mở 2 kết nối song song ở `/notifications` và `/resident/notifications`).
-   - Đồng bộ trạng thái đã đọc từ server (`NotificationRead`) thay cho `localStorage`.
+4. **Cập nhật điều hướng sau Prompt 2/10:**
+   - Đã hoàn tất 4 trang quản trị mới: `/admin/staff`, `/admin/staff/permissions`, `/admin/audit-logs`, `/admin/settings` (chuyển hướng `/admin/accounts` → `/admin/staff`).
+   - Đã đưa `/tickets/dispatch` và `/feedback` ra **menu rõ ràng** (`getMenuItemsForUser`) theo quyền thực tế từ Backend.
+   - Đã hiển thị nút **Đăng xuất** trực quan ở chân Sidebar (`data-testid="sidebar-logout-button"`) và banner cảnh báo cho tài khoản `STAFF` thuộc nhóm `UNASSIGNED`.
+   - `AccountSecurityPage` (`/account`) đã bổ sung danh sách phiên đăng nhập hoạt động (thu hồi 1 phiên hoặc thu hồi tất cả phiên khác) và luồng đổi mật khẩu bắt buộc (`mustChangePassword`).
+   - *(Lên kế hoạch Prompt 8)*: Dùng **1 kết nối Socket.IO duy nhất** trong `RealtimeProvider` cấp App và đồng bộ trạng thái đã đọc từ server (`NotificationRead`) thay cho `localStorage`.
 
 ---
 

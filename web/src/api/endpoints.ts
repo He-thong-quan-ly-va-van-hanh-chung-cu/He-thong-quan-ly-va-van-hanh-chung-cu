@@ -11,15 +11,35 @@ export const API_ENDPOINTS = {
     LOGOUT: '/api/auth/logout',
     ME: '/api/auth/me',
     CHANGE_PASSWORD: '/api/auth/change-password',
+    SESSIONS: '/api/auth/sessions',
+    REVOKE_SESSION: (sessionId: string) => `/api/auth/sessions/${encodeURIComponent(sessionId)}`,
+    REVOKE_OTHER_SESSIONS: '/api/auth/sessions/revoke-others',
     ADMIN_USERS: '/api/admin/users',
     ADMIN_USERS_SUMMARY: '/api/admin/users/summary',
     ADMIN_USER_DETAIL: (id: string | number) => `/api/admin/users/${id}`,
+    ADMIN_USER_DEPARTMENT: (id: string | number) => `/api/admin/users/${id}/department`,
     ADMIN_USER_RESET_PASSWORD: (id: string | number) => `/api/admin/users/${id}/reset-password`,
     ADMIN_USER_STATUS: (id: string | number) => `/api/admin/users/${id}/status`,
     RESIDENTS: '/api/apartments/residents',
     APPROVE_RESIDENT: (id: string | number) => `/api/apartments/residents/${id}/approve`,
     REVOKE_RESIDENT: (id: string | number) => `/api/apartments/residents/${id}/revoke`,
     ASSIGN_ROOM: (id: string | number) => `/api/apartments/residents/${id}/room`,
+  },
+
+  // 1a. Phân quyền RBAC động & Audit Log & Building Settings
+  RBAC: {
+    CATALOG: '/api/admin/rbac/catalog',
+    USER_PERMISSIONS: (id: string | number) => `/api/admin/rbac/users/${id}/permissions`,
+    USER_OVERRIDES: (id: string | number) => `/api/admin/rbac/users/${id}/overrides`,
+    DELETE_OVERRIDE: (id: string | number, overrideId: string | number) =>
+      `/api/admin/rbac/users/${id}/overrides/${overrideId}`,
+  },
+  AUDIT: {
+    LOGS: '/api/admin/audit-logs',
+  },
+  SETTINGS: {
+    BUILDING_PUBLIC: '/api/settings/building/public',
+    BUILDING: '/api/settings/building',
   },
 
   // 1b. Phân hệ Quản lý Căn hộ (Rooms)

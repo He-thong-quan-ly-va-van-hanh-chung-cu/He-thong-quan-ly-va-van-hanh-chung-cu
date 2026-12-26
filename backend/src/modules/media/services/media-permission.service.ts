@@ -1,29 +1,32 @@
-import { Role, TicketStatus } from '@prisma/client';
+import { Role, StaffDepartment, TicketStatus } from '@prisma/client';
 import prisma from '../../../database/prisma';
 import { sanitizeForLog } from '../../../common/middleware/error-handler';
-import { getCloudinaryConfig, MediaPurpose, PURPOSE_ROLE_PERMISSIONS } from '../media.config';
+import { getFallbackBasePermissions, userHasPermission } from '../../rbac/rbac.service';
+import { getCloudinaryConfig, MediaPurpose, PURPOSE_REQUIRED_PERMISSIONS } from '../media.config';
 import { extractPublicIdFromCloudinaryUrl, isValidCloudinaryUrl } from '../media.validator';
 import { confirmedAssetsStore, isInMemoryMediaFallbackAllowed } from './media-intent.service';
 
 /**
- * Kiểm tra quyền hạn hiện tại theo Purpose, vai trò principal và trạng thái Ticket trong CSDL.
- * Dùng chung cho cả createUploadSignature và confirmUploadedAsset để mọi thay đổi quyền sau
- * thời điểm ký intent có hiệu lực ngay tại bước confirm.
+ * Kiểm tra quyền hạn hiện tại theo Purpose, permissions hiệu lực và trạng thái Ticket trong CSDL.
  */
 export async function validateMediaPermission(
-  currentUser: { id: number; role: Role; roomId?: number | null },
+  currentUser: { id: number; role: Role; department?: StaffDepartment | null; roomId?: number | null; permissions?: string[] },
   params: { purpose: MediaPurpose; ticketId?: number },
   options?: { revalidatingConfirm?: boolean }
 ): Promise<void> {
   const { purpose, ticketId } = params;
+  const effectivePermissions = Array.isArray(currentUser.permissions)
+    ? currentUser.permissions
+    : getFallbackBasePermissions(currentUser.role, currentUser.department ?? null);
+  const principal = { permissions: effectivePermissions };
 
-  // 1. Kiểm tra quyền hạn theo Purpose (RBAC Whitelist dựa trên vai trò hiện tại của principal)
-  const allowedRoles = PURPOSE_ROLE_PERMISSIONS[purpose];
-  if (!allowedRoles || !allowedRoles.includes(currentUser.role)) {
+  // 1. Kiểm tra quyền theo mã Permission chuẩn
+  const requiredPerm = PURPOSE_REQUIRED_PERMISSIONS[purpose];
+  if (!requiredPerm || !userHasPermission(principal, requiredPerm)) {
     throw new Error(
-      `FORBIDDEN_PURPOSE: Vai trò [${currentUser.role}] không có quyền ${
+      `FORBIDDEN_PURPOSE: Bạn không có quyền [${requiredPerm || purpose}] để ${
         options?.revalidatingConfirm ? 'xác nhận' : 'yêu cầu'
-      } tải lên cho mục đích [${purpose}]. Các vai trò được phép: [${(allowedRoles || []).join(', ')}].`
+      } tải lên cho mục đích [${purpose}].`
     );
   }
 
@@ -90,9 +93,9 @@ export async function validateMediaPermission(
             `INVALID_TICKET_STATUS: Không thể tải hoặc xác nhận ảnh sự cố cho phiếu đã đóng (${ticket.status}).`
           );
         }
-      } else if (currentUser.role === Role.TECHNICIAN) {
+      } else if (currentUser.role === Role.STAFF && !userHasPermission(principal, 'tickets.view_all')) {
         throw new Error(
-          'FORBIDDEN_TECH_PURPOSE: Thợ kỹ thuật không được tải ảnh báo hỏng sự cố. Vui lòng sử dụng mục đích materials.'
+          'FORBIDDEN_TECH_PURPOSE: Nhân viên không có quyền quản lý phiếu toàn tòa nhà không thể tải ảnh báo hỏng sự cố. Vui lòng sử dụng mục đích materials.'
         );
       } else if (ticket.status === TicketStatus.CLOSED) {
         throw new Error(
@@ -100,7 +103,7 @@ export async function validateMediaPermission(
         );
       }
     } else if (purpose === 'materials') {
-      if (currentUser.role === Role.TECHNICIAN) {
+      if (currentUser.role === Role.STAFF && !userHasPermission(principal, 'workorders.view_all')) {
         if (ticket.technicianId !== currentUser.id) {
           throw new Error(
             'FORBIDDEN_TECH_TICKET: Bạn không được chỉ định phụ trách phiếu sự cố này nên không thể tải ảnh vật tư/nghiệm thu.'

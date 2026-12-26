@@ -1,5 +1,6 @@
-import { Role } from '@prisma/client';
+import { Role, StaffDepartment } from '@prisma/client';
 import prisma from '../../database/prisma';
+import { getEffectivePermissionsForRequest } from '../../common/middleware/auth';
 
 export type ActivityEventType =
   | 'TICKET_CREATED'
@@ -54,45 +55,67 @@ function truncateText(text: string | null | undefined, maxLen = 100): string {
 }
 
 export async function getRecentActivityForUser(
-  user: { id: number; role: Role; roomId?: number | null },
+  user: {
+    id: number;
+    role: Role;
+    department?: StaffDepartment | null;
+    roomId?: number | null;
+    permissions?: string[];
+  },
   rawLimit = DEFAULT_LIMIT
 ): Promise<ActivityNotificationItem[]> {
   const limit = Math.max(1, Math.min(MAX_LIMIT, Math.floor(Number(rawLimit) || DEFAULT_LIMIT)));
   const perSource = Math.min(15, limit);
   const items: ActivityNotificationItem[] = [];
+  const perms = getEffectivePermissionsForRequest(user);
+  const canViewAllTickets = perms.includes('tickets.view_all');
+  const canViewFeedback = perms.includes('feedback.view');
+  const canViewAllInvoices = perms.includes('invoices.view_all');
+  const isTechStaff =
+    user.role === Role.STAFF &&
+    (user.department === StaffDepartment.TECHNICAL || (!canViewAllTickets && perms.includes('workorders.view')));
 
-  if (user.role === Role.BQL) {
+  if (user.role === Role.STAFF && !isTechStaff) {
     const [tickets, feedbacks, payments, notifications] = await Promise.all([
-      prisma.ticket.findMany({
-        take: perSource,
-        orderBy: { updatedAt: 'desc' },
-        include: {
-          room: { select: { roomNumber: true } },
-          resident: { select: { id: true, fullName: true } },
-        },
-      }),
-      prisma.feedback.findMany({
-        take: perSource,
-        orderBy: { createdAt: 'desc' },
-        include: {
-          room: { select: { roomNumber: true } },
-          resident: { select: { id: true, fullName: true } },
-        },
-      }),
-      prisma.payment.findMany({
-        take: perSource,
-        orderBy: { paidAt: 'desc' },
-        include: {
-          invoice: {
-            select: {
-              id: true,
-              month: true,
+      canViewAllTickets
+        ? prisma.ticket.findMany({
+            take: perSource,
+            orderBy: { updatedAt: 'desc' },
+            include: {
               room: { select: { roomNumber: true } },
+              resident: { select: { id: true, fullName: true } },
             },
-          },
-        },
-      }),
+          })
+        : Promise.resolve([]),
+      canViewFeedback
+        ? prisma.feedback.findMany({
+            take: perSource,
+            orderBy: { createdAt: 'desc' },
+            include: {
+              room: { select: { roomNumber: true } },
+              resident: { select: { id: true, fullName: true } },
+            },
+          })
+        : Promise.resolve([]),
+      canViewAllInvoices
+        ? prisma.payment.findMany({
+            take: perSource,
+            orderBy: { paidAt: 'desc' },
+            include: {
+              invoice: {
+                select: {
+                  id: true,
+                  month: true,
+                  room: { select: { roomNumber: true } },
+                },
+              },
+            },
+          })
+        : Promise.resolve([]),
       prisma.notification.findMany({
+        where: perms.includes('notifications.create')
+          ? undefined
+          : { targetRoom: null, targetRoomId: null },
         take: perSource,
         orderBy: { createdAt: 'desc' },
       }),
@@ -169,7 +192,7 @@ export async function getRecentActivityForUser(
         targetPath: '/announcements',
       });
     }
-  } else if (user.role === Role.TECHNICIAN) {
+  } else if (isTechStaff) {
     const [tickets, notifications] = await Promise.all([
       prisma.ticket.findMany({
         where: { technicianId: user.id },
@@ -310,13 +333,15 @@ export async function getRecentActivityForUser(
         targetPath: '/resident/feedback',
       });
     }
-  } else if (user.role === Role.ADMIN) {
+  } else if (user.role === Role.ADMIN || user.role === Role.BQT) {
     const [users, tickets, notifications] = await Promise.all([
-      prisma.user.findMany({
-        take: perSource,
-        orderBy: { createdAt: 'desc' },
-        select: { id: true, fullName: true, username: true, role: true, createdAt: true },
-      }),
+      user.role === Role.ADMIN
+        ? prisma.user.findMany({
+            take: perSource,
+            orderBy: { createdAt: 'desc' },
+            select: { id: true, fullName: true, username: true, role: true, department: true, createdAt: true },
+          })
+        : Promise.resolve([]),
       prisma.ticket.findMany({
         take: perSource,
         orderBy: { createdAt: 'desc' },

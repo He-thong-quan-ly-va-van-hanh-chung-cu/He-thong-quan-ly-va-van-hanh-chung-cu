@@ -186,7 +186,7 @@ export const TicketDispatchPage: React.FC = () => {
     try {
       const techRes = await fetchAllPaginatedItems<TechnicianUser>(
         API_ENDPOINTS.AUTH.ADMIN_USERS,
-        { role: 'TECHNICIAN' }
+        { role: 'STAFF', department: 'TECHNICAL' }
       );
 
       if (seq !== techniciansSeqRef.current || !isMountedRef.current) {

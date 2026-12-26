@@ -2,8 +2,9 @@
 // SHARED TICKET ROUTE HANDLERS (Dùng chung cho /api/tickets & /api/technician/tickets)
 // =========================================================================
 import { Request, Response } from 'express';
-import { TicketStatus, Role } from '@prisma/client';
+import { AuditSeverity, TicketStatus, Role } from '@prisma/client';
 import prisma from '../../database/prisma';
+import { hasRequestPermission } from '../../common/middleware/auth';
 import { sanitizeForLog } from '../../common/middleware/error-handler';
 import {
   isValidMediaUrl,
@@ -20,6 +21,7 @@ import {
 } from './tickets.validator';
 import { verifyTicketMediaOwnership } from '../media/media.service';
 import { emitActivityEvent } from '../notifications/notifications.socket';
+import { buildAuditContextFromRequest, writeAuditLog } from '../audit/audit.service';
 
 const TICKET_STATUS_VI: Record<string, string> = {
   PENDING: 'Chờ tiếp nhận',
@@ -57,7 +59,7 @@ export async function listTicketsHandler(req: Request, res: Response) {
     const currentUser = req.user!; // Đã được bảo vệ bởi requireAuth
     const isTechnicianRoute = req.baseUrl.includes('technician');
 
-    // 1. Phân quyền xem dữ liệu nghiêm ngặt theo vai trò (Record-Level Access Control)
+    // 1. Phân quyền xem dữ liệu nghiêm ngặt theo permission + record-level scope
     if (currentUser.role === Role.RESIDENT) {
       // Chặn cư dân truy cập trái phép route alias của Thợ kỹ thuật
       if (isTechnicianRoute) {
@@ -69,11 +71,22 @@ export async function listTicketsHandler(req: Request, res: Response) {
       }
       // Cư dân TUYỆT ĐỐI CHỈ xem phiếu do chính mình tạo (ngăn chặn rò rỉ dữ liệu sự cố phòng khác, bất kể query params)
       where.residentId = currentUser.id;
-    } else if (currentUser.role === Role.TECHNICIAN) {
-      // Thợ kỹ thuật chỉ xem các phiếu được phân công cho chính mình (không thể tự nâng quyền qua query technicianId)
-      where.technicianId = currentUser.id;
-    } else if (currentUser.role === Role.ADMIN || currentUser.role === Role.BQL) {
-      // BQL & Admin có quyền lọc theo cư dân hoặc thợ cụ thể (kể cả trên /api/tickets và route alias /api/technician/tickets)
+    } else if (isTechnicianRoute) {
+      if (hasRequestPermission(currentUser, 'workorders.view_all')) {
+        const parsedResidentId = parsePositiveInt(residentId);
+        if (parsedResidentId) where.residentId = parsedResidentId;
+        const parsedTechnicianId = parsePositiveInt(technicianId);
+        if (parsedTechnicianId) where.technicianId = parsedTechnicianId;
+      } else if (hasRequestPermission(currentUser, 'workorders.view')) {
+        where.technicianId = currentUser.id;
+      } else {
+        return res.status(403).json({
+          success: false,
+          data: null,
+          message: 'Bạn không có quyền truy cập danh sách công việc kỹ thuật.',
+        });
+      }
+    } else if (hasRequestPermission(currentUser, 'tickets.view_all')) {
       const parsedResidentId = parsePositiveInt(residentId);
       if (parsedResidentId) {
         where.residentId = parsedResidentId;
@@ -82,6 +95,15 @@ export async function listTicketsHandler(req: Request, res: Response) {
       if (parsedTechnicianId) {
         where.technicianId = parsedTechnicianId;
       }
+    } else if (hasRequestPermission(currentUser, 'workorders.view')) {
+      // Nhân sự kỹ thuật chỉ xem các phiếu được phân công cho chính mình (không thể tự nâng quyền qua query technicianId)
+      where.technicianId = currentUser.id;
+    } else {
+      return res.status(403).json({
+        success: false,
+        data: null,
+        message: 'Bạn không có quyền xem danh sách phiếu sự cố.',
+      });
     }
 
     // 2. Áp dụng các bộ lọc truy vấn an toàn
@@ -199,8 +221,16 @@ export async function getTicketDetailHandler(req: Request, res: Response) {
 
     // KIỂM TRA PHÂN QUYỀN TRUY CẬP TỪNG BẢN GHI (Record-Level Access Control):
     const currentUser = req.user!;
+    const isTechnicianRoute = req.baseUrl.includes('technician');
     let responseTicket: any = ticket;
     if (currentUser.role === Role.RESIDENT) {
+      if (isTechnicianRoute) {
+        return res.status(403).json({
+          success: false,
+          data: null,
+          message: 'Cư dân không có quyền truy cập công việc của Thợ kỹ thuật.',
+        });
+      }
       // Cư dân chỉ được xem nếu chính mình tạo HOẶC là đồng cư dân hiện đang cùng căn hộ với người tạo
       const isOwner = ticket.residentId === currentUser.id;
       const isActiveCoResident = !!(
@@ -225,7 +255,15 @@ export async function getTicketDetailHandler(req: Request, res: Response) {
         const { roomId: _omitRoomId, ...safeResident } = ticket.resident;
         responseTicket = { ...ticket, resident: safeResident };
       }
-    } else if (currentUser.role === Role.TECHNICIAN) {
+    } else if (
+      hasRequestPermission(currentUser, 'tickets.view_all') ||
+      (isTechnicianRoute && hasRequestPermission(currentUser, 'workorders.view_all'))
+    ) {
+      if (ticket.resident) {
+        const { roomId: _omitRoomId, ...safeResident } = ticket.resident;
+        responseTicket = { ...ticket, resident: safeResident };
+      }
+    } else if (hasRequestPermission(currentUser, 'workorders.view')) {
       // Thợ kỹ thuật CHỈ có quyền xem chi tiết phiếu được phân công trực tiếp cho mình
       if (ticket.technicianId !== currentUser.id) {
         return res.status(403).json({
@@ -238,9 +276,12 @@ export async function getTicketDetailHandler(req: Request, res: Response) {
         const { roomId: _omitRoomId, ...safeResident } = ticket.resident;
         responseTicket = { ...ticket, resident: safeResident };
       }
-    } else if (ticket.resident) {
-      const { roomId: _omitRoomId, ...safeResident } = ticket.resident;
-      responseTicket = { ...ticket, resident: safeResident };
+    } else {
+      return res.status(403).json({
+        success: false,
+        data: null,
+        message: 'Bạn không có quyền xem chi tiết phiếu sự cố này.',
+      });
     }
 
     res.json({
@@ -298,7 +339,16 @@ export async function updateTicketStatusHandler(req: Request, res: Response) {
       const isAssignedTech = ticket.technicianId === currentUser.id;
       const isCreator = ticket.residentId === currentUser.id;
 
-      // 1. KIỂM TRA PHÂN QUYỀN & STATE MACHINE TRƯỚC MỌI THAO TÁC KHÁC (P0 F-01)
+      // 1. KIỂM TRA PHÂN QUYỀN & STATE MACHINE TRƯỚC MỌI THAO TÁC KHÁC (P0 F-01 + RBAC)
+      const isTechnicianRoute = req.baseUrl.includes('technician');
+      if (isTechnicianRoute && !hasRequestPermission(currentUser, 'workorders.update')) {
+        throw new Error('FORBIDDEN: Bạn không có quyền cập nhật tiến độ công việc kỹ thuật.');
+      }
+
+      const canManage = hasRequestPermission(currentUser, 'tickets.assign');
+      const canReopen = hasRequestPermission(currentUser, 'tickets.reopen');
+      const canWorkOrderUpdate = hasRequestPermission(currentUser, 'workorders.update');
+
       const transitionCheck = canTransitionTicketStatus(
         ticket.status,
         status as TicketStatus,
@@ -308,6 +358,10 @@ export async function updateTicketStatusHandler(req: Request, res: Response) {
         {
           hasTechnician: ticket.technicianId !== null,
           hasCompletedMediaUrl: Boolean(completedMediaUrl),
+          userDepartment: currentUser.department ?? null,
+          canManage,
+          canReopen,
+          canWorkOrderUpdate,
         }
       );
 
@@ -383,6 +437,34 @@ export async function updateTicketStatusHandler(req: Request, res: Response) {
         }
       }
 
+      if (ticket.status === TicketStatus.CLOSED && status === TicketStatus.IN_PROGRESS) {
+        await writeAuditLog(
+          {
+            ...buildAuditContextFromRequest(req),
+            action: 'TICKET_REOPEN',
+            entityType: 'Ticket',
+            entityId: ticketId,
+            severity: AuditSeverity.WARNING,
+            beforeData: { status: ticket.status, rating: ticket.rating },
+            afterData: { status: updatedTicket.status, rating: null },
+          },
+          tx
+        );
+      } else if (ticket.status !== status) {
+        await writeAuditLog(
+          {
+            ...buildAuditContextFromRequest(req),
+            action: 'TICKET_STATUS_UPDATE',
+            entityType: 'Ticket',
+            entityId: ticketId,
+            severity: AuditSeverity.INFO,
+            beforeData: { status: ticket.status, technicianId: ticket.technicianId },
+            afterData: { status: updatedTicket.status, technicianId: updatedTicket.technicianId },
+          },
+          tx
+        );
+      }
+
       return updatedTicket;
     });
 
@@ -405,9 +487,9 @@ export async function updateTicketStatusHandler(req: Request, res: Response) {
           actorUserId: currentUser.id,
           targetPathByRole: {
             ADMIN: '/dashboard',
-            BQL: '/tickets/dispatch',
-            TECHNICIAN: '/technician/tasks',
+            STAFF: '/tickets/dispatch',
             RESIDENT: '/resident/tickets',
+            BQT: '/tickets/dispatch',
           },
         }
       );
@@ -467,12 +549,15 @@ export async function addTicketMaterialsHandler(req: Request, res: Response) {
         throw new Error('NOT_FOUND: Không tìm thấy phiếu sự cố.');
       }
 
-      // 1. Phân quyền: Chỉ thợ được chỉ định hoặc Ban quản lý mới được kê khai vật tư
-      if (currentUser.role === Role.TECHNICIAN && ticket.technicianId !== currentUser.id) {
-        throw new Error('FORBIDDEN: Bạn không được chỉ định phụ trách phiếu này nên không thể kê khai vật tư.');
+      // 1. Phân quyền: Bắt buộc có quyền workorders.materials và (nếu không phải điều phối viên) phải là thợ được phân công
+      if (!hasRequestPermission(currentUser, 'workorders.materials')) {
+        throw new Error('FORBIDDEN: Bạn không có quyền kê khai vật tư thay thế (cần quyền workorders.materials).');
       }
-      if (currentUser.role === Role.RESIDENT) {
-        throw new Error('FORBIDDEN: Cư dân không có quyền kê khai vật tư kỹ thuật.');
+      if (currentUser.role === Role.RESIDENT || currentUser.role === Role.BQT) {
+        throw new Error('FORBIDDEN: Bạn không có quyền kê khai vật tư kỹ thuật.');
+      }
+      if (!hasRequestPermission(currentUser, 'tickets.assign') && ticket.technicianId !== currentUser.id) {
+        throw new Error('FORBIDDEN: Bạn không được chỉ định phụ trách phiếu này nên không thể kê khai vật tư.');
       }
 
       // 2. Trạng thái: Chỉ được kê khai khi đang sửa hoặc mới xong chưa đóng

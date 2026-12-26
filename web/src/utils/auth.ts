@@ -4,16 +4,26 @@
 // ===================================================
 
 import { clearAllWebIdempotencyKeys } from './idempotency.ts';
-import { getPortalMode, setDemoSessionActive, type PortalMode } from './portalMode.ts';
+import {
+  getPortalMode,
+  isDemoModeAvailable,
+  setDemoSessionActive,
+  type PortalMode,
+  type PortalModeResolutionInput,
+} from './portalMode.ts';
 import {
   ALL_ROLES,
   WEB_PORTAL_ROLES,
+  STAFF_DEPARTMENTS,
+  ASSIGNABLE_STAFF_DEPARTMENTS,
   TEST_SESSION_VAULT_STORAGE_KEY,
   WEB_AUTH_REDIRECT_NOTICE_KEY,
   MAX_BCRYPT_PASSWORD_BYTES,
   isValidAuthToken,
   isEligiblePortalUser,
   type AppRole,
+  type StaffDepartment,
+  type StaffProfileSummary,
   type StoredUser,
   type LoginResponseData,
   type ApiEnvelope,
@@ -25,6 +35,10 @@ import {
   type FormattedAxiosError,
 } from './auth/types.ts';
 import {
+  DEPARTMENT_DISPLAY_NAMES,
+  getDepartmentDisplayName,
+  hasPermission,
+  hasAnyPermission,
   getRootRedirectPath,
   validateWebPassword,
   evaluateRouteAccess as evaluateRouteAccessCore,
@@ -37,6 +51,12 @@ import {
 export {
   ALL_ROLES,
   WEB_PORTAL_ROLES,
+  STAFF_DEPARTMENTS,
+  ASSIGNABLE_STAFF_DEPARTMENTS,
+  DEPARTMENT_DISPLAY_NAMES,
+  getDepartmentDisplayName,
+  hasPermission,
+  hasAnyPermission,
   TEST_SESSION_VAULT_STORAGE_KEY,
   WEB_AUTH_REDIRECT_NOTICE_KEY,
   MAX_BCRYPT_PASSWORD_BYTES,
@@ -47,6 +67,8 @@ export {
 };
 export type {
   AppRole,
+  StaffDepartment,
+  StaffProfileSummary,
   StoredUser,
   LoginResponseData,
   ApiEnvelope,
@@ -400,8 +422,13 @@ export function setAuthSession(
  */
 export function activateDemoSessions(
   sessions: Partial<Record<AppRole, { token: string; user: StoredUser }>>,
-  defaultActor: AppRole = 'BQL'
+  defaultActor: AppRole = 'STAFF',
+  modeEnvInput?: PortalModeResolutionInput
 ): { ok: boolean; error?: string } {
+  if (!isDemoModeAvailable(modeEnvInput)) {
+    return { ok: false, error: 'Chế độ DEMO không được phép ở môi trường hiện tại.' };
+  }
+
   const nextSlots: Partial<Record<AppRole, SessionSlotEntry>> = {};
   const seenIds = new Set<number>();
   const nowIso = new Date().toISOString();
@@ -427,7 +454,7 @@ export function activateDemoSessions(
     };
   }
 
-  const targetActor = WEB_PORTAL_ROLES.includes(defaultActor) ? defaultActor : 'BQL';
+  const targetActor = WEB_PORTAL_ROLES.includes(defaultActor) ? defaultActor : 'STAFF';
 
   try {
     localStorage.removeItem('token');
@@ -436,9 +463,9 @@ export function activateDemoSessions(
     // Ignore localStorage cleanup errors
   }
 
-  setDemoSessionActive(true);
+  setDemoSessionActive(true, modeEnvInput);
   if (!writeTestSessionVault({ activeActor: targetActor, slots: nextSlots })) {
-    setDemoSessionActive(false);
+    setDemoSessionActive(false, modeEnvInput);
     return { ok: false, error: 'Không thể lưu phiên DEMO vào sessionStorage của trình duyệt.' };
   }
 
@@ -665,10 +692,11 @@ export function isAuthenticated(mode: PortalMode = getPortalMode()): boolean {
 export function evaluateRouteAccess(
   user: StoredUser | null,
   allowedRoles?: AppRole[],
-  tokenOverride?: string | null
+  tokenOverride?: string | null,
+  requiredAnyPermissions?: string[]
 ): RouteAccessDecision {
   const token = tokenOverride !== undefined ? tokenOverride : getStoredToken();
-  return evaluateRouteAccessCore(user, allowedRoles, token);
+  return evaluateRouteAccessCore(user, allowedRoles, token, requiredAnyPermissions);
 }
 
 const axiosBridge = {

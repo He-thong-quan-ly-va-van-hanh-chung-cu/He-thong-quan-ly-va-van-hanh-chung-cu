@@ -4,7 +4,7 @@ import axiosClient from '../api/axiosClient';
 import { API_ENDPOINTS } from '../api/endpoints';
 import { MENU_ITEMS } from '../constants/menu';
 import { useAuth } from '../contexts/AuthContext';
-import { setDemoSessionActive } from '../utils/portalMode';
+import { isDemoModeAvailable, setDemoSessionActive } from '../utils/portalMode';
 import {
   setAuthSession,
   clearAuthSession,
@@ -18,8 +18,12 @@ import {
 } from '../utils/auth';
 import { ResidentRegisterForm } from './login/ResidentRegisterForm';
 
-function resolvePostLoginDestination(role: AppRole | undefined, fromState: unknown): string {
-  const defaultTarget = getRootRedirectPath(role);
+function resolvePostLoginDestination(user: StoredUser | undefined, fromState: unknown): string {
+  if (user?.mustChangePassword) {
+    return '/account?forcePasswordChange=1';
+  }
+  const role = user?.role;
+  const defaultTarget = getRootRedirectPath(role, user?.department ?? null, user?.permissions);
   if (!role || defaultTarget === '/login') return '/login';
   if (!fromState || typeof fromState !== 'object') return defaultTarget;
 
@@ -38,8 +42,8 @@ function resolvePostLoginDestination(role: AppRole | undefined, fromState: unkno
 }
 
 interface DemoSessionsResponseData {
-  defaultActor?: AppRole;
-  sessions?: Partial<Record<AppRole, { token: string; user: StoredUser }>>;
+  defaultActor?: string;
+  sessions?: Record<string, { token: string; user: StoredUser }>;
 }
 
 export const LoginPage: React.FC = () => {
@@ -89,8 +93,10 @@ export const LoginPage: React.FC = () => {
     };
   }, [activeUser?.role, isAuthenticated, navigate]);
 
+  const demoAllowed = isDemoModeAvailable();
+
   const handleEnterDemo = async () => {
-    if (submitLockRef.current || loading || demoLoading) return;
+    if (!demoAllowed || submitLockRef.current || loading || demoLoading) return;
     setErrorMsg('');
     setSessionNotice('');
     setRegSuccess('');
@@ -107,20 +113,30 @@ export const LoginPage: React.FC = () => {
         } as Record<string, unknown>
       )) as unknown as ApiEnvelope<DemoSessionsResponseData>;
 
-      const sessions = res?.data?.sessions;
-      const defaultActor: AppRole = res?.data?.defaultActor || 'BQL';
-      if (!sessions) {
+      const rawSessions = res?.data?.sessions;
+      if (!rawSessions) {
         setErrorMsg('Máy chủ không trả về đầy đủ phiên cho chế độ DEMO.');
         return;
       }
 
-      const result = enterDemoMode(sessions, defaultActor);
+      const normalizedSessions: Partial<Record<AppRole, { token: string; user: StoredUser }>> = {};
+      if (rawSessions.ADMIN) normalizedSessions.ADMIN = rawSessions.ADMIN;
+      if (rawSessions.STAFF) normalizedSessions.STAFF = rawSessions.STAFF;
+      else if (rawSessions.RECEPTION) normalizedSessions.STAFF = rawSessions.RECEPTION;
+      if (rawSessions.RESIDENT) normalizedSessions.RESIDENT = rawSessions.RESIDENT;
+      if (rawSessions.BQT) normalizedSessions.BQT = rawSessions.BQT;
+
+      const defaultActor: AppRole =
+        rawSessions.RECEPTION || rawSessions.STAFF ? 'STAFF' : 'ADMIN';
+
+      const result = enterDemoMode(normalizedSessions, defaultActor);
       if (!result.ok) {
         setErrorMsg(result.error || 'Không thể kích hoạt chế độ DEMO.');
         return;
       }
 
-      navigate(getRootRedirectPath(defaultActor), { replace: true });
+      const activeDemoUser = normalizedSessions[defaultActor]?.user;
+      navigate(getRootRedirectPath(defaultActor, activeDemoUser?.department ?? null, activeDemoUser?.permissions), { replace: true });
     } catch (err: unknown) {
       if (!isMountedRef.current) return;
       const errObj = err as { message?: string; data?: { message?: string }; raw?: { message?: string } };
@@ -160,8 +176,8 @@ export const LoginPage: React.FC = () => {
       return;
     }
 
-    if (password.length > 100) {
-      setErrorMsg('Mật khẩu không được vượt quá 100 ký tự.');
+    if (new TextEncoder().encode(password).length > 72) {
+      setErrorMsg('Mật khẩu vượt quá giới hạn 72 byte UTF-8.');
       return;
     }
 
@@ -211,7 +227,7 @@ export const LoginPage: React.FC = () => {
         return;
       }
 
-      const targetPath = getRootRedirectPath(user.role);
+      const targetPath = getRootRedirectPath(user.role, user.department ?? null, user.permissions);
       if (targetPath === '/login') {
         clearAuthSession('real');
         setErrorMsg(`Vai trò người dùng [${user.role}] không được hỗ trợ trên cổng quản trị.`);
@@ -219,7 +235,7 @@ export const LoginPage: React.FC = () => {
       }
       setPassword('');
       const fromState = (location.state as { from?: unknown } | null)?.from;
-      navigate(resolvePostLoginDestination(user.role, fromState), { replace: true });
+      navigate(resolvePostLoginDestination(user, fromState), { replace: true });
     } catch (err: unknown) {
       if (!isMountedRef.current) return;
       const errObj = err as { status?: number; message?: string; data?: { message?: string }; raw?: { message?: string } };
@@ -302,19 +318,21 @@ export const LoginPage: React.FC = () => {
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-100 relative">
-      {/* Nút DEMO ở góc trên bên phải màn hình đăng nhập */}
-      <div className="fixed top-4 right-4 z-20">
-        <button
-          type="button"
-          onClick={() => void handleEnterDemo()}
-          disabled={loading || demoLoading}
-          data-testid="demo-mode-button"
-          title="Vào thẳng giao diện tổng hợp cả 4 vai trò (không cần nhập tài khoản mật khẩu)"
-          className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[42px] rounded-xl bg-amber-500 hover:bg-amber-600 active:bg-amber-700 text-white text-sm font-extrabold tracking-wide shadow-md shadow-amber-500/25 border border-amber-400 transition disabled:opacity-60"
-        >
-          <span>{demoLoading ? 'Đang vào DEMO...' : 'DEMO'}</span>
-        </button>
-      </div>
+      {/* Nút DEMO ở góc trên bên phải — CHỈ hiển thị ở môi trường dev có bật VITE_ENABLE_DEMO_MODE=true */}
+      {demoAllowed && (
+        <div className="fixed top-4 right-4 z-20">
+          <button
+            type="button"
+            onClick={() => void handleEnterDemo()}
+            disabled={loading || demoLoading}
+            data-testid="demo-mode-button"
+            title="Vào thẳng giao diện tổng hợp các vai trò (chỉ dành cho môi trường phát triển)"
+            className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[42px] rounded-xl bg-amber-500 hover:bg-amber-600 active:bg-amber-700 text-white text-sm font-extrabold tracking-wide shadow-md shadow-amber-500/25 border border-amber-400 transition disabled:opacity-60"
+          >
+            <span>{demoLoading ? 'Đang vào DEMO...' : 'DEMO'}</span>
+          </button>
+        </div>
+      )}
 
       <div className="flex-1 flex items-center justify-center p-4">
         <div className="max-w-md w-full bg-white rounded-xl shadow-lg p-6 sm:p-8 border border-slate-200 border-t-4 border-t-indigo-600">

@@ -6,7 +6,18 @@
 
 import path from 'path';
 import dotenv from 'dotenv';
-import { Role, RoomStatus, Prisma } from '@prisma/client';
+import { Role, StaffDepartment, RoomStatus, Prisma } from '@prisma/client';
+
+function isManagementStaff(u: { role: Role; department?: StaffDepartment | null }): boolean {
+  return (
+    u.role === Role.STAFF &&
+    (u.department === StaffDepartment.RECEPTION || u.department === StaffDepartment.OPERATIONS)
+  );
+}
+
+function isTechnicalStaff(u: { role: Role; department?: StaffDepartment | null }): boolean {
+  return u.role === Role.STAFF && u.department === StaffDepartment.TECHNICAL;
+}
 import defaultPrisma from '../../src/database/prisma';
 import { DATASET_CONFIG } from '../config/dataset.config';
 import { PRNG } from './utils/random';
@@ -386,8 +397,8 @@ export function validateDatasetBeforeWrite(dataset: EntireDataset): void {
     users: {
       total: dataset.users.length,
       admin: dataset.users.filter((u) => u.role === Role.ADMIN).length,
-      bql: dataset.users.filter((u) => u.role === Role.BQL).length,
-      technician: dataset.users.filter((u) => u.role === Role.TECHNICIAN).length,
+      bql: dataset.users.filter((u) => isManagementStaff(u)).length,
+      technician: dataset.users.filter((u) => isTechnicalStaff(u)).length,
       resident: dataset.users.filter((u) => u.role === Role.RESIDENT).length,
     },
     tickets: dataset.tickets.length,
@@ -455,9 +466,12 @@ export function validateDatasetBeforeWrite(dataset: EntireDataset): void {
 
   // User relations
   for (const u of dataset.users) {
-    if (u.role === Role.ADMIN || u.role === Role.BQL || u.role === Role.TECHNICIAN) {
+    if (u.role === Role.ADMIN || u.role === Role.STAFF || u.role === Role.BQT) {
       if (u.roomId !== null) {
         throw new Error(`[Pre-write Validation Failed] Nhân sự ${u.username} (${u.role}) không được phép có roomId.`);
+      }
+      if (u.role === Role.STAFF && !u.department) {
+        throw new Error(`[Pre-write Validation Failed] Nhân viên ${u.username} (STAFF) bắt buộc phải có department.`);
       }
     } else if (u.roomId !== null) {
       const assignedRoom = roomMap.get(u.roomId);
@@ -591,9 +605,9 @@ export function validateDatasetBeforeWrite(dataset: EntireDataset): void {
     }
     if (f.repliedById !== undefined && f.repliedById !== null) {
       const replier = userMap.get(f.repliedById);
-      if (!replier || (replier.role !== Role.ADMIN && replier.role !== Role.BQL)) {
+      if (!replier || (replier.role !== Role.ADMIN && !isManagementStaff(replier))) {
         throw new Error(
-          `[Pre-write Validation Failed] Feedback #${f.id} repliedById ${f.repliedById} không phải ADMIN hoặc BQL.`
+          `[Pre-write Validation Failed] Feedback #${f.id} repliedById ${f.repliedById} không phải ADMIN hoặc nhân sự BQL (RECEPTION/OPERATIONS).`
         );
       }
     }
@@ -602,13 +616,13 @@ export function validateDatasetBeforeWrite(dataset: EntireDataset): void {
   // Ticket relations & technician role
   for (const t of dataset.tickets) {
     const creator = userMap.get(t.residentId);
-    if (!creator || (creator.role !== Role.RESIDENT && creator.role !== Role.BQL && creator.role !== Role.ADMIN)) {
-      throw new Error(`[Pre-write Validation Failed] Ticket #${t.id} người tạo không phải RESIDENT hoặc BQL/ADMIN.`);
+    if (!creator || (creator.role !== Role.RESIDENT && !isManagementStaff(creator) && creator.role !== Role.ADMIN)) {
+      throw new Error(`[Pre-write Validation Failed] Ticket #${t.id} người tạo không phải RESIDENT hoặc nhân sự BQL/ADMIN.`);
     }
     if (t.technicianId !== null) {
       const tech = userMap.get(t.technicianId);
-      if (!tech || tech.role !== Role.TECHNICIAN) {
-        throw new Error(`[Pre-write Validation Failed] Ticket #${t.id} technicianId ${t.technicianId} không phải TECHNICIAN.`);
+      if (!tech || !isTechnicalStaff(tech)) {
+        throw new Error(`[Pre-write Validation Failed] Ticket #${t.id} technicianId ${t.technicianId} không phải STAFF/TECHNICAL.`);
       }
     }
     if (t.roomId !== null) {
@@ -632,8 +646,8 @@ export function validateDatasetBeforeWrite(dataset: EntireDataset): void {
   for (const n of dataset.notifications) {
     if (n.authorId !== null) {
       const author = userMap.get(n.authorId);
-      if (!author || (author.role !== Role.ADMIN && author.role !== Role.BQL)) {
-        throw new Error(`[Pre-write Validation Failed] Notification #${n.id} authorId ${n.authorId} không phải ADMIN hoặc BQL.`);
+      if (!author || (author.role !== Role.ADMIN && !isManagementStaff(author))) {
+        throw new Error(`[Pre-write Validation Failed] Notification #${n.id} authorId ${n.authorId} không phải ADMIN hoặc nhân sự BQL (RECEPTION/OPERATIONS).`);
       }
     }
     if (n.targetRoom !== null && n.targetRoom !== 'TECHNICIAN' && !roomNumbers.has(n.targetRoom)) {
@@ -764,14 +778,32 @@ export async function executeSeed(options: SeedOrchestrationOptions = {}): Promi
               phone: u.phone,
               email: u.email,
               role: u.role,
+              department: u.department ?? null,
               roomId: mappedRoomId,
               isApproved: u.isApproved,
               isActive: u.isActive ?? true,
+              mustChangePassword: u.mustChangePassword ?? false,
               tokenVersion: u.tokenVersion ?? 0,
               createdAt: u.createdAt,
               updatedAt: u.updatedAt,
             },
           });
+          if (u.role === Role.STAFF && typeof (tx as any).staffProfile?.create === 'function') {
+            await tx.staffProfile.create({
+              data: {
+                userId: dbUser.id,
+                employeeCode: `NV-${String(dbUser.id).padStart(4, '0')}`,
+                jobTitle:
+                  u.department === StaffDepartment.TECHNICAL
+                    ? 'Kỹ thuật viên bảo trì'
+                    : u.department === StaffDepartment.RECEPTION
+                      ? 'Nhân viên lễ tân & CSKH'
+                      : u.department === StaffDepartment.ACCOUNTING
+                        ? 'Kế toán tòa nhà'
+                        : 'Nhân viên Ban quản lý',
+              },
+            });
+          }
           userIdMap.set(u.id, dbUser.id);
         }
 

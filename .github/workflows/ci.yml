@@ -243,6 +243,8 @@ jobs:
             npx prisma migrate deploy --schema=src/database/schema.prisma
           PGPASSWORD="${POSTGRES_PASSWORD}" psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p "${POSTGRES_PORT}" -U test_user -d apartment_test \
             -c 'REVOKE ALL ON TABLE public."_prisma_migrations" FROM test_app_user;'
+          PGPASSWORD="${POSTGRES_PASSWORD}" psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p "${POSTGRES_PORT}" -U test_user -d apartment_test \
+            -c 'REVOKE UPDATE, DELETE, TRUNCATE ON TABLE public."AuditLog" FROM test_app_user;'
 
       - name: 11. Run PL/pgSQL ACL Assertions (Fail-Closed)
         run: |
@@ -258,8 +260,8 @@ jobs:
             extra_seqs INT;
             inbound_members INT;
             outbound_members INT;
-            expected_tables TEXT[] := ARRAY['Feedback', 'IdempotencyRecord', 'Invoice', 'MediaAsset', 'Notification', 'Payment', 'Room', 'Ticket', 'User'];
-            expected_seqs TEXT[] := ARRAY['Feedback_id_seq', 'IdempotencyRecord_id_seq', 'Invoice_id_seq', 'MediaAsset_id_seq', 'Notification_id_seq', 'Payment_id_seq', 'Room_id_seq', 'Ticket_id_seq', 'User_id_seq'];
+            expected_tables TEXT[] := ARRAY['AuditLog', 'BuildingConfig', 'DepartmentPermission', 'Feedback', 'IdempotencyRecord', 'Invoice', 'MediaAsset', 'Notification', 'Payment', 'Permission', 'RolePermission', 'Room', 'StaffProfile', 'Ticket', 'User', 'UserPermissionOverride', 'UserSession'];
+            expected_seqs TEXT[] := ARRAY['AuditLog_id_seq', 'DepartmentPermission_id_seq', 'Feedback_id_seq', 'IdempotencyRecord_id_seq', 'Invoice_id_seq', 'MediaAsset_id_seq', 'Notification_id_seq', 'Payment_id_seq', 'Permission_id_seq', 'RolePermission_id_seq', 'Room_id_seq', 'StaffProfile_id_seq', 'Ticket_id_seq', 'UserPermissionOverride_id_seq', 'UserSession_id_seq', 'User_id_seq'];
             expected_checks TEXT[] := ARRAY[
               'Room_area_positive_check',
               'Ticket_rating_range_check',
@@ -270,7 +272,11 @@ jobs:
               'Payment_amount_positive_check',
               'MediaAsset_bytes_positive_check',
               'MediaAsset_resourceType_check',
-              'MediaAsset_deliveryType_check'
+              'MediaAsset_deliveryType_check',
+              'User_role_department_consistency_check',
+              'User_admin_room_null_check',
+              'BuildingConfig_singleton_id_check',
+              'AuditLog_non_empty_meta_check'
             ];
             elem TEXT;
             tbl_owner TEXT;
@@ -367,8 +373,8 @@ jobs:
 
             -- 7. Application Tables catalog & privilege checks
             SELECT COUNT(*) INTO table_count FROM pg_tables WHERE schemaname = 'public' AND tablename = ANY(expected_tables);
-            IF table_count <> 9 THEN
-              RAISE EXCEPTION 'ACL CHECK FAILED: expected 9 application tables, found %', table_count;
+            IF table_count <> 17 THEN
+              RAISE EXCEPTION 'ACL CHECK FAILED: expected 17 application tables, found %', table_count;
             END IF;
 
             SELECT COUNT(*) INTO extra_tables
@@ -408,11 +414,20 @@ jobs:
               IF NOT has_table_privilege('test_app_user', 'public.' || quote_ident(elem), 'INSERT') THEN
                 RAISE EXCEPTION 'ACL CHECK FAILED: missing INSERT on table %', elem;
               END IF;
-              IF NOT has_table_privilege('test_app_user', 'public.' || quote_ident(elem), 'UPDATE') THEN
-                RAISE EXCEPTION 'ACL CHECK FAILED: missing UPDATE on table %', elem;
-              END IF;
-              IF NOT has_table_privilege('test_app_user', 'public.' || quote_ident(elem), 'DELETE') THEN
-                RAISE EXCEPTION 'ACL CHECK FAILED: missing DELETE on table %', elem;
+              IF elem = 'AuditLog' THEN
+                IF has_table_privilege('test_app_user', 'public."AuditLog"', 'UPDATE') THEN
+                  RAISE EXCEPTION 'ACL CHECK FAILED: test_app_user must NOT have UPDATE on append-only table AuditLog';
+                END IF;
+                IF has_table_privilege('test_app_user', 'public."AuditLog"', 'DELETE') THEN
+                  RAISE EXCEPTION 'ACL CHECK FAILED: test_app_user must NOT have DELETE on append-only table AuditLog';
+                END IF;
+              ELSE
+                IF NOT has_table_privilege('test_app_user', 'public.' || quote_ident(elem), 'UPDATE') THEN
+                  RAISE EXCEPTION 'ACL CHECK FAILED: missing UPDATE on table %', elem;
+                END IF;
+                IF NOT has_table_privilege('test_app_user', 'public.' || quote_ident(elem), 'DELETE') THEN
+                  RAISE EXCEPTION 'ACL CHECK FAILED: missing DELETE on table %', elem;
+                END IF;
               END IF;
               IF has_table_privilege('test_app_user', 'public.' || quote_ident(elem), 'TRUNCATE') THEN
                 RAISE EXCEPTION 'ACL CHECK FAILED: test_app_user must NOT have TRUNCATE on table %', elem;
@@ -435,8 +450,8 @@ jobs:
 
             -- 8. Application Sequences catalog & privilege checks
             SELECT COUNT(*) INTO seq_count FROM pg_sequences WHERE schemaname = 'public' AND sequencename = ANY(expected_seqs);
-            IF seq_count <> 9 THEN
-              RAISE EXCEPTION 'ACL CHECK FAILED: expected 9 application sequences, found %', seq_count;
+            IF seq_count <> 16 THEN
+              RAISE EXCEPTION 'ACL CHECK FAILED: expected 16 application sequences, found %', seq_count;
             END IF;
 
             SELECT COUNT(*) INTO extra_seqs FROM pg_sequences WHERE schemaname = 'public' AND NOT (sequencename = ANY(expected_seqs));

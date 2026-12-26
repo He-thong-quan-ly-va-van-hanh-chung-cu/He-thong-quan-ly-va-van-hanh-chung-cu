@@ -16,10 +16,34 @@ generator client {
 
 // 1. Phân quyền vai trò người dùng trong hệ thống (RBAC)
 enum Role {
-  ADMIN // Quản trị viên cao nhất: Tạo và quản lý tài khoản Ban quản lý & Thợ kỹ thuật
-  BQL // Ban quản lý: Duyệt cư dân mới, điều phối sự cố, lập biểu phí, phát thông báo
-  TECHNICIAN // Thợ kỹ thuật: Nhận phiếu sửa chữa, cập nhật tiến độ làm việc, kê khai vật tư
-  RESIDENT // Cư dân: Báo hỏng, tra cứu hóa đơn, quét mã VietQR nộp tiền, gửi hòm thư góp ý
+  ADMIN // Quản lý/Admin tòa nhà: quản trị tổ chức, nhân sự, phân quyền, cấu hình, Audit Log, giám sát
+  STAFF // Nhân viên Ban quản lý: phân loại theo phòng ban (StaffDepartment) & bộ quyền chi tiết
+  RESIDENT // Cư dân: Báo hỏng, tra cứu hóa đơn, quét mã QR nộp tiền, gửi hòm thư góp ý
+  BQT // Ban quản trị độc lập (tài khoản tùy chọn): giám sát & phê duyệt vượt hạn mức
+}
+
+// 1b. Phòng ban trực thuộc Ban quản lý (chỉ áp dụng khi role = STAFF)
+enum StaffDepartment {
+  RECEPTION // Lễ tân / Chăm sóc khách hàng
+  TECHNICAL // Kỹ thuật & Bảo trì
+  SECURITY // An ninh & Bảo vệ
+  ACCOUNTING // Kế toán nội bộ
+  OPERATIONS // Vận hành tòa nhà
+  OTHER // Nhân viên khác
+  UNASSIGNED // Chuyển tiếp từ tài khoản BQL cũ, chờ Admin phân loại (không được tạo mới)
+}
+
+// 1c. Loại ghi đè quyền cá nhân (REVOKE luôn thắng GRANT)
+enum PermissionOverrideEffect {
+  GRANT
+  REVOKE
+}
+
+// 1d. Mức độ nghiêm trọng của nhật ký kiểm toán bất biến
+enum AuditSeverity {
+  INFO
+  WARNING
+  CRITICAL
 }
 
 // 2. Vòng đời quy trình xử lý một phiếu báo hỏng sự cố kỹ thuật
@@ -81,23 +105,33 @@ model User {
   fullName   String
   phone      String?
   email      String?  @unique
-  role       Role     @default(RESIDENT)
-  roomId       Int? // Thuộc căn hộ nào (null nếu là Admin, BQL hoặc Thợ)
-  room         Room?    @relation(fields: [roomId], references: [id])
-  isApproved   Boolean  @default(false)
-  isActive     Boolean  @default(true) // Trạng thái hoạt động tài khoản (false = đã vô hiệu hóa)
-  tokenVersion Int      @default(0) // Tăng khi đổi mật khẩu, logout hoặc vô hiệu hóa để thu hồi JWT cũ
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  role               Role             @default(RESIDENT)
+  department         StaffDepartment? // Bắt buộc NOT NULL khi role = STAFF; NULL cho ADMIN/RESIDENT/BQT
+  roomId             Int? // Thuộc căn hộ nào (null nếu là Admin, Staff hoặc BQT)
+  room               Room?            @relation(fields: [roomId], references: [id])
+  isApproved         Boolean          @default(false)
+  isActive           Boolean          @default(true) // Trạng thái hoạt động tài khoản (false = đã vô hiệu hóa)
+  mustChangePassword Boolean          @default(false) // Buộc đổi mật khẩu trước khi dùng nghiệp vụ (sau khi Admin reset)
+  tokenVersion       Int              @default(0) // Tăng khi đổi mật khẩu, logout toàn bộ hoặc vô hiệu hóa để thu hồi JWT cũ
+  lastLoginAt        DateTime?
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
 
   // Các quan hệ khóa ngoại:
-  createdTickets   Ticket[]       @relation("ResidentTickets") // Danh sách phiếu do cư dân này tạo
-  assignedTickets  Ticket[]       @relation("TechnicianTickets") // Danh sách việc được giao cho thợ này
-  feedbacks        Feedback[] // Danh sách góp ý do cư dân này gửi
-  repliedFeedbacks Feedback[]     @relation("RepliedFeedbacks") // Danh sách phản ánh do Admin/BQL này phản hồi
-  notifications    Notification[] @relation("AuthorNotifications") // Thông báo do Admin/BQL này tạo
-  mediaAssets      MediaAsset[]   @relation("UserMediaAssets") // Danh sách tài nguyên đa phương tiện đã xác minh
+  staffProfile        StaffProfile?
+  sessions            UserSession[]
+  permissionOverrides UserPermissionOverride[] @relation("UserOverrides")
+  grantedOverrides    UserPermissionOverride[] @relation("GrantedOverrides")
+  auditLogs           AuditLog[]               @relation("ActorAuditLogs")
+  updatedBuildingCfg  BuildingConfig[]         @relation("BuildingConfigUpdatedBy")
+  createdTickets      Ticket[]                 @relation("ResidentTickets") // Danh sách phiếu do cư dân này tạo
+  assignedTickets     Ticket[]                 @relation("TechnicianTickets") // Danh sách việc được giao cho kỹ thuật viên này
+  feedbacks           Feedback[] // Danh sách góp ý do cư dân này gửi
+  repliedFeedbacks    Feedback[]               @relation("RepliedFeedbacks") // Danh sách phản ánh đã phản hồi
+  notifications       Notification[]           @relation("AuthorNotifications") // Thông báo đã tạo
+  mediaAssets         MediaAsset[]             @relation("UserMediaAssets") // Danh sách tài nguyên đa phương tiện đã xác minh
 
+  @@index([role, department, isActive])
   @@index([role, isApproved])
   @@index([roomId])
   @@index([phone])
@@ -274,4 +308,159 @@ model IdempotencyRecord {
 
   @@unique([userId, endpoint, idempotencyKey])
   @@index([expiresAt])
+}
+
+// ==========================================
+// 10. HỒ SƠ NHÂN VIÊN BAN QUẢN LÝ (STAFF PROFILE)
+// ==========================================
+model StaffProfile {
+  id            Int       @id @default(autoincrement())
+  userId        Int       @unique
+  user          User      @relation(fields: [userId], references: [id], onDelete: Restrict)
+  employeeCode  String?   @unique
+  jobTitle      String?
+  internalPhone String?
+  joinedAt      DateTime?
+  note          String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+}
+
+// ==========================================
+// 11. DANH MỤC QUYỀN CHUẨN (PERMISSION)
+// ==========================================
+model Permission {
+  id          Int      @id @default(autoincrement())
+  key         String   @unique
+  module      String
+  action      String
+  description String
+  isSensitive Boolean  @default(false)
+  createdAt   DateTime @default(now())
+
+  rolePermissions       RolePermission[]
+  departmentPermissions DepartmentPermission[]
+  userOverrides         UserPermissionOverride[]
+
+  @@index([module])
+}
+
+// ==========================================
+// 12. QUYỀN MẶC ĐỊNH THEO VAI TRÒ (ROLE PERMISSION)
+// ==========================================
+model RolePermission {
+  id           Int        @id @default(autoincrement())
+  role         Role
+  permissionId Int
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+  createdAt    DateTime   @default(now())
+
+  @@unique([role, permissionId])
+  @@index([role])
+}
+
+// ==========================================
+// 13. QUYỀN MẶC ĐỊNH THEO PHÒNG BAN (DEPARTMENT PERMISSION)
+// ==========================================
+model DepartmentPermission {
+  id           Int             @id @default(autoincrement())
+  department   StaffDepartment
+  permissionId Int
+  permission   Permission      @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+  createdAt    DateTime        @default(now())
+
+  @@unique([department, permissionId])
+  @@index([department])
+}
+
+// ==========================================
+// 14. GHI ĐÈ QUYỀN CÁ NHÂN (REVOKE LUÔN THẮNG GRANT)
+// ==========================================
+model UserPermissionOverride {
+  id           Int                      @id @default(autoincrement())
+  userId       Int
+  user         User                     @relation("UserOverrides", fields: [userId], references: [id], onDelete: Cascade)
+  permissionId Int
+  permission   Permission               @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+  effect       PermissionOverrideEffect
+  reason       String
+  grantedById  Int?
+  grantedBy    User?                    @relation("GrantedOverrides", fields: [grantedById], references: [id], onDelete: SetNull)
+  expiresAt    DateTime?
+  createdAt    DateTime                 @default(now())
+  updatedAt    DateTime                 @updatedAt
+
+  @@unique([userId, permissionId, effect])
+  @@index([userId, expiresAt])
+}
+
+// ==========================================
+// 15. PHIÊN ĐĂNG NHẬP THEO THIẾT BỊ (USER SESSION)
+// ==========================================
+model UserSession {
+  id           Int       @id @default(autoincrement())
+  sessionId    String    @unique
+  userId       Int
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash    String    @unique
+  userAgent    String?
+  ipAddress    String?
+  lastActiveAt DateTime  @default(now())
+  expiresAt    DateTime
+  revokedAt    DateTime?
+  revokeReason String?
+  createdAt    DateTime  @default(now())
+
+  @@index([userId, revokedAt])
+  @@index([expiresAt])
+}
+
+// ==========================================
+// 16. NHẬT KÝ KIỂM TOÁN BẤT BIẾN (APPEND-ONLY AUDIT LOG)
+// ==========================================
+model AuditLog {
+  id              Int              @id @default(autoincrement())
+  actorUserId     Int?
+  actorUser       User?            @relation("ActorAuditLogs", fields: [actorUserId], references: [id], onDelete: SetNull)
+  actorRole       Role?
+  actorDepartment StaffDepartment?
+  action          String
+  entityType      String
+  entityId        String?
+  severity        AuditSeverity    @default(INFO)
+  beforeData      Json?
+  afterData       Json?
+  reason          String?
+  requestId       String?
+  ipAddress       String?
+  userAgent       String?
+  createdAt       DateTime         @default(now())
+
+  @@index([actorUserId, createdAt])
+  @@index([entityType, entityId])
+  @@index([action, createdAt])
+  @@index([createdAt])
+}
+
+// ==========================================
+// 17. CẤU HÌNH ĐƠN MỘT TÒA NHÀ (SINGLETON BUILDING CONFIG)
+// ==========================================
+model BuildingConfig {
+  id                 Int      @id @default(1)
+  buildingName       String   @default("Tòa nhà chung cư")
+  address            String?
+  logoUrl            String?
+  workingHours       String?
+  contactPhone       String?
+  contactEmail       String?
+  hotlines           Json?
+  bankId             String?
+  bankAccountNo      String?
+  bankAccountName    String?
+  defaultSlaHours    Json?
+  approvalThresholds Json?
+  updatedById        Int?
+  updatedBy          User?    @relation("BuildingConfigUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
 }

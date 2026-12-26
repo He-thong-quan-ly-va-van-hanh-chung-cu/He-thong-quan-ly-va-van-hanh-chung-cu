@@ -1,9 +1,10 @@
 import { Request, Response } from 'express';
-import { Role, RoomStatus } from '@prisma/client';
+import { AuditSeverity, Role, RoomStatus } from '@prisma/client';
 import prisma from '../../../database/prisma';
 import { sanitizeForLog } from '../../../common/middleware/error-handler';
 import { validateUserIdParam } from '../users.validator';
 import { disconnectUserSockets } from '../../notifications/notifications.socket';
+import { buildAuditContextFromRequest, writeAuditLog } from '../../audit/audit.service';
 
 // =========================================================================
 // SERVICE FUNCTION CHUNG CHO THAO TÁC DUYỆT TÀI KHOẢN CƯ DÂN
@@ -123,6 +124,19 @@ export async function approveResidentHandler(req: Request, res: Response) {
           updated.room.status = RoomStatus.OCCUPIED;
         }
       }
+
+      await writeAuditLog(
+        {
+          ...buildAuditContextFromRequest(req),
+          action: 'RESIDENT_APPROVE',
+          entityType: 'User',
+          entityId: userId,
+          severity: AuditSeverity.INFO,
+          beforeData: { isApproved: false, roomId: user.roomId },
+          afterData: { isApproved: true, roomId: updated.roomId },
+        },
+        tx
+      );
 
       return {
         idempotent: false,
@@ -333,6 +347,19 @@ export async function revokeResidentApprovalHandler(req: Request, res: Response)
           }
         }
       }
+
+      await writeAuditLog(
+        {
+          ...buildAuditContextFromRequest(req),
+          action: 'RESIDENT_REVOKE',
+          entityType: 'User',
+          entityId: userId,
+          severity: AuditSeverity.WARNING,
+          beforeData: { isApproved: true, roomId: user.roomId },
+          afterData: { isApproved: false, roomId: updated.roomId },
+        },
+        tx
+      );
 
       return { idempotent: false, data: updated };
     });

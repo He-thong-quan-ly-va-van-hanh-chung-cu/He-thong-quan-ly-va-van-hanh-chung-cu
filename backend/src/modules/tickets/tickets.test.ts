@@ -2,7 +2,7 @@
 // KIỂM THỬ ĐƠN VỊ & BẢO ĐẢM TÍNH TOÀN VẸN MODULE TICKETS
 // Chạy bằng: npx ts-node src/modules/tickets/tickets.test.ts
 // =========================================================================
-import { TicketStatus, Role } from '@prisma/client';
+import { TicketStatus, Role, StaffDepartment } from '@prisma/client';
 import {
   isValidTicketStatus,
   canTransitionTicketStatus,
@@ -16,6 +16,8 @@ import {
 import { isValidMediaUrl, sanitizeMaterials, containsBase64Payload } from '../../common/utils/validation';
 import ticketsRouter from './tickets.controller';
 import prisma from '../../database/prisma';
+import { installUnitTestRbacStubs } from '../../test/mock-rbac';
+installUnitTestRbacStubs(prisma);
 
 let passCount = 0;
 let failCount = 0;
@@ -113,7 +115,7 @@ console.log('\n2. Kiểm thử Ma trận chuyển trạng thái (State Machine T
 
 // PENDING
 assert(
-  canTransitionTicketStatus(TicketStatus.PENDING, TicketStatus.ASSIGNED, Role.BQL).allowed,
+  canTransitionTicketStatus(TicketStatus.PENDING, TicketStatus.ASSIGNED, Role.STAFF, false, false, { userDepartment: StaffDepartment.RECEPTION }).allowed,
   'PENDING -> ASSIGNED: BQL được phép gán việc'
 );
 assert(
@@ -121,7 +123,7 @@ assert(
   'PENDING -> ASSIGNED: Cư dân KHÔNG được tự ý gán việc'
 );
 assert(
-  !canTransitionTicketStatus(TicketStatus.PENDING, TicketStatus.COMPLETED, Role.BQL).allowed,
+  !canTransitionTicketStatus(TicketStatus.PENDING, TicketStatus.COMPLETED, Role.STAFF, false, false, { userDepartment: StaffDepartment.RECEPTION }).allowed,
   'PENDING -> COMPLETED: Chặn nhảy cóc trạng thái khi chưa gán thợ'
 );
 assert(
@@ -131,11 +133,11 @@ assert(
 
 // ASSIGNED
 assert(
-  canTransitionTicketStatus(TicketStatus.ASSIGNED, TicketStatus.IN_PROGRESS, Role.TECHNICIAN, true).allowed,
+  canTransitionTicketStatus(TicketStatus.ASSIGNED, TicketStatus.IN_PROGRESS, Role.STAFF, true, false, { userDepartment: StaffDepartment.TECHNICAL }).allowed,
   'ASSIGNED -> IN_PROGRESS: Thợ được chỉ định được phép nhận việc'
 );
 assert(
-  !canTransitionTicketStatus(TicketStatus.ASSIGNED, TicketStatus.IN_PROGRESS, Role.TECHNICIAN, false).allowed,
+  !canTransitionTicketStatus(TicketStatus.ASSIGNED, TicketStatus.IN_PROGRESS, Role.STAFF, false, false, { userDepartment: StaffDepartment.TECHNICAL }).allowed,
   'ASSIGNED -> IN_PROGRESS: Thợ KHÁC (chưa được gán) KHÔNG được nhận việc'
 );
 assert(
@@ -145,11 +147,11 @@ assert(
 
 // IN_PROGRESS
 assert(
-  canTransitionTicketStatus(TicketStatus.IN_PROGRESS, TicketStatus.COMPLETED, Role.TECHNICIAN, true).allowed,
+  canTransitionTicketStatus(TicketStatus.IN_PROGRESS, TicketStatus.COMPLETED, Role.STAFF, true, false, { userDepartment: StaffDepartment.TECHNICAL }).allowed,
   'IN_PROGRESS -> COMPLETED: Thợ phụ trách được phép báo đã sửa xong'
 );
 assert(
-  !canTransitionTicketStatus(TicketStatus.IN_PROGRESS, TicketStatus.CLOSED, Role.TECHNICIAN, true).allowed,
+  !canTransitionTicketStatus(TicketStatus.IN_PROGRESS, TicketStatus.CLOSED, Role.STAFF, true, false, { userDepartment: StaffDepartment.TECHNICAL }).allowed,
   'IN_PROGRESS -> CLOSED: Thợ KHÔNG được tự ý đóng phiếu (phải qua nghiệm thu)'
 );
 
@@ -184,14 +186,15 @@ for (const status of Object.values(TicketStatus)) {
     !resOtherResidentSame.allowed && resOtherResidentSame.errorType === 'FORBIDDEN',
     `F-01 P0: Cư dân khác bị chặn (FORBIDDEN) khi gửi cùng trạng thái ${status}`
   );
-  const resUnassignedTechSame = canTransitionTicketStatus(status, status, Role.TECHNICIAN, false, false);
+  const resUnassignedTechSame = canTransitionTicketStatus(status, status, Role.STAFF, false, false, { userDepartment: StaffDepartment.TECHNICAL });
   assert(
     !resUnassignedTechSame.allowed && resUnassignedTechSame.errorType === 'FORBIDDEN',
     `F-01 P0: Thợ chưa được gán bị chặn (FORBIDDEN) khi gửi cùng trạng thái ${status}`
   );
 }
 assert(
-  !canTransitionTicketStatus(TicketStatus.CLOSED, TicketStatus.CLOSED, Role.BQL, false, false, {
+  !canTransitionTicketStatus(TicketStatus.CLOSED, TicketStatus.CLOSED, Role.STAFF, false, false, {
+    userDepartment: StaffDepartment.RECEPTION,
     hasCompletedMediaUrl: true,
   }).allowed,
   'F-01 P0: Phiếu đã CLOSED từ chối ghi đè completedMediaUrl'
@@ -364,7 +367,7 @@ async function runSection4SecurityTests() {
       json() { return this; }
     };
     const mockReqResident: any = { user: { id: 10, role: Role.RESIDENT } };
-    requireRoles(Role.ADMIN, Role.BQL)(mockReqResident, mockRes403, () => {});
+    requireRoles(Role.ADMIN, Role.STAFF)(mockReqResident, mockRes403, () => {});
     assert(roleForbidden, 'requireRoles trả về 403 Forbidden khi Cư dân cố truy cập API gán việc của BQL');
 
     // Test 4.6: Chặn header x-user-* ở dev nếu không có cấu hình tường minh ALLOW_DEV_AUTH_HEADERS=true
@@ -450,9 +453,9 @@ async function runAsyncTests() {
   (prisma.user as any).findUnique = async ({ where }: any) => {
     if (where.id === 10) return { id: 10, role: Role.RESIDENT, username: 'res10', fullName: 'Cư Dân Có Phòng', roomId: 101, isApproved: true };
     if (where.id === 11) return { id: 11, role: Role.RESIDENT, username: 'res11', fullName: 'Cư Dân Chưa Phòng', roomId: null, isApproved: true };
-    if (where.id === 2) return { id: 2, role: Role.BQL, username: 'bql2', fullName: 'Ban Quản Lý', roomId: null, isApproved: true };
-    if (where.id === 1) return { id: 1, role: Role.ADMIN, username: 'admin1', fullName: 'Quản Trị Viên', roomId: null, isApproved: true };
-    if (where.id === 20) return { id: 20, role: Role.TECHNICIAN, username: 'tech20', fullName: 'Thợ Kỹ Thuật', roomId: null, isApproved: true };
+    if (where.id === 2) return { id: 2, role: Role.STAFF, department: StaffDepartment.RECEPTION, username: 'bql2', fullName: 'Ban Quản Lý', roomId: null, isApproved: true, isActive: true };
+    if (where.id === 1) return { id: 1, role: Role.ADMIN, department: null, username: 'admin1', fullName: 'Quản Trị Viên', roomId: null, isApproved: true, isActive: true };
+    if (where.id === 20) return { id: 20, role: Role.STAFF, department: StaffDepartment.TECHNICAL, username: 'tech20', fullName: 'Thợ Kỹ Thuật', roomId: null, isApproved: true, isActive: true };
     return null;
   };
 
@@ -585,7 +588,7 @@ async function runAsyncTests() {
   const resBqlCreate = await invokeTicketsRouter({
     method: 'POST',
     url: '/',
-    user: { id: 2, role: Role.BQL },
+    user: { id: 2, role: Role.STAFF, department: StaffDepartment.RECEPTION },
     body: { category: 'Điện-H1.8', description: 'BQL lập phiếu hộ cư dân phòng 101', residentId: 10, roomId: 101 },
   });
   assert(
@@ -597,7 +600,7 @@ async function runAsyncTests() {
   const resBqlInvalidResidentRole = await invokeTicketsRouter({
     method: 'POST',
     url: '/',
-    user: { id: 2, role: Role.BQL },
+    user: { id: 2, role: Role.STAFF, department: StaffDepartment.RECEPTION },
     body: { category: 'Điện-H1.9', description: 'Gán sai residentId là BQL', residentId: 2, roomId: 101 },
   });
   assert(
@@ -609,7 +612,7 @@ async function runAsyncTests() {
   const resBqlRoomMismatch = await invokeTicketsRouter({
     method: 'POST',
     url: '/',
-    user: { id: 2, role: Role.BQL },
+    user: { id: 2, role: Role.STAFF, department: StaffDepartment.RECEPTION },
     body: { category: 'Điện-H1.10', description: 'Cư dân 10 ở phòng 101 nhưng chỉ định 202', residentId: 10, roomId: 202 },
   });
   assert(
@@ -640,7 +643,7 @@ async function runAsyncTests() {
   const resBqlMediaCreate = await invokeTicketsRouter({
     method: 'POST',
     url: '/',
-    user: { id: 2, role: Role.BQL },
+    user: { id: 2, role: Role.STAFF, department: StaffDepartment.RECEPTION },
     body: {
       category: 'Nước-H1.11',
       description: 'BQL đính kèm ảnh do nhân viên BQL tự chụp hộ cư dân 101',
@@ -731,7 +734,7 @@ async function runAsyncTests() {
     method: 'GET',
     url: '/',
     baseUrl: '/api/technician/tickets',
-    user: { id: 20, role: Role.TECHNICIAN },
+    user: { id: 20, role: Role.STAFF, department: StaffDepartment.TECHNICAL },
     query: { technicianId: '99' },
   });
   assert(
@@ -752,17 +755,17 @@ async function runAsyncTests() {
     'HIEU-002.4: Admin truy vấn /api/technician/tickets?technicianId=5 nhận danh sách theo đúng bộ lọc thợ'
   );
 
-  // 6.5 BQL truy vấn /api/technician/tickets?technicianId=7 -> where.technicianId === 7
+  // 6.5 OPERATIONS (có workorders.view_all) truy vấn /api/technician/tickets?technicianId=7 -> where.technicianId === 7
   await invokeTicketsRouter({
     method: 'GET',
     url: '/',
     baseUrl: '/api/technician/tickets',
-    user: { id: 2, role: Role.BQL },
+    user: { id: 2, role: Role.STAFF, department: StaffDepartment.OPERATIONS },
     query: { technicianId: '7' },
   });
   assert(
     capturedFindManyWhere?.technicianId === 7,
-    'HIEU-002.5: BQL truy vấn /api/technician/tickets?technicianId=7 nhận danh sách theo đúng bộ lọc thợ'
+    'HIEU-002.5: STAFF/OPERATIONS (workorders.view_all) truy vấn /api/technician/tickets?technicianId=7 nhận đúng bộ lọc thợ'
   );
 
   // 6.6 Admin truy vấn /api/tickets?technicianId=5 -> where.technicianId === 5
@@ -783,7 +786,7 @@ async function runAsyncTests() {
     method: 'GET',
     url: '/',
     baseUrl: '/api/tickets',
-    user: { id: 2, role: Role.BQL },
+    user: { id: 2, role: Role.STAFF, department: StaffDepartment.RECEPTION },
     query: { residentId: '15' },
   });
   assert(
@@ -810,7 +813,7 @@ async function runAsyncTests() {
     method: 'GET',
     url: '/',
     baseUrl: '/api/tickets',
-    user: { id: 2, role: Role.BQL },
+    user: { id: 2, role: Role.STAFF, department: StaffDepartment.RECEPTION },
     query: { category: 'PCCC', search: 'sảnh' },
   });
   const hasCategoryAndOr =
@@ -888,7 +891,7 @@ async function runAsyncTests() {
     method: 'POST',
     url: '/1/rate',
     params: { id: '1' },
-    user: { id: 2, role: Role.BQL },
+    user: { id: 2, role: Role.STAFF, department: StaffDepartment.RECEPTION },
     body: { rating: 5 },
   });
   assert(bqlRateRes.statusCode === 403, 'POST /:id/rate chặn BQL tự đánh giá sự cố thay cư dân (403 Forbidden)');

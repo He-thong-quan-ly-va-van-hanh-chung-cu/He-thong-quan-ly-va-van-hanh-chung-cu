@@ -10,7 +10,7 @@ export type FeatureAccent =
   | 'violet'
   | 'slate';
 
-export type ThemeActorRole = 'ADMIN' | 'BQL' | 'TECHNICIAN' | 'RESIDENT';
+export type ThemeActorRole = 'ADMIN' | 'STAFF' | 'BQT' | 'RESIDENT';
 
 export interface ActorThemeConfig {
   role: ThemeActorRole;
@@ -52,8 +52,8 @@ export const ACTOR_THEMES: Record<ThemeActorRole, ActorThemeConfig> = {
     loginButtonClass: 'bg-rose-600 hover:bg-rose-700 disabled:bg-rose-400',
     loginInputFocusClass: 'focus:ring-rose-500',
   },
-  BQL: {
-    role: 'BQL',
+  STAFF: {
+    role: 'STAFF',
     accent: 'indigo',
     portalTitle: 'BAN QUẢN LÝ',
     portalSubtitle: 'Cổng vận hành',
@@ -71,24 +71,24 @@ export const ACTOR_THEMES: Record<ThemeActorRole, ActorThemeConfig> = {
     loginButtonClass: 'bg-indigo-600 hover:bg-indigo-700 disabled:bg-indigo-400',
     loginInputFocusClass: 'focus:ring-indigo-500',
   },
-  TECHNICIAN: {
-    role: 'TECHNICIAN',
-    accent: 'emerald',
-    portalTitle: 'ĐỘI KỸ THUẬT',
-    portalSubtitle: 'Cổng bảo trì',
-    shortCode: 'KT',
-    topBarClass: 'bg-emerald-600',
-    layoutBgClass: 'bg-emerald-50/35',
-    headerSurfaceTint: 'bg-gradient-to-r from-emerald-50/70 via-white to-white',
-    sidebarTopAccent: 'bg-gradient-to-r from-emerald-500 via-teal-500 to-emerald-400',
-    sidebarHeaderBg: 'bg-emerald-950/40 border-emerald-500/30',
-    sidebarBadgeBg: 'bg-emerald-600 shadow-emerald-950/50',
-    sidebarSubtitleColor: 'text-emerald-300',
-    rolePillClass: 'bg-emerald-100 text-emerald-800 border-emerald-200',
-    loginCardTopBorder: 'border-t-4 border-t-emerald-600',
-    loginSoftBannerClass: 'bg-emerald-50/70 border-emerald-200 text-emerald-900',
-    loginButtonClass: 'bg-emerald-600 hover:bg-emerald-700 disabled:bg-emerald-400',
-    loginInputFocusClass: 'focus:ring-emerald-500',
+  BQT: {
+    role: 'BQT',
+    accent: 'amber',
+    portalTitle: 'BAN QUẢN TRỊ',
+    portalSubtitle: 'Cổng giám sát',
+    shortCode: 'QT',
+    topBarClass: 'bg-amber-600',
+    layoutBgClass: 'bg-amber-50/30',
+    headerSurfaceTint: 'bg-gradient-to-r from-amber-50/70 via-white to-white',
+    sidebarTopAccent: 'bg-gradient-to-r from-amber-500 via-yellow-500 to-amber-400',
+    sidebarHeaderBg: 'bg-amber-950/40 border-amber-500/30',
+    sidebarBadgeBg: 'bg-amber-600 shadow-amber-950/50',
+    sidebarSubtitleColor: 'text-amber-300',
+    rolePillClass: 'bg-amber-100 text-amber-800 border-amber-200',
+    loginCardTopBorder: 'border-t-4 border-t-amber-600',
+    loginSoftBannerClass: 'bg-amber-50/70 border-amber-200 text-amber-900',
+    loginButtonClass: 'bg-amber-600 hover:bg-amber-700 disabled:bg-amber-400',
+    loginInputFocusClass: 'focus:ring-amber-500',
   },
   RESIDENT: {
     role: 'RESIDENT',
@@ -112,7 +112,7 @@ export const ACTOR_THEMES: Record<ThemeActorRole, ActorThemeConfig> = {
 };
 
 export const DEFAULT_ACTOR_THEME: ActorThemeConfig = {
-  role: 'BQL',
+  role: 'STAFF',
   accent: 'indigo',
   portalTitle: 'CỔNG CHUNG CƯ',
   portalSubtitle: 'Cổng thông tin',
@@ -131,8 +131,25 @@ export const DEFAULT_ACTOR_THEME: ActorThemeConfig = {
   loginInputFocusClass: 'focus:ring-indigo-500',
 };
 
-export function getActorTheme(role?: string | null): ActorThemeConfig {
-  if (role === 'ADMIN' || role === 'BQL' || role === 'TECHNICIAN' || role === 'RESIDENT') {
+export function getActorTheme(role?: string | null, department?: string | null): ActorThemeConfig {
+  if (role === 'STAFF' && department === 'TECHNICAL') {
+    return {
+      ...ACTOR_THEMES.STAFF,
+      accent: 'emerald',
+      portalTitle: 'PHÒNG KỸ THUẬT',
+      portalSubtitle: 'Cổng bảo trì',
+      shortCode: 'KT',
+      topBarClass: 'bg-emerald-600',
+      layoutBgClass: 'bg-emerald-50/35',
+      headerSurfaceTint: 'bg-gradient-to-r from-emerald-50/70 via-white to-white',
+      sidebarTopAccent: 'bg-gradient-to-r from-emerald-500 via-teal-500 to-emerald-400',
+      sidebarHeaderBg: 'bg-emerald-950/40 border-emerald-500/30',
+      sidebarBadgeBg: 'bg-emerald-600 shadow-emerald-950/50',
+      sidebarSubtitleColor: 'text-emerald-300',
+      rolePillClass: 'bg-emerald-100 text-emerald-800 border-emerald-200',
+    };
+  }
+  if (role === 'ADMIN' || role === 'STAFF' || role === 'BQT' || role === 'RESIDENT') {
     return ACTOR_THEMES[role];
   }
   return DEFAULT_ACTOR_THEME;

@@ -10,8 +10,9 @@
 import { Router, Request, Response } from 'express';
 import { Role, RoomStatus } from '@prisma/client';
 import prisma from '../../database/prisma';
-import { extractUser, requireRoles } from '../../common/middleware/auth';
+import { extractUser, requireAuth, requireAnyPermissions, requirePermissions } from '../../common/middleware/auth';
 import { sanitizeForLog } from '../../common/middleware/error-handler';
+import { roomsRateLimiter } from '../../common/middleware/rate-limit';
 import { renameSocketRoom } from '../notifications/notifications.socket';
 import {
   validateRoomsQuery,
@@ -23,12 +24,17 @@ import {
 const roomsRouter = Router();
 
 roomsRouter.use(extractUser);
+roomsRouter.use(requireAuth);
+roomsRouter.use(roomsRateLimiter);
 
 /**
  * GET /api/rooms
  * Lấy danh mục phòng dành cho giao diện quản lý căn hộ
  */
-roomsRouter.get('/', requireRoles(Role.ADMIN, Role.BQL), async (req: Request, res: Response) => {
+roomsRouter.get(
+  '/',
+  requireAnyPermissions('rooms.create', 'rooms.update', 'residents.view', 'tickets.view_all', 'invoices.view_all'),
+  async (req: Request, res: Response) => {
   try {
     const validation = validateRoomsQuery(req.query);
     if (!validation.isValid || !validation.parsed) {
@@ -127,7 +133,7 @@ roomsRouter.get('/', requireRoles(Role.ADMIN, Role.BQL), async (req: Request, re
  * POST /api/rooms
  * Tạo căn hộ mới trong tòa nhà
  */
-roomsRouter.post('/', requireRoles(Role.ADMIN, Role.BQL), async (req: Request, res: Response) => {
+roomsRouter.post('/', requirePermissions('rooms.create'), async (req: Request, res: Response) => {
   try {
     const validation = validateCreateRoomInput(req.body);
     if (!validation.isValid || !validation.parsed) {
@@ -209,7 +215,7 @@ roomsRouter.post('/', requireRoles(Role.ADMIN, Role.BQL), async (req: Request, r
  * PUT /api/rooms/:id
  * Cập nhật thông tin căn hộ
  */
-roomsRouter.put('/:id', requireRoles(Role.ADMIN, Role.BQL), async (req: Request, res: Response) => {
+roomsRouter.put('/:id', requirePermissions('rooms.update'), async (req: Request, res: Response) => {
   try {
     const idValidation = validateRoomIdParam(req.params.id);
     if (!idValidation.isValid || !idValidation.roomId) {

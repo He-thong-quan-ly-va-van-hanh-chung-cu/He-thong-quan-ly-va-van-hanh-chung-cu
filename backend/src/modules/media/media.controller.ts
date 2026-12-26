@@ -5,9 +5,14 @@
 import { Router, Request, Response } from 'express';
 import { Role } from '@prisma/client';
 import prisma from '../../database/prisma';
-import { extractUser, requireAuth } from '../../common/middleware/auth';
+import { extractUser, requireAuth, requirePasswordChangeCleared } from '../../common/middleware/auth';
 import { sanitizeForLog } from '../../common/middleware/error-handler';
-import { mediaSignatureRateLimiter } from '../../common/middleware/rate-limit';
+import {
+  mediaAccessRateLimiter,
+  mediaConfirmRateLimiter,
+  mediaSignatureRateLimiter,
+} from '../../common/middleware/rate-limit';
+import { getFallbackBasePermissions, userHasPermission } from '../rbac/rbac.service';
 import { validateSignatureRequest, validateConfirmRequest } from './media.validator';
 import { createUploadSignature, confirmUploadedAsset, generateSignedAccessUrl } from './media.service';
 
@@ -16,6 +21,7 @@ const router = Router();
 // Bắt buộc trích xuất/đồng bộ danh tính từ CSDL và xác thực cho toàn bộ endpoint media
 router.use(extractUser);
 router.use(requireAuth);
+router.use(requirePasswordChangeCleared);
 
 /**
  * 1. CẤP CHỮ KÝ TẢI LÊN CLOUDINARY TRỰC TIẾP (DIRECT SIGNED UPLOAD)
@@ -99,7 +105,7 @@ router.post('/signature', mediaSignatureRateLimiter, async (req: Request, res: R
  * 2. XÁC NHẬN TÀI SẢN ĐÃ TẢI LÊN (CONFIRM UPLOADED ASSET)
  * POST /api/media/confirm
  */
-router.post('/confirm', async (req: Request, res: Response) => {
+router.post('/confirm', mediaConfirmRateLimiter, async (req: Request, res: Response) => {
   try {
     const validation = validateConfirmRequest(req.body);
     if (!validation.isValid || !validation.data) {
@@ -200,7 +206,7 @@ router.post('/confirm', async (req: Request, res: Response) => {
  * GET /api/media/access/:publicId
  * Áp dụng Record-Level Access Control dựa tuyệt đối trên bản ghi MediaAsset đã xác nhận trong CSDL
  */
-router.get('/access/:publicId(*)', async (req: Request, res: Response) => {
+router.get('/access/:publicId(*)', mediaAccessRateLimiter, async (req: Request, res: Response) => {
   try {
     const rawPublicId = req.params.publicId;
     if (!rawPublicId || typeof rawPublicId !== 'string' || !rawPublicId.trim()) {
@@ -253,9 +259,15 @@ router.get('/access/:publicId(*)', async (req: Request, res: Response) => {
     }
 
     const currentUser = req.user!;
+    const principal = {
+      permissions: Array.isArray(currentUser.permissions)
+        ? currentUser.permissions
+        : getFallbackBasePermissions(currentUser.role, currentUser.department ?? null),
+    };
+    const canViewAllMedia = userHasPermission(principal, 'media.view_all');
 
-    // Phân quyền đọc tài sản dựa trên dữ liệu đáng tin cậy từ CSDL
-    if (currentUser.role !== Role.ADMIN && currentUser.role !== Role.BQL) {
+    // Phân quyền đọc tài sản dựa trên dữ liệu đáng tin cậy từ CSDL + permission media.view_all
+    if (!canViewAllMedia) {
       if (asset.purpose === 'announcements') {
         // Tài sản thông báo tòa nhà hợp lệ trong CSDL: mọi người dùng đã xác thực đều được xem
       } else if (asset.purpose === 'tickets' || asset.purpose === 'materials') {
@@ -284,12 +296,12 @@ router.get('/access/:publicId(*)', async (req: Request, res: Response) => {
                 message: 'Bạn không có quyền truy cập hình ảnh sự cố của căn hộ khác.',
               });
             }
-          } else if (currentUser.role === Role.TECHNICIAN) {
-            if (asset.ticket.technicianId !== currentUser.id) {
+          } else if (userHasPermission(principal, 'workorders.view')) {
+            if (!userHasPermission(principal, 'workorders.view_all') && asset.ticket.technicianId !== currentUser.id) {
               return res.status(403).json({
                 success: false,
                 data: null,
-                message: 'Thợ kỹ thuật chỉ có quyền xem ảnh của phiếu sự cố được phân công trực tiếp cho mình.',
+                message: 'Kỹ thuật viên chỉ có quyền xem ảnh của phiếu sự cố được phân công trực tiếp cho mình.',
               });
             }
           } else {

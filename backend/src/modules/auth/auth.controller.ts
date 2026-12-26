@@ -1,6 +1,5 @@
 // =========================================================================
 // PHÂN HỆ XÁC THỰC & QUẢN LÝ PHIÊN ĐĂNG NHẬP (AUTHENTICATION MODULE)
-// Chức năng: Router khai báo endpoints Auth; nghiệp vụ tách về handlers/
 // =========================================================================
 
 import { Router } from 'express';
@@ -20,6 +19,11 @@ import {
   demoSessionsHandler,
 } from './handlers/auth-session.handlers';
 import {
+  listMySessionsHandler,
+  revokeMySessionHandler,
+  revokeOtherSessionsHandler,
+} from './handlers/auth-sessions.handlers';
+import {
   changePasswordHandler,
   getMeHandler,
   updateMeHandler,
@@ -35,15 +39,19 @@ export function getLoginAttemptStoreSize(): number {
 
 const router = Router();
 
-// Trích xuất thông tin người dùng từ JWT Token nếu có gửi kèm Header Authorization
 router.use(extractUser);
 
 router.post('/login', loginIpRateLimiter, loginHandler);
 router.post('/demo-sessions', loginIpRateLimiter, demoSessionsHandler);
 router.post('/register', registerIpRateLimiter, registerResidentHandler);
+
+// Các endpoint cá nhân được phép hoạt động ngay cả khi mustChangePassword = true
 router.post('/logout', requireAuth, logoutHandler);
 router.post('/change-password', requireAuth, changePasswordRateLimiter, changePasswordHandler);
 router.get('/me', requireAuth, getMeHandler);
 router.put('/me', requireAuth, updateMeHandler);
+router.get('/sessions', requireAuth, listMySessionsHandler);
+router.post('/sessions/revoke-others', requireAuth, revokeOtherSessionsHandler);
+router.delete('/sessions/:sessionId', requireAuth, revokeMySessionHandler);
 
 export default router;

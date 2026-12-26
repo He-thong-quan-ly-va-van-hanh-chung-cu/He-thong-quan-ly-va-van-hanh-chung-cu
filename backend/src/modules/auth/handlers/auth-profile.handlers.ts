@@ -1,12 +1,15 @@
 import { Request, Response } from 'express';
+import { AuditSeverity } from '@prisma/client';
 import prisma from '../../../database/prisma';
 import { sanitizeForLog } from '../../../common/middleware/error-handler';
 import { comparePassword, hashPassword } from '../../../common/utils/security';
+import { buildAuditContextFromRequest, writeAuditLogSafe } from '../../audit/audit.service';
+import { resolveEffectivePermissions } from '../../rbac/rbac.service';
 import { disconnectUserSockets } from '../../notifications/notifications.socket';
 import { validateChangePasswordInput, validateUpdateOwnProfileInput } from '../auth.validator';
 
 // =========================================================================
-// 3. ĐỔI MẬT KHẨU TÀI KHOẢN (Tăng tokenVersion & ngắt kết nối Socket cũ)
+// 3. ĐỔI MẬT KHẨU TÀI KHOẢN (Xóa mustChangePassword, tăng tokenVersion, thu hồi UserSessions)
 // POST /api/auth/change-password
 // =========================================================================
 export async function changePasswordHandler(req: Request, res: Response) {
@@ -24,11 +27,7 @@ export async function changePasswordHandler(req: Request, res: Response) {
 
     const { currentPassword, newPassword } = validation.parsed;
 
-    // 1. Lấy thông tin user hiện tại từ Database
-    const user = await prisma.user.findUnique({
-      where: { id: currentUser.id },
-    });
-
+    const user = await prisma.user.findUnique({ where: { id: currentUser.id } });
     if (!user) {
       return res.status(404).json({
         success: false,
@@ -37,7 +36,6 @@ export async function changePasswordHandler(req: Request, res: Response) {
       });
     }
 
-    // 2. Kiểm tra mật khẩu hiện tại
     const isCurrentPasswordValid = await comparePassword(currentPassword, user.password);
     if (!isCurrentPasswordValid) {
       return res.status(400).json({
@@ -47,17 +45,33 @@ export async function changePasswordHandler(req: Request, res: Response) {
       });
     }
 
-    // 3. Băm mật khẩu mới bằng Bcrypt, cập nhật DB và tăng tokenVersion để vô hiệu hóa toàn bộ JWT cũ
     const newHashedPassword = await hashPassword(newPassword);
-    await prisma.user.update({
-      where: { id: currentUser.id },
-      data: {
-        password: newHashedPassword,
-        tokenVersion: { increment: 1 },
-      },
+    await prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: currentUser.id },
+        data: {
+          password: newHashedPassword,
+          mustChangePassword: false,
+          tokenVersion: { increment: 1 },
+        },
+      });
+      if (typeof (tx as any)?.userSession?.updateMany === 'function') {
+        await tx.userSession.updateMany({
+          where: { userId: currentUser.id, revokedAt: null },
+          data: { revokedAt: new Date(), revokeReason: 'PASSWORD_CHANGED' },
+        });
+      }
     });
 
     await disconnectUserSockets(currentUser.id, 'PASSWORD_CHANGED');
+
+    void writeAuditLogSafe({
+      ...buildAuditContextFromRequest(req),
+      action: 'AUTH_PASSWORD_CHANGED',
+      entityType: 'User',
+      entityId: currentUser.id,
+      severity: AuditSeverity.WARNING,
+    });
 
     res.json({
       success: true,
@@ -75,19 +89,16 @@ export async function changePasswordHandler(req: Request, res: Response) {
 }
 
 // =========================================================================
-// 4. XEM THÔNG TIN TÀI KHOẢN & HỒ SƠ CÁ NHÂN
+// 4. XEM THÔNG TIN TÀI KHOẢN & QUYỀN HIỆU LỰC
 // GET /api/auth/me
 // =========================================================================
 export async function getMeHandler(req: Request, res: Response) {
   try {
     const currentUser = req.user!;
 
-    // Truy vấn dữ liệu mới nhất từ cơ sở dữ liệu thay vì chỉ dựa vào claims cũ trong token
     const user = await prisma.user.findUnique({
       where: { id: currentUser.id },
-      include: {
-        room: true,
-      },
+      include: { room: true, staffProfile: true },
     });
 
     if (!user) {
@@ -98,6 +109,13 @@ export async function getMeHandler(req: Request, res: Response) {
       });
     }
 
+    const resolvedPerms = await resolveEffectivePermissions(
+      user.id,
+      user.role,
+      user.department ?? null,
+      prisma
+    );
+
     res.json({
       success: true,
       data: {
@@ -107,6 +125,7 @@ export async function getMeHandler(req: Request, res: Response) {
         email: user.email,
         phone: user.phone,
         role: user.role,
+        department: user.department ?? null,
         roomId: user.roomId,
         room: user.room
           ? {
@@ -117,8 +136,12 @@ export async function getMeHandler(req: Request, res: Response) {
               status: user.room.status,
             }
           : null,
+        staffProfile: (user as any).staffProfile ?? null,
         isApproved: user.isApproved,
         isActive: user.isActive ?? true,
+        mustChangePassword: Boolean(user.mustChangePassword),
+        permissions: resolvedPerms.effectivePermissions,
+        sessionId: currentUser.sessionId ?? null,
         createdAt: user.createdAt,
         updatedAt: user.updatedAt,
       },
@@ -157,10 +180,15 @@ export async function updateMeHandler(req: Request, res: Response) {
     const updatedUser = await prisma.user.update({
       where: { id: currentUser.id },
       data: updateData,
-      include: {
-        room: true,
-      },
+      include: { room: true, staffProfile: true },
     });
+
+    const resolvedPerms = await resolveEffectivePermissions(
+      updatedUser.id,
+      updatedUser.role,
+      updatedUser.department ?? null,
+      prisma
+    );
 
     return res.status(200).json({
       success: true,
@@ -171,6 +199,7 @@ export async function updateMeHandler(req: Request, res: Response) {
         email: updatedUser.email,
         phone: updatedUser.phone,
         role: updatedUser.role,
+        department: updatedUser.department ?? null,
         roomId: updatedUser.roomId,
         room: updatedUser.room
           ? {
@@ -181,8 +210,11 @@ export async function updateMeHandler(req: Request, res: Response) {
               status: updatedUser.room.status,
             }
           : null,
+        staffProfile: (updatedUser as any).staffProfile ?? null,
         isApproved: updatedUser.isApproved,
         isActive: updatedUser.isActive ?? true,
+        mustChangePassword: Boolean(updatedUser.mustChangePassword),
+        permissions: resolvedPerms.effectivePermissions,
         createdAt: updatedUser.createdAt,
         updatedAt: updatedUser.updatedAt,
       },

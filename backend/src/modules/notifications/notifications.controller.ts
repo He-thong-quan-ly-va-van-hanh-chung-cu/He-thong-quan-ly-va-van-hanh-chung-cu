@@ -7,8 +7,8 @@
 // =========================================================================
 
 import { Router, Request, Response } from 'express';
-import { Role } from '@prisma/client';
-import { extractUser, requireAuth, requireRoles } from '../../common/middleware/auth';
+import { AuditSeverity } from '@prisma/client';
+import { extractUser, requireAuth, requirePermissions } from '../../common/middleware/auth';
 import { sanitizeForLog } from '../../common/middleware/error-handler';
 import { sensitiveActionRateLimiter } from '../../common/middleware/rate-limit';
 import { parsePaginationParams } from '../../common/utils/validation';
@@ -19,6 +19,7 @@ import {
 } from './notifications.validator';
 import { NotificationService, TECHNICIAN_NOTIFICATION_TARGET } from './notifications.service';
 import { getRecentActivityForUser } from './activity.service';
+import { buildAuditContextFromRequest, writeAuditLogSafe } from '../audit/audit.service';
 
 const router = Router();
 
@@ -32,7 +33,7 @@ router.use(extractUser);
  * - RESIDENT: Xem thông báo chung + thông báo của căn hộ mình
  * - TECHNICIAN: Xem thông báo chung toàn tòa nhà
  */
-router.get('/', requireAuth, async (req: Request, res: Response) => {
+router.get('/', requireAuth, requirePermissions('notifications.view'), async (req: Request, res: Response) => {
   try {
     const user = req.user!;
     const query = validateNotificationQuery(req.query);
@@ -82,13 +83,19 @@ router.get('/', requireAuth, async (req: Request, res: Response) => {
  * GET /api/notifications/activity
  * Danh sách hoạt động mới nhất (cho chuông thông báo góc trên bên phải của cả 4 vai trò)
  */
-router.get('/activity', requireAuth, async (req: Request, res: Response) => {
+router.get('/activity', requireAuth, requirePermissions('notifications.view'), async (req: Request, res: Response) => {
   try {
     const user = req.user!;
     const rawLimit = Number(req.query.limit);
     const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(50, Math.floor(rawLimit))) : 20;
     const items = await getRecentActivityForUser(
-      { id: user.id, role: user.role, roomId: user.roomId },
+      {
+        id: user.id,
+        role: user.role,
+        department: user.department ?? null,
+        roomId: user.roomId,
+        permissions: user.permissions,
+      },
       limit
     );
     return res.status(200).json({
@@ -117,7 +124,7 @@ router.get('/activity', requireAuth, async (req: Request, res: Response) => {
 router.post(
   '/',
   requireAuth,
-  requireRoles(Role.ADMIN, Role.BQL),
+  requirePermissions('notifications.create'),
   sensitiveActionRateLimiter,
   async (req: Request, res: Response) => {
     try {
@@ -141,6 +148,18 @@ router.post(
         content: validation.data.content,
         targetRoom: validation.data.targetRoom,
         authorId: user.id,
+      });
+
+      await writeAuditLogSafe({
+        ...buildAuditContextFromRequest(req),
+        action: 'NOTIFICATION_CREATE',
+        entityType: 'Notification',
+        entityId: notification.id,
+        severity: AuditSeverity.INFO,
+        afterData: {
+          title: notification.title,
+          targetRoom: notification.targetRoom,
+        },
       });
 
       const response: ApiResponse<typeof notification> = {

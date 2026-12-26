@@ -4,9 +4,20 @@
 // Đặc tả: Milestone 10 — Kiểm toán quy mô số lượng bản ghi của 8 models
 // =========================================================================
 
-import { Role } from '@prisma/client';
+import { Role, StaffDepartment } from '@prisma/client';
 import { DATASET_CONFIG } from '../../config/dataset.config';
 import { CheckResult, ModelCounts, DatasetSnapshot } from './types';
+
+function isManagementStaff(u: { role: Role; department?: StaffDepartment | null }): boolean {
+  return (
+    u.role === Role.STAFF &&
+    (u.department === StaffDepartment.RECEPTION || u.department === StaffDepartment.OPERATIONS)
+  );
+}
+
+function isTechnicalStaff(u: { role: Role; department?: StaffDepartment | null }): boolean {
+  return u.role === Role.STAFF && u.department === StaffDepartment.TECHNICAL;
+}
 
 export { CheckResult, ModelCounts };
 
@@ -136,8 +147,8 @@ export function checkCounts(counts: ModelCounts): CheckResult {
  */
 export function validateCounts(snapshot: DatasetSnapshot): CheckResult {
   const adminCount = snapshot.users.filter((u) => u.role === Role.ADMIN).length;
-  const bqlCount = snapshot.users.filter((u) => u.role === Role.BQL).length;
-  const techCount = snapshot.users.filter((u) => u.role === Role.TECHNICIAN).length;
+  const bqlCount = snapshot.users.filter((u) => isManagementStaff(u)).length;
+  const techCount = snapshot.users.filter((u) => isTechnicalStaff(u)).length;
   const residentCount = snapshot.users.filter((u) => u.role === Role.RESIDENT).length;
 
   const counts: ModelCounts = {

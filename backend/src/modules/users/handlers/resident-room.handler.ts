@@ -1,9 +1,10 @@
 import { Request, Response } from 'express';
-import { Role, RoomStatus } from '@prisma/client';
+import { AuditSeverity, Role, RoomStatus } from '@prisma/client';
 import prisma from '../../../database/prisma';
 import { sanitizeForLog } from '../../../common/middleware/error-handler';
 import { validateUserIdParam, validateAssignRoomInput } from '../users.validator';
 import { updateUserSocketRoom } from '../../notifications/notifications.socket';
+import { buildAuditContextFromRequest, writeAuditLog } from '../../audit/audit.service';
 
 // =========================================================================
 // SERVICE FUNCTION GÁN VÀ ĐIỀU CHUYỂN CĂN HỘ CHO CƯ DÂN
@@ -185,6 +186,19 @@ export async function assignResidentRoomHandler(req: Request, res: Response) {
           }
         }
       }
+
+      await writeAuditLog(
+        {
+          ...buildAuditContextFromRequest(req),
+          action: 'RESIDENT_ASSIGN_ROOM',
+          entityType: 'User',
+          entityId: userId,
+          severity: AuditSeverity.INFO,
+          beforeData: { roomId: oldRoomId },
+          afterData: { roomId: targetRoomId },
+        },
+        tx
+      );
 
       return {
         idempotent: false,

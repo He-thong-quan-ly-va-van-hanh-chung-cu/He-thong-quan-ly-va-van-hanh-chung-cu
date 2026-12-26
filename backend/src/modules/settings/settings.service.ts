@@ -1,0 +1,208 @@
+// =========================================================================
+// BUILDING CONFIG SERVICE (Singleton id = 1 cho một tòa chung cư duy nhất)
+// =========================================================================
+
+import { Role } from '@prisma/client';
+import prisma from '../../database/prisma';
+import { userHasPermission } from '../rbac/rbac.service';
+
+export interface BuildingConfigValidationResult {
+  isValid: boolean;
+  errors: string[];
+  parsed?: {
+    buildingName?: string;
+    address?: string | null;
+    logoUrl?: string | null;
+    workingHours?: string | null;
+    contactPhone?: string | null;
+    contactEmail?: string | null;
+    hotlines?: Array<{ label: string; phone: string }> | null;
+    bankId?: string | null;
+    bankAccountNo?: string | null;
+    bankAccountName?: string | null;
+    defaultSlaHours?: Record<string, number> | null;
+    approvalThresholds?: Record<string, number> | null;
+  };
+}
+
+export async function getOrCreateBuildingConfig(dbClient: any = prisma) {
+  let config = await dbClient.buildingConfig.findUnique({ where: { id: 1 } });
+  if (!config) {
+    config = await dbClient.buildingConfig.create({
+      data: {
+        id: 1,
+        buildingName: 'Tòa nhà chung cư (Chưa cấu hình)',
+        address: null,
+        logoUrl: null,
+        workingHours: '08:00 - 17:30 (Thứ 2 - Thứ 7)',
+        contactPhone: null,
+        contactEmail: null,
+        hotlines: [
+          { label: 'PCCC', phone: '114' },
+          { label: 'Công an', phone: '113' },
+          { label: 'Cấp cứu', phone: '115' },
+        ],
+        bankId: null,
+        bankAccountNo: null,
+        bankAccountName: null,
+        defaultSlaHours: { LOW: 72, MEDIUM: 48, HIGH: 24, URGENT: 4 },
+        approvalThresholds: { expenseAdminMax: 5000000, requireBqtAbove: 20000000 },
+      },
+    });
+  }
+  return config;
+}
+
+export function sanitizePublicBuildingConfig(
+  config: any,
+  viewer: { role: Role; permissions?: string[] }
+) {
+  const canViewBankInfo =
+    viewer.role === Role.RESIDENT ||
+    userHasPermission(viewer, 'invoices.view') ||
+    userHasPermission(viewer, 'settings.view');
+
+  return {
+    buildingName: config.buildingName,
+    address: config.address,
+    logoUrl: config.logoUrl,
+    workingHours: config.workingHours,
+    contactPhone: config.contactPhone,
+    contactEmail: config.contactEmail,
+    hotlines: config.hotlines,
+    ...(canViewBankInfo
+      ? {
+          bankId: config.bankId,
+          bankAccountNo: config.bankAccountNo,
+          bankAccountName: config.bankAccountName,
+        }
+      : {}),
+  };
+}
+
+export function validateBuildingConfigInput(raw: any): BuildingConfigValidationResult {
+  const errors: string[] = [];
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { isValid: false, errors: ['Dữ liệu cấu hình không hợp lệ.'] };
+  }
+
+  const parsed: NonNullable<BuildingConfigValidationResult['parsed']> = {};
+
+  if (raw.buildingName !== undefined) {
+    if (typeof raw.buildingName !== 'string' || raw.buildingName.trim().length < 2 || raw.buildingName.trim().length > 150) {
+      errors.push('Tên tòa nhà phải từ 2 đến 150 ký tự.');
+    } else {
+      parsed.buildingName = raw.buildingName.trim();
+    }
+  }
+
+  const optionalStringFields: Array<{ key: 'address' | 'workingHours' | 'contactPhone' | 'contactEmail' | 'bankId' | 'bankAccountNo' | 'bankAccountName'; max: number; label: string }> = [
+    { key: 'address', max: 300, label: 'Địa chỉ' },
+    { key: 'workingHours', max: 120, label: 'Giờ làm việc' },
+    { key: 'contactPhone', max: 30, label: 'Số điện thoại liên hệ' },
+    { key: 'contactEmail', max: 120, label: 'Email liên hệ' },
+    { key: 'bankId', max: 40, label: 'Mã/Tên ngân hàng' },
+    { key: 'bankAccountNo', max: 50, label: 'Số tài khoản ngân hàng' },
+    { key: 'bankAccountName', max: 120, label: 'Tên chủ tài khoản' },
+  ];
+
+  for (const field of optionalStringFields) {
+    if (raw[field.key] !== undefined) {
+      if (raw[field.key] === null || String(raw[field.key]).trim() === '') {
+        parsed[field.key] = null;
+      } else if (typeof raw[field.key] !== 'string' || raw[field.key].trim().length > field.max) {
+        errors.push(`${field.label} không được vượt quá ${field.max} ký tự.`);
+      } else {
+        parsed[field.key] = raw[field.key].trim();
+      }
+    }
+  }
+
+  if (raw.contactEmail && parsed.contactEmail) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(parsed.contactEmail)) {
+      errors.push('Email liên hệ không đúng định dạng.');
+    }
+  }
+
+  if (raw.logoUrl !== undefined) {
+    if (raw.logoUrl === null || String(raw.logoUrl).trim() === '') {
+      parsed.logoUrl = null;
+    } else if (typeof raw.logoUrl !== 'string' || raw.logoUrl.trim().length > 500 || !/^https?:\/\//i.test(raw.logoUrl.trim())) {
+      errors.push('Logo URL phải là đường dẫn http:// hoặc https:// hợp lệ (tối đa 500 ký tự).');
+    } else {
+      parsed.logoUrl = raw.logoUrl.trim();
+    }
+  }
+
+  if (raw.hotlines !== undefined) {
+    if (raw.hotlines === null) {
+      parsed.hotlines = null;
+    } else if (!Array.isArray(raw.hotlines) || raw.hotlines.length > 10) {
+      errors.push('Danh sách đường dây nóng tối đa 10 mục.');
+    } else {
+      const cleanHotlines: Array<{ label: string; phone: string }> = [];
+      for (const item of raw.hotlines) {
+        const label = typeof item?.label === 'string' ? item.label.trim() : '';
+        const phone = typeof item?.phone === 'string' ? item.phone.trim() : '';
+        if (!label || !phone || label.length > 60 || phone.length > 30) {
+          errors.push('Mỗi đường dây nóng phải có nhãn (<=60 ký tự) và số điện thoại (<=30 ký tự).');
+          break;
+        }
+        cleanHotlines.push({ label, phone });
+      }
+      parsed.hotlines = cleanHotlines;
+    }
+  }
+
+  if (raw.defaultSlaHours !== undefined) {
+    if (raw.defaultSlaHours === null) {
+      parsed.defaultSlaHours = null;
+    } else if (typeof raw.defaultSlaHours !== 'object' || Array.isArray(raw.defaultSlaHours)) {
+      errors.push('Cấu hình SLA mặc định không hợp lệ.');
+    } else {
+      const cleanSla: Record<string, number> = {};
+      for (const k of ['LOW', 'MEDIUM', 'HIGH', 'URGENT']) {
+        const v = Number(raw.defaultSlaHours[k]);
+        if (raw.defaultSlaHours[k] !== undefined) {
+          if (!Number.isFinite(v) || v <= 0 || v > 720) {
+            errors.push(`SLA cho mức ${k} phải nằm trong khoảng 1–720 giờ.`);
+          } else {
+            cleanSla[k] = Math.round(v);
+          }
+        }
+      }
+      parsed.defaultSlaHours = cleanSla;
+    }
+  }
+
+  if (raw.approvalThresholds !== undefined) {
+    if (raw.approvalThresholds === null) {
+      parsed.approvalThresholds = null;
+    } else if (typeof raw.approvalThresholds !== 'object' || Array.isArray(raw.approvalThresholds)) {
+      errors.push('Cấu hình ngưỡng phê duyệt không hợp lệ.');
+    } else {
+      const cleanThresh: Record<string, number> = {};
+      for (const k of ['expenseAdminMax', 'requireBqtAbove']) {
+        if (raw.approvalThresholds[k] !== undefined && raw.approvalThresholds[k] !== null && raw.approvalThresholds[k] !== '') {
+          const v = Number(raw.approvalThresholds[k]);
+          if (!Number.isFinite(v) || v < 0) {
+            errors.push(`Ngưỡng phê duyệt ${k} phải >= 0.`);
+          } else {
+            cleanThresh[k] = Math.round(v);
+          }
+        }
+      }
+      parsed.approvalThresholds = cleanThresh;
+    }
+  }
+
+  if (Object.keys(parsed).length === 0 && errors.length === 0) {
+    errors.push('Không có trường cấu hình nào được cung cấp để cập nhật.');
+  }
+
+  return {
+    isValid: errors.length === 0,
+    errors,
+    parsed: errors.length === 0 ? parsed : undefined,
+  };
+}

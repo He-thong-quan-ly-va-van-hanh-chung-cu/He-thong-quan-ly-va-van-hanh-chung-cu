@@ -127,13 +127,12 @@ Hệ thống số hóa toàn bộ hoạt động vận hành, dịch vụ cư d�
 - **Thông báo & Tài liệu:** Xem thông báo chung/riêng căn hộ (lưu trạng thái đã đọc trên server), xem và tải tài liệu/nội quy/biểu phí công khai của tòa nhà.
 
 ### B. Quản lý / Admin (`ADMIN`)
-- **Dashboard toàn tòa nhà:** Tổng hợp KPI vận hành (sự cố mở/quá hạn SLA, SOS/báo cháy đang xử lý, tỷ lệ lấp đầy căn hộ, tổng công nợ, nhân sự theo bộ phận, bảo trì sắp đến hạn).
-- **Quản trị nhân sự & phân quyền:** Tạo tài khoản nhân viên cá nhân (không dùng chung), cập nhật hồ sơ nhân viên (`StaffProfile`), gán/đổi `StaffDepartment`, cấp/thu hồi quyền chi tiết (override per-user), khóa/mở khóa tài khoản, reset mật khẩu (tự động xóa lockout và buộc đổi MK lần đầu).
-- **Quản trị căn hộ & cư dân:** Giám sát toàn bộ căn hộ, cư dân, hộ gia đình, phương tiện (quyền vận hành đầy đủ theo ma trận quyền).
-- **Giám sát Ticket & Work Order:** Theo dõi toàn bộ Loại A và Loại B, duyệt phạm vi, điều phối/tái phân công, giám sát SLA, mở lại phiếu khi cần.
-- **Tài chính & Kinh tế nội bộ:** Giám sát doanh thu, chi phí, công nợ, ngân sách, dòng tiền; phê duyệt báo giá lớn, hóa đơn, phiếu chi và điều chỉnh/đảo giao dịch (áp dụng nguyên tắc maker-checker, lưu Audit Log bắt buộc).
-- **Tài sản, Bảo trì, Kho, Nhà cung cấp, Hợp đồng & An ninh:** Giám sát xuyên suốt toàn bộ hoạt động vận hành và cảnh báo khẩn cấp.
-- **Cấu hình tòa nhà (`BuildingConfig`), Báo cáo & Audit Log:** Cập nhật thông tin tòa nhà, ngân hàng, hotline khẩn cấp, SLA mặc định; xuất báo cáo; tra cứu `AuditLog` bất biến (chỉ đọc, không ai được sửa/xóa).
+- **Nguyên tắc phân quyền (hiệu chỉnh Prompt 2):** `ADMIN` là người **quản lý hệ thống và tổ chức Ban quản lý**, **KHÔNG mặc định thay thế mọi nhân viên nghiệp vụ** và **KHÔNG dùng wildcard `*`/`ALL_PERMISSIONS`**.
+- **Dashboard toàn tòa nhà:** Tổng hợp KPI vận hành (sự cố mở/quá hạn SLA, SOS/báo cháy đang xử lý, tỷ lệ lấp đầy căn hộ, tổng công nợ, nhân sự theo bộ phận, tài khoản `UNASSIGNED` cần phân loại).
+- **Quản trị nhân sự & phân quyền:** Tạo tài khoản nhân viên cá nhân (không dùng chung), cập nhật hồ sơ nhân viên (`StaffProfile`), gán/đổi `StaffDepartment`, cấp/thu hồi quyền chi tiết (`UserPermissionOverride` có lý do & thời hạn), khóa/mở khóa tài khoản, reset mật khẩu (tự động xóa lockout và bật `mustChangePassword`).
+- **Giám sát toàn tòa nhà (view):** Xem tổng quan căn hộ, cư dân, Ticket/Work Order, tài chính, chi phí, ngân sách, tài sản, bảo trì, kho, nhà cung cấp, hợp đồng, an ninh và báo cáo.
+- **Thao tác nghiệp vụ & phê duyệt:** Quyền tạo/sửa/thu tiền/xuất kho/ghi chỉ số/bàn giao ca phải được cấp tường minh qua override có thời hạn + lý do (ghi `AuditLog`); các quyền phê duyệt được phân công rõ ràng và **không bao giờ vượt qua Maker-Checker**.
+- **Cấu hình tòa nhà (`BuildingConfig`) & Audit Log:** Cập nhật thông tin tòa nhà, ngân hàng, hotline khẩn cấp, SLA mặc định; xuất báo cáo; tra cứu `AuditLog` bất biến (chỉ đọc, có redaction secret/hash/JWT/OTP).
 
 ### C. Lễ tân / CSKH (`STAFF` + `RECEPTION`)
 - **Tiếp nhận & Phân loại Ticket:** Tiếp nhận yêu cầu từ cư dân (Loại A & Loại B), phân loại hạng mục/ưu tiên, gán bộ phận xử lý hoặc chuyển Quản lý phân công/lập báo giá.
@@ -226,7 +225,7 @@ flowchart TD
 2. **Chỉ số điện/nước (`UtilityMeter` & `UtilityReading`)** → Kỹ thuật ghi, đính kèm ảnh, Kế toán duyệt.
 3. **Lập hóa đơn (`Invoice` + `InvoiceLineItem`)** → `DRAFT` → `ISSUED` (khóa chỉnh sửa trực tiếp các cột tiền sau khi phát hành; tách rõ `electricFee` và `otherFee` và `repairFee`).
 4. **Thanh toán (`Payment`)** → Hỗ trợ cấu hình chế độ **thu đủ 1 lần** (mặc định theo PR #38) hoặc bật `allowPartialPayment` theo cấu hình `BuildingConfig` khi tòa nhà cần; luôn bắt buộc `recordedById`, `transactionCode` duy nhất, `Idempotency-Key`, khóa `FOR UPDATE`.
-5. **Điều chỉnh / Hoàn tiền / Đảo giao dịch (`PaymentReversal` / `InvoiceAdjustment`)** → Maker-Checker (Kế toán lập, Admin/Trưởng kế toán duyệt), không xóa cứng `Payment` hoặc `Invoice` đã phát hành.
+5. **Điều chỉnh / Hoàn tiền / Đảo giao dịch (`PaymentReversal` / `InvoiceAdjustment` — thống nhất không tạo `CreditNote` riêng, triển khai ở Prompt 4)** → Maker-Checker (Kế toán lập, người duyệt khác người lập), không xóa cứng `Payment` hoặc `Invoice` đã phát hành.
 6. **Chi phí (`ExpenseVoucher`), Nhà cung cấp (`Vendor`), Hợp đồng (`Contract`), Ngân sách (`Budget`)** → Quy trình `DRAFT` → `PENDING_APPROVAL` → `APPROVED` → `PAID` (tùy ngưỡng có thể yêu cầu `BQT` duyệt).
 7. **Khóa kỳ (`AccountingPeriod`)** → Ngăn sửa lùi ngày sau khi chốt sổ tháng.
 
@@ -238,7 +237,7 @@ flowchart TD
 | :--- | :--- |
 | **Tài sản & Thiết bị (`Asset`)** | Mã tài sản, nhóm thiết bị, vị trí, nhà cung cấp, bảo hành, tình trạng vận hành, gắn với Work Order và lịch sử sửa chữa. |
 | **Bảo trì định kỳ (`PreventiveMaintenancePlan` / `Run`)** | Tần suất (tuần/tháng/quý/năm), checklist chuẩn, thiết bị áp dụng, nhắc hạn tự động, tự sinh Work Order khi phát hiện lỗi. |
-| **Work Order (mở rộng trên `Ticket` + `WorkOrderTask`)** | Không tạo module trùng với Ticket; hỗ trợ công việc nội bộ (không gắn cư dân) và công việc từ Ticket Loại A/B/bảo trì định kỳ. |
+| **Work Order (mở rộng trên `Ticket`, không tạo `WorkOrderTask` riêng)** | Không tạo module trùng với Ticket; hỗ trợ công việc nội bộ (không gắn cư dân) và công việc từ Ticket Loại A/B/bảo trì định kỳ (Prompt 3/6). |
 | **Kho & Vật tư (`InventoryItem`, `StockTransaction`)** | Danh mục vật tư, đơn vị tính, tồn kho hiện tại, định mức tối thiểu, phiếu nhập/xuất/điều chỉnh gắn Work Order hoặc nhà cung cấp, không cho âm kho. |
 | **Nhà cung cấp & Hợp đồng (`Vendor`, `Contract`)** | Thông tin liên hệ, MST/tài khoản, phạm vi dịch vụ, thời hạn hợp đồng, giá trị, tệp đính kèm, cảnh báo sắp hết hạn (30/60 ngày). |
 | **Ca trực & Nhiệm vụ (`ShiftSchedule`, `OperationalTask`, `ChecklistTemplate/Run`)** | Ca trực An ninh/Kỹ thuật/Lễ tân/Vận hành, bàn giao ca, checklist vệ sinh & khu vực chung. |

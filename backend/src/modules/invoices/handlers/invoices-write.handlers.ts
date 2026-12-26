@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
-import { Prisma, InvoiceStatus } from '@prisma/client';
+import { AuditSeverity, Prisma, InvoiceStatus } from '@prisma/client';
 import prisma from '../../../database/prisma';
+import { hasRequestPermission } from '../../../common/middleware/auth';
 import { sanitizeForLog } from '../../../common/middleware/error-handler';
 import {
   executeWithIdempotency,
@@ -13,6 +14,7 @@ import {
   validatePaymentUpdateInput,
 } from '../invoices.validator';
 import { emitActivityEvent } from '../../notifications/notifications.socket';
+import { buildAuditContextFromRequest, writeAuditLog } from '../../audit/audit.service';
 
 // =========================================================================
 // 2. BQL LẬP BIỂU PHÍ ĐỊNH KỲ THÁNG MỚI
@@ -20,6 +22,14 @@ import { emitActivityEvent } from '../../notifications/notifications.socket';
 // =========================================================================
 export async function createInvoiceHandler(req: Request, res: Response) {
   try {
+    if (!hasRequestPermission(req.user, 'invoices.create')) {
+      return res.status(403).json({
+        success: false,
+        data: null,
+        message: 'Bạn không có quyền lập hóa đơn (cần quyền invoices.create).',
+      });
+    }
+
     const validation = validateCreateInvoiceInput(req.body);
     if (!validation.isValid || !validation.parsed) {
       return res.status(400).json({
@@ -89,6 +99,20 @@ export async function createInvoiceHandler(req: Request, res: Response) {
         include: { room: true },
       });
 
+      await writeAuditLog({
+        ...buildAuditContextFromRequest(req),
+        action: 'INVOICE_CREATE',
+        entityType: 'Invoice',
+        entityId: newInvoice.id,
+        severity: AuditSeverity.INFO,
+        afterData: {
+          roomId: newInvoice.roomId,
+          month: newInvoice.month,
+          totalAmount: String(newInvoice.totalAmount),
+          status: newInvoice.status,
+        },
+      });
+
       try {
         emitActivityEvent(
           { roomId: newInvoice.roomId },
@@ -139,6 +163,14 @@ export async function createInvoiceHandler(req: Request, res: Response) {
 // =========================================================================
 export async function updateInvoicePaymentHandler(req: Request, res: Response) {
   try {
+    if (!hasRequestPermission(req.user, 'invoices.reconcile')) {
+      return res.status(403).json({
+        success: false,
+        data: null,
+        message: 'Bạn không có quyền ghi nhận thanh toán/đối soát (cần quyền invoices.reconcile).',
+      });
+    }
+
     const idempotencyKey = extractIdempotencyKeyHeader(req.headers['idempotency-key']);
 
     const invoiceId = parsePositiveInt(req.params.id);
@@ -293,6 +325,28 @@ export async function updateInvoicePaymentHandler(req: Request, res: Response) {
           },
         });
 
+        await writeAuditLog(
+          {
+            ...buildAuditContextFromRequest(req),
+            action: 'INVOICE_PAYMENT_RECORD',
+            entityType: 'Invoice',
+            entityId: invoiceId,
+            severity: AuditSeverity.WARNING,
+            beforeData: {
+              status: invoice.status,
+              paidAmount: String(invoice.paidAmount),
+            },
+            afterData: {
+              status: updatedInvoice.status,
+              paidAmount: String(updatedInvoice.paidAmount),
+              paymentIncrement: String(paymentIncrement),
+              paymentMethod,
+              transactionCode: transactionCode || null,
+            },
+          },
+          tx
+        );
+
         return {
           statusCode: 200,
           body: {
@@ -343,7 +397,7 @@ export async function updateInvoicePaymentHandler(req: Request, res: Response) {
               actorUserId: actingUserId,
               targetPathByRole: {
                 ADMIN: '/dashboard',
-                BQL: '/billing',
+                STAFF: '/billing',
                 RESIDENT: '/resident/invoices',
               },
             }

@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { Role } from '@prisma/client';
 import prisma from '../../../database/prisma';
+import { hasRequestPermission } from '../../../common/middleware/auth';
 import { sanitizeForLog } from '../../../common/middleware/error-handler';
 import { parsePaginationParams, parsePositiveInt } from '../../../common/utils/validation';
 
@@ -78,15 +79,11 @@ export async function listFeedbackHandler(req: Request, res: Response) {
   try {
     const currentUser = req.user!;
 
-    if (
-      currentUser.role !== Role.RESIDENT &&
-      currentUser.role !== Role.BQL &&
-      currentUser.role !== Role.ADMIN
-    ) {
+    if (!hasRequestPermission(currentUser, 'feedback.view')) {
       return res.status(403).json({
         success: false,
         data: null,
-        message: 'Tài khoản Thợ kỹ thuật không có quyền truy cập hòm thư góp ý/phản ánh.',
+        message: 'Bạn không có quyền truy cập hòm thư góp ý/phản ánh.',
       });
     }
 
@@ -117,7 +114,7 @@ export async function listFeedbackHandler(req: Request, res: Response) {
           where.roomId = parsedRoomFilter;
         }
       }
-    } else if (currentUser.role === Role.ADMIN || currentUser.role === Role.BQL) {
+    } else {
       if (parsedResidentFilter !== null) {
         where.residentId = parsedResidentFilter;
       }
@@ -187,15 +184,11 @@ export async function getFeedbackDetailHandler(req: Request, res: Response) {
   try {
     const currentUser = req.user!;
 
-    if (
-      currentUser.role !== Role.RESIDENT &&
-      currentUser.role !== Role.BQL &&
-      currentUser.role !== Role.ADMIN
-    ) {
+    if (!hasRequestPermission(currentUser, 'feedback.view')) {
       return res.status(403).json({
         success: false,
         data: null,
-        message: 'Tài khoản Thợ kỹ thuật không có quyền truy cập hòm thư góp ý/phản ánh.',
+        message: 'Bạn không có quyền truy cập hòm thư góp ý/phản ánh.',
       });
     }
 

@@ -7,8 +7,8 @@ interface CreateStaffFormCardProps {
   setPassword: (v: string) => void;
   fullName: string;
   setFullName: (v: string) => void;
-  role: 'BQL' | 'TECHNICIAN';
-  setRole: (v: 'BQL' | 'TECHNICIAN') => void;
+  role: 'RECEPTION' | 'TECHNICAL';
+  setRole: (v: 'RECEPTION' | 'TECHNICAL') => void;
   loading: boolean;
   createMsg: { type: 'success' | 'error'; text: string } | null;
   onSubmit: (e: React.FormEvent) => void;
@@ -109,10 +109,10 @@ export const CreateStaffFormCard: React.FC<CreateStaffFormCardProps> = ({
           id="staff-role"
           className="w-full min-h-[44px] border rounded px-3 py-2 text-sm bg-white outline-none focus:ring-1 focus:ring-indigo-500"
           value={role}
-          onChange={(e) => setRole(e.target.value as 'BQL' | 'TECHNICIAN')}
+          onChange={(e) => setRole(e.target.value as 'RECEPTION' | 'TECHNICAL')}
         >
-          <option value="BQL">Ban Quản Lý (BQL)</option>
-          <option value="TECHNICIAN">Kỹ thuật viên</option>
+          <option value="RECEPTION">Lễ tân & CSKH (STAFF/RECEPTION)</option>
+          <option value="TECHNICAL">Kỹ thuật viên (STAFF/TECHNICAL)</option>
         </select>
       </div>
 

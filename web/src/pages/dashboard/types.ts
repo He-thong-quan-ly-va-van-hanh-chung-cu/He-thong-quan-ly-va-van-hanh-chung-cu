@@ -39,10 +39,14 @@ export interface AdminSystemSummary {
   inactiveUsers: number;
   byRole: {
     ADMIN: number;
-    BQL: number;
-    TECHNICIAN: number;
+    STAFF?: number;
+    BQT?: number;
+    BQL?: number;
+    TECHNICIAN?: number;
     RESIDENT: number;
   };
+  byDepartment?: Record<string, number>;
+  unassignedStaffCount?: number;
   pendingResidents: number;
   recentUsers: Array<{
     id: number;

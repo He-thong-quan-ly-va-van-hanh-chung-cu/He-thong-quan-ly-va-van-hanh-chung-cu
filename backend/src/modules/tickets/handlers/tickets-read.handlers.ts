@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { Role } from '@prisma/client';
 import prisma from '../../../database/prisma';
+import { hasRequestPermission } from '../../../common/middleware/auth';
 import { sanitizeForLog } from '../../../common/middleware/error-handler';
 import { parsePaginationParams, parsePositiveInt } from '../../../common/utils/validation';
 import {
@@ -17,21 +18,13 @@ export async function getMyTicketsHandler(req: Request, res: Response) {
   try {
     const currentUser = req.user!;
 
-    if (currentUser.role === Role.TECHNICIAN) {
-      return res.status(403).json({
-        success: false,
-        data: null,
-        message: 'API này chỉ dành cho Cư dân. Thợ kỹ thuật vui lòng truy cập danh sách công việc được phân công (/api/technician/tickets).',
-      });
-    }
-
     let targetResidentId: number;
 
     // BẢO MẬT: Cư dân chỉ được xem phiếu của mình, không được dùng query residentId để xem của người khác
     if (currentUser.role === Role.RESIDENT) {
       targetResidentId = currentUser.id;
-    } else {
-      // BQL hoặc Admin có thể tra cứu theo residentId nếu truyền
+    } else if (hasRequestPermission(currentUser, 'tickets.view_all')) {
+      // Nhân sự có quyền tickets.view_all có thể tra cứu theo residentId nếu truyền
       if (req.query.residentId !== undefined && req.query.residentId !== '') {
         const parsedQueryResident = parsePositiveInt(req.query.residentId);
         if (!parsedQueryResident) {
@@ -41,6 +34,12 @@ export async function getMyTicketsHandler(req: Request, res: Response) {
       } else {
         targetResidentId = currentUser.id;
       }
+    } else {
+      return res.status(403).json({
+        success: false,
+        data: null,
+        message: 'Bạn không có quyền truy cập danh sách phiếu sự cố cá nhân này.',
+      });
     }
 
     const { status, page = '1', limit = '20' } = req.query;

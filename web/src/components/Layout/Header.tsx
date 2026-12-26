@@ -29,17 +29,17 @@ const ACTOR_META: Record<
     activeClass: 'bg-rose-600 text-white border-rose-600 shadow-sm shadow-rose-600/25',
     dotColor: 'bg-emerald-400',
   },
-  BQL: {
+  STAFF: {
     name: 'Ban quản lý',
-    shortDesc: 'Ban quản lý tòa nhà',
+    shortDesc: 'Nhân viên Ban quản lý',
     activeClass: 'bg-indigo-600 text-white border-indigo-600 shadow-sm shadow-indigo-600/25',
     dotColor: 'bg-emerald-400',
   },
-  TECHNICIAN: {
-    name: 'Kỹ thuật',
-    shortDesc: 'Kỹ thuật viên',
-    activeClass: 'bg-emerald-600 text-white border-emerald-600 shadow-sm shadow-emerald-600/25',
-    dotColor: 'bg-lime-300',
+  BQT: {
+    name: 'Ban quản trị',
+    shortDesc: 'Ban quản trị giám sát',
+    activeClass: 'bg-amber-600 text-white border-amber-600 shadow-sm shadow-amber-600/25',
+    dotColor: 'bg-emerald-300',
   },
   RESIDENT: {
     name: 'Cư dân',
@@ -62,7 +62,7 @@ function renderActorIcon(role: AppRole) {
           />
         </svg>
       );
-    case 'BQL':
+    case 'STAFF':
       return (
         <svg className="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path
@@ -73,16 +73,21 @@ function renderActorIcon(role: AppRole) {
           />
         </svg>
       );
-    case 'TECHNICIAN':
+    case 'BQT':
       return (
         <svg className="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path
             strokeLinecap="round"
             strokeLinejoin="round"
             strokeWidth="2"
-            d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"
+            d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"
           />
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeWidth="2"
+            d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"
+          />
         </svg>
       );
     case 'RESIDENT':
@@ -177,13 +182,13 @@ export const Header: React.FC<HeaderProps> = ({
     );
     activeBtn?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
   }, [isTestMode, effectiveHighlightedRole]);
-  const headerTheme = getActorTheme(effectiveHighlightedRole ?? displayRole);
+  const headerTheme = getActorTheme(effectiveHighlightedRole ?? displayRole, activeUser?.department ?? null);
   const topLeftActorRole: AppRole | null =
     activeRole && WEB_PORTAL_ROLES.includes(activeRole) ? activeRole : null;
   const topLeftIconBg: Record<AppRole, string> = {
     ADMIN: 'bg-rose-600 shadow-rose-600/25',
-    BQL: 'bg-indigo-600 shadow-indigo-600/25',
-    TECHNICIAN: 'bg-emerald-600 shadow-emerald-600/25',
+    STAFF: activeUser?.department === 'TECHNICAL' ? 'bg-emerald-600 shadow-emerald-600/25' : 'bg-indigo-600 shadow-indigo-600/25',
+    BQT: 'bg-amber-600 shadow-amber-600/25',
     RESIDENT: 'bg-sky-600 shadow-sky-600/25',
   };
 
@@ -310,13 +315,15 @@ export const Header: React.FC<HeaderProps> = ({
             <p className="hidden sm:block text-[11px] text-slate-500 font-medium truncate">
               {displayRole === 'RESIDENT'
                 ? 'Cổng thông tin & tiện ích dành cho Cư dân'
-                : displayRole === 'TECHNICIAN'
+                : displayRole === 'STAFF' && activeUser?.department === 'TECHNICAL'
                 ? 'Không gian tiếp nhận & xử lý bảo trì kỹ thuật'
                 : displayRole === 'ADMIN'
-                ? 'Cổng quản trị tài khoản & phân quyền hệ thống'
-                : displayRole === 'BQL'
-                ? 'Trung tâm điều hành & quản lý chung cư'
-                : 'Chọn vai trò để đăng nhập & làm việc'}
+                ? 'Cổng quản trị nhân sự, phân quyền & cấu hình hệ thống'
+                : displayRole === 'BQT'
+                ? 'Cổng giám sát Ban quản trị (chế độ chỉ đọc)'
+                : displayRole === 'STAFF'
+                ? `Trung tâm điều hành · ${getRoleDisplayName('STAFF', activeUser?.department)}`
+                : 'Đăng nhập để làm việc'}
             </p>
           </div>
         </div>
@@ -376,6 +383,17 @@ export const Header: React.FC<HeaderProps> = ({
           )}
         </div>
       </div>
+
+      {/* Cảnh báo khi tài khoản STAFF chưa được phân phòng ban (UNASSIGNED) */}
+      {variant === 'app' && activeUser?.role === 'STAFF' && activeUser?.department === 'UNASSIGNED' && (
+        <div
+          role="alert"
+          data-testid="unassigned-staff-banner"
+          className="px-4 py-2 bg-amber-50 border-t border-amber-200 text-amber-900 text-xs font-medium"
+        >
+          Tài khoản của bạn chưa được phân phòng ban (UNASSIGNED). Vui lòng liên hệ Quản trị viên để được gán bộ phận và cấp quyền làm việc.
+        </div>
+      )}
 
       {/* Thanh điều hướng 4 Actor cho Tablet/Mobile (< xl), chỉ hiển thị ở chế độ DEMO */}
       {isTestMode && (

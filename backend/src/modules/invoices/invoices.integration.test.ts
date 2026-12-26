@@ -6,7 +6,7 @@
 //           sinh mã VietQR và khóa chống Race Condition (SELECT ... FOR UPDATE).
 // =========================================================================
 import jwt from 'jsonwebtoken';
-import { Role, InvoiceStatus, PaymentMethod, Prisma } from '@prisma/client';
+import { Role, StaffDepartment, InvoiceStatus, PaymentMethod, Prisma } from '@prisma/client';
 import invoicesRouter from './invoices.controller';
 import { getJwtSecret } from '../../common/middleware/auth';
 import { ResourceTracker } from '../../test/integration-setup';
@@ -168,7 +168,8 @@ export async function runInvoicesIntegrationTests(
         password: '$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy',
         fullName: 'Cán Bộ BQL Test',
         email: `bql_${RUN_KEY}@building.test`,
-        role: Role.BQL,
+        role: Role.STAFF,
+        department: StaffDepartment.ACCOUNTING,
         isApproved: true,
       },
     });

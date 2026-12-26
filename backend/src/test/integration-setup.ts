@@ -204,14 +204,44 @@ export class ResourceTracker {
       }
     }
 
-    // 5.5 Xóa IdempotencyRecord gắn với các User đã tạo
-    if (this.userIds.length > 0 && typeof prisma.idempotencyRecord?.deleteMany === 'function') {
-      try {
-        await prisma.idempotencyRecord.deleteMany({
-          where: { userId: { in: this.userIds } },
-        });
-      } catch (err: any) {
-        failed.push({ type: 'IdempotencyRecord', id: 'batch', error: err.message });
+    // 5.5 Xóa IdempotencyRecord, UserSession, UserPermissionOverride, StaffProfile gắn với các User đã tạo
+    // (KHÔNG bao giờ xóa AuditLog vì AuditLog là bảng append-only bị REVOKE DELETE ở DB!)
+    if (this.userIds.length > 0) {
+      if (typeof prisma.idempotencyRecord?.deleteMany === 'function') {
+        try {
+          await prisma.idempotencyRecord.deleteMany({
+            where: { userId: { in: this.userIds } },
+          });
+        } catch (err: any) {
+          failed.push({ type: 'IdempotencyRecord', id: 'batch', error: err.message });
+        }
+      }
+      if (typeof prisma.userSession?.deleteMany === 'function') {
+        try {
+          await prisma.userSession.deleteMany({
+            where: { userId: { in: this.userIds } },
+          });
+        } catch (err: any) {
+          failed.push({ type: 'UserSession', id: 'batch', error: err.message });
+        }
+      }
+      if (typeof prisma.userPermissionOverride?.deleteMany === 'function') {
+        try {
+          await prisma.userPermissionOverride.deleteMany({
+            where: { OR: [{ userId: { in: this.userIds } }, { grantedById: { in: this.userIds } }] },
+          });
+        } catch (err: any) {
+          failed.push({ type: 'UserPermissionOverride', id: 'batch', error: err.message });
+        }
+      }
+      if (typeof prisma.staffProfile?.deleteMany === 'function') {
+        try {
+          await prisma.staffProfile.deleteMany({
+            where: { userId: { in: this.userIds } },
+          });
+        } catch (err: any) {
+          failed.push({ type: 'StaffProfile', id: 'batch', error: err.message });
+        }
       }
     }
 
@@ -225,6 +255,15 @@ export class ResourceTracker {
           try {
             if (typeof prisma.idempotencyRecord?.deleteMany === 'function') {
               await prisma.idempotencyRecord.deleteMany({ where: { userId: id } });
+            }
+            if (typeof prisma.userSession?.deleteMany === 'function') {
+              await prisma.userSession.deleteMany({ where: { userId: id } });
+            }
+            if (typeof prisma.userPermissionOverride?.deleteMany === 'function') {
+              await prisma.userPermissionOverride.deleteMany({ where: { OR: [{ userId: id }, { grantedById: id }] } });
+            }
+            if (typeof prisma.staffProfile?.deleteMany === 'function') {
+              await prisma.staffProfile.deleteMany({ where: { userId: id } });
             }
             if (typeof prisma.mediaAsset?.deleteMany === 'function') {
               await prisma.mediaAsset.deleteMany({ where: { OR: [{ uploaderId: id }, { ticket: { residentId: id } }] } });

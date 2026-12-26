@@ -6,7 +6,7 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
-import { Role } from '@prisma/client';
+import { Role, StaffDepartment } from '@prisma/client';
 import { DATASET_CONFIG } from '../../config/dataset.config';
 import { PRNG } from '../utils/random';
 import type { GeneratedRoom } from './room.generator';
@@ -124,9 +124,14 @@ export function generateNotifications(
     throw new Error('Danh sách Room đầu vào rỗng hoặc không hợp lệ.');
   }
 
-  const managers = users.filter((u) => u.role === Role.ADMIN || u.role === Role.BQL);
+  const managers = users.filter(
+    (u) =>
+      u.role === Role.ADMIN ||
+      (u.role === Role.STAFF &&
+        (u.department === StaffDepartment.RECEPTION || u.department === StaffDepartment.OPERATIONS))
+  );
   if (managers.length === 0) {
-    throw new Error('Không tìm thấy User nào có vai trò ADMIN hoặc BQL để tạo thông báo.');
+    throw new Error('Không tìm thấy User nào có vai trò ADMIN hoặc nhân sự BQL (RECEPTION/OPERATIONS) để tạo thông báo.');
   }
 
   // 2. Kiểm tra options
@@ -153,7 +158,12 @@ export function generateNotifications(
   const BASE_YEAR = 2026;
   const BASE_MONTH = 9; // Tháng 10 (0-indexed)
 
-  const primaryBql = users.find((u) => u.role === Role.BQL) ?? managers[0];
+  const primaryBql =
+    users.find(
+      (u) =>
+        u.role === Role.STAFF &&
+        (u.department === StaffDepartment.RECEPTION || u.department === StaffDepartment.OPERATIONS)
+    ) ?? managers[0];
   const techNotifCount = count >= 10 ? 5 : 0;
 
   const notifications: GeneratedNotification[] = [];

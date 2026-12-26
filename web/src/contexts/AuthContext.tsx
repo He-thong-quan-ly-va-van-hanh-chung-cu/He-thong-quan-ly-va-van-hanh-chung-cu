@@ -7,6 +7,8 @@ import {
   clearAuthSession,
   getAuthSnapshot,
   getRootRedirectPath,
+  hasPermission as checkUserPermission,
+  hasAnyPermission as checkUserAnyPermission,
   logoutAllTestSessions,
   logoutSession,
   logoutSlotSession,
@@ -69,6 +71,9 @@ export interface AuthContextValue {
   clearActiveSession: () => void;
   rememberActorPath: (role: AppRole, pathWithSearch: string) => void;
   getActorDestinationPath: (role: AppRole) => string;
+  hasPermission: (permissionKey: string) => boolean;
+  hasAnyPermission: (permissionKeys: string[]) => boolean;
+  refreshProfile: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -151,7 +156,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const enterDemoMode = useCallback(
     (
       sessions: Partial<Record<AppRole, { token: string; user: StoredUser }>>,
-      defaultActor: AppRole = 'BQL'
+      defaultActor: AppRole = 'STAFF'
     ): { ok: boolean; error?: string } => {
       lastPathsRef.current = {};
       const res = activateDemoSessions(sessions, defaultActor);
@@ -291,6 +296,37 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [actorSlots]
   );
 
+  const hasPermission = useCallback(
+    (permissionKey: string) => checkUserPermission(snapshot.activeUser, permissionKey),
+    [snapshot.activeUser]
+  );
+
+  const hasAnyPermission = useCallback(
+    (permissionKeys: string[]) => checkUserAnyPermission(snapshot.activeUser, permissionKeys),
+    [snapshot.activeUser]
+  );
+
+  const refreshProfile = useCallback(async () => {
+    const token = snapshot.activeToken;
+    if (!token) return;
+    try {
+      const res = (await axiosClient.get('/api/auth/me', {
+        _skipSessionInvalidation: true,
+      } as Record<string, unknown>)) as unknown as { success?: boolean; data?: StoredUser };
+      if (res?.success && res.data && res.data.role) {
+        if (mode === 'test') {
+          const slotRole = snapshot.activeActor ?? res.data.role;
+          setSlotAuthSession(slotRole, token, res.data, { activate: true, mode: 'test' });
+        } else {
+          setAuthSession(token, res.data, 'real');
+        }
+        refreshSnapshot();
+      }
+    } catch {
+      // Keep current snapshot if refresh fails transiently
+    }
+  }, [mode, refreshSnapshot, snapshot.activeActor, snapshot.activeToken]);
+
   const value: AuthContextValue = useMemo(
     () => ({
       mode,
@@ -317,11 +353,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       clearActiveSession,
       rememberActorPath,
       getActorDestinationPath,
+      hasPermission,
+      hasAnyPermission,
+      refreshProfile,
     }),
     [
       actorSlots,
       clearActiveSession,
       getActorDestinationPath,
+      hasAnyPermission,
+      hasPermission,
       isSwitchingActor,
       loggedInCount,
       loginIntoSession,
@@ -331,6 +372,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       logoutSlot,
       mode,
       modeConfig,
+      refreshProfile,
       rememberActorPath,
       snapshot.activeActor,
       snapshot.activeToken,
