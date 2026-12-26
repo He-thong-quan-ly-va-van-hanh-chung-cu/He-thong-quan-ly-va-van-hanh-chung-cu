@@ -21,8 +21,8 @@ import {
 } from '../src/utils/mediaUpload.ts';
 
 describe('Prompt 5/10 — Apartments, Resident Lifecycle, Households, Vehicles & Documents', () => {
-  it('P5-01: MENU_ITEMS chứa đủ 6 mục mới (31 tổng = 24 nhân sự + 7 cư dân) với đúng permission', () => {
-    assert.strictEqual(MENU_ITEMS.length, 31);
+  it('P5-01: MENU_ITEMS chứa đủ 6 mục mới của Prompt 5 (tối thiểu 31 mục) với đúng permission', () => {
+    assert(MENU_ITEMS.length >= 31);
     const byPath = new Map(MENU_ITEMS.map((m) => [m.path, m]));
     for (const p of ['/rooms', '/households', '/vehicles', '/documents', '/resident/apartment', '/resident/documents']) {
       assert(byPath.has(p), `Thiếu menu item cho ${p}`);

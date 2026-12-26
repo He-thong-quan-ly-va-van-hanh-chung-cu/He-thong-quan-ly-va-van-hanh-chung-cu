@@ -70,9 +70,9 @@ flowchart LR
   - Xây dựng UI `/finance/{tariffs,debt,expenses,budgets,periods}`, `/meters` và nâng cấp `/billing` + `/resident/invoices`.
 - **Definition of Done:** Kiểm thử Decimal precision, Maker-Checker (tự duyệt bị 403), khóa kỳ kế toán, không xóa cứng giao dịch, liên kết `TicketQuote APPROVED → InvoiceLineItem` PASS trên PG 16.
 
-### Prompt 5 — Apartments, Residents Lifecycle, Households, Vehicles & Documents *(ĐÃ TRIỂN KHAI — CHỜ CI PG 16)*
+### Prompt 5 — Apartments, Residents Lifecycle, Households, Vehicles & Documents *(HOÀN TẤT — CI RUN `52008523713` 4/4 GREEN)*
 - **Phụ thuộc:** Prompt 2.
-- **Trạng thái:** Đã triển khai migration #4 `20261228000000_apartments_households_vehicles_documents` (**33 bảng**, **32 sequences**, **37 CHECK constraints**, **104 mã quyền**), `rooms.occupancy.service.ts` (sửa `DEF-12`), soft archive `Room` với 6 blockers + restore, UI tạo/sửa/archive/restore căn hộ & duyệt/thu hồi cư dân (`DEF-07`), `HouseholdMember`, `Vehicle` (unique `activeNormalizedPlate` + `PER_VEHICLE` batch billing), `BuildingDocument` (`DRAFT`/`PUBLISHED`/`ARCHIVED`, versioning, Signed URL PDF `raw`), cổng cư dân `/resident/apartment` & `/resident/documents` (**31 mục menu**), Dataset sync, **14** backend unit suites, **12** PG 16 integration suites, **14** web test suites.
+- **Trạng thái:** Đã hoàn tất và xác minh xanh 4/4 jobs trên GitHub Actions CI run `52008523713` (`49ece46324796ca4d7e73164bfa92ad78c2e60ce`, **578 PASS | 0 FAIL**): migration #4 `20261228000000_apartments_households_vehicles_documents` (**33 bảng**, **32 sequences**, **37 CHECK constraints**, **104 mã quyền**), `rooms.occupancy.service.ts` (sửa `DEF-12`), soft archive `Room` với 6 blockers + restore, UI tạo/sửa/archive/restore căn hộ & duyệt/thu hồi cư dân (`DEF-07`), `HouseholdMember`, `Vehicle` (unique `activeNormalizedPlate` + `PER_VEHICLE` batch billing), `BuildingDocument` (`DRAFT`/`PUBLISHED`/`ARCHIVED`, versioning, Signed URL PDF `raw`), cổng cư dân `/resident/apartment` & `/resident/documents`.
 - **Phạm vi (DB Migration #4):**
   - Mở rộng `Room` (loại phòng, archive mềm) và hoàn thiện UI bị thiếu (`DEF-07`): **tạo căn hộ mới**, **duyệt/thu hồi cư dân tự đăng ký**.
   - Sửa `DEF-12`: vô hiệu hóa cư dân cuối cùng đồng bộ lại `Room.status`; đếm `residentCount` lọc đủ `isActive: true`.
@@ -80,8 +80,9 @@ flowchart LR
   - Cập nhật UI `/rooms`, `/residents`, `/households`, `/vehicles`, `/documents`, `/resident/apartment`, `/resident/documents`.
 - **Definition of Done:** Vòng đời cư dân tự đăng ký → duyệt → gán phòng → thêm thành viên/xe → chuyển đi/khóa đồng bộ trạng thái phòng hoàn chỉnh và có tests.
 
-### Prompt 6 — Assets, Preventive Maintenance, Inventory, Vendors & Contracts
-- **Phụ thuộc:** Prompt 3, Prompt 4.
+### Prompt 6 — Assets, Preventive Maintenance, Inventory, Vendors & Contracts *(ĐÃ TRIỂN KHAI — CHỜ CI PG 16)*
+- **Phụ thuộc:** Prompt 3, Prompt 4, Prompt 5.
+- **Trạng thái:** Đã triển khai **Phase 0A** (`Room → Vehicle` deadlock fix trong `vehicles.controller.ts`), **Phase 0B** (UTC `effectiveFrom`/`effectiveTo` enforcement cho `BuildingDocument` trên `/api/documents` và `/api/media/access`), Migration #5 `20261229000000_assets_maintenance_inventory_vendors_contracts` (**42 bảng**, **41 sequences**, **47 CHECK constraints**, **125 mã quyền**), Option B `WorkOrder` (không tạo `RESIDENT` giả), `BuildingConfig.timezone = 'Asia/Ho_Chi_Minh'`, `StockTransaction` sổ cái bất biến (`FOR UPDATE` + `REVOKE UPDATE, TRUNCATE` trên `test_app_user`), `Contract` Maker-Checker & `ContractExpiryReminder` (`INTERNAL_CONTRACTS`), liên kết `ExpenseVoucher.{vendorId, contractId}`, **36 mục menu** (`29` nhân sự + `7` cư dân), 5 trang Web mới, `operations.generator.ts` / `operations.check.ts`, **18** backend unit suites, **13** PG 16 integration suites, **15** web suites, **9** dataset suites.
 - **Phạm vi (DB Migration #5):**
   - Thêm `Asset`, `PreventiveMaintenancePlan`, `PreventiveMaintenanceRun` (phát hiện lỗi tự sinh `Ticket` Work Order nội bộ), `InventoryItem`, `StockTransaction` (nhập/xuất gắn Work Order, CHECK chống âm kho), `Vendor`, `Contract` (cảnh báo hết hạn 30/60 ngày, gắn với `ExpenseVoucher`).
   - UI `/assets`, `/maintenance`, `/inventory`, `/vendors`, `/contracts`.

@@ -9,7 +9,7 @@ export const MEDIA_ENDPOINT_PATHS = {
 } as const;
 
 export type MediaResourceType = 'image' | 'video' | 'raw';
-export type MediaPurpose = 'tickets' | 'materials' | 'announcements' | 'utility_readings' | 'documents';
+export type MediaPurpose = 'tickets' | 'materials' | 'announcements' | 'utility_readings' | 'documents' | 'assets';
 export type UploadStage = 'idle' | 'signing' | 'uploading' | 'confirming' | 'confirmed' | 'error';
 
 export const WEB_MEDIA_LIMITS: Record<MediaResourceType, number> = {

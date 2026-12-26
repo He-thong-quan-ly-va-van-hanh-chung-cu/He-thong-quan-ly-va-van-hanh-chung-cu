@@ -174,10 +174,27 @@ Bảng kỹ thuật của `schema.prisma` dùng để lưu `Idempotency-Key` cho
 ---
 
 ## 10. THỰC THỂ NGHIỆP VỤ PROMPT 5 (KHÔNG DO DATASET LEGACY SINH SẴN)
-Từ Prompt 5/10, `schema.prisma` có tổng cộng **33 bảng** (32 sequences, 37 CHECK constraints). Ba model nghiệp vụ mới phục vụ vòng đời căn hộ được vận hành qua API & kiểm thử tích hợp PostgreSQL 16 (chưa sinh tự động bởi Dataset legacy 8 models):
+Từ Prompt 5/10, bổ sung 3 model nghiệp vụ phục vụ vòng đời căn hộ được vận hành qua API & kiểm thử tích hợp PostgreSQL 16 (chưa sinh tự động bởi Dataset legacy 8 models):
 
 | Thực thể | Ràng buộc cốt lõi | Quy tắc Dataset |
 | :--- | :--- | :--- |
 | `HouseholdMember` | `activeLinkedUserKey @unique` (chống 1 tài khoản gắn nhiều hồ sơ đang hoạt động), FK `roomId` $\rightarrow$ `Room.id`, `linkedUserId` $\rightarrow$ `User.id`, không lưu CCCD/ngày sinh thừa. | `0` bản ghi mặc định |
 | `Vehicle` | `activeNormalizedPlate @unique` (chỉ khóa biển số khi `PENDING_APPROVAL`/`APPROVED`, cho phép đăng ký lại sau `REJECTED`/`REVOKED`), FK `roomId` $\rightarrow$ `Room.id`. | `0` bản ghi mặc định |
 | `BuildingDocument` | Lifecycle `DRAFT` $\rightarrow$ `PUBLISHED` $\rightarrow$ `ARCHIVED`, `visibility` (`RESIDENTS`/`STAFF_ONLY`), `previousVersionId` self-relation versioning, `mediaAssetId` (PDF `raw`/ảnh `authenticated`). | `0` bản ghi mặc định |
+
+---
+
+## 11. THỰC THỂ NGHIỆP VỤ PROMPT 6 (OPERATIONS GENERATOR ĐỘC LẬP)
+Từ Prompt 6/10, `schema.prisma` có tổng cộng **42 bảng** (41 sequences, 47 CHECK constraints). Bổ sung 9 model vận hành tòa nhà (8 model có generator & check độc lập tại `seed/generators/operations.generator.ts` và `validation/checks/operations.check.ts`; `ContractExpiryReminder` phát sinh idempotent khi chạy dispatch cảnh báo):
+
+| Thực thể | Ràng buộc cốt lõi / CHECK constraint | Quy tắc Dataset (Operations Generator) |
+| :--- | :--- | :--- |
+| `Vendor` | `vendorCode @unique`, `normalizedTaxCode @unique`, `Vendor_valid_check` | 3 nhà cung cấp giả lập (`phone = null`, email `@example.invalid`, 1 `INACTIVE`) |
+| `Asset` | `assetCode @unique`, `Asset_location_and_price_check` (`APARTMENT` vs `COMMON_AREA`, `RETIRED` bắt buộc có `retiredAt`) | 4 tài sản (`2 COMMON_AREA`, `1 APARTMENT`, `1 RETIRED` không có PM Plan `ACTIVE`) |
+| `PreventiveMaintenancePlan` | `PreventiveMaintenancePlan_valid_check` (`intervalValue >= 1`, `endDate >= startDate`) | 3 kế hoạch (`2 ACTIVE`, `1 ARCHIVED` gắn tài sản `RETIRED`) |
+| `WorkOrder` | `workOrderNumber @unique`, `WorkOrder_valid_check` (tách biệt khỏi `Ticket`, không tạo `RESIDENT` giả) | 2 WorkOrders (`1 COMPLETED`, `1 IN_PROGRESS`) |
+| `PreventiveMaintenanceRun` | `@@unique([planId, scheduledFor])`, `workOrderId @unique`, `PreventiveMaintenanceRun_dates_check` | 2 đợt bảo trì ánh xạ 1:1 với `WorkOrder` |
+| `InventoryItem` | `sku @unique`, `InventoryItem_stock_non_negative_check` (`Decimal(12,3)`, `>= 0`) | 2 vật tư (`1` đủ tồn, `1` dưới tồn tối thiểu) |
+| `StockTransaction` | `idempotencyKey @unique`, `StockTransaction_valid_check` (sổ cái bất biến; `REVOKE UPDATE, TRUNCATE` trên `test_app_user`) | 5 giao dịch (`RECEIPT`, `ISSUE`, `RETURN`, `ADJUSTMENT`) khớp chính xác `quantityOnHand` |
+| `Contract` | `contractNumber @unique`, `Contract_dates_and_value_check`, `Contract_maker_checker_check`, `Contract_termination_check` | 2 hợp đồng (`1 ACTIVE` với `approvedById !== createdById`, `1 PENDING_APPROVAL`) |
+| `ContractExpiryReminder` | `@@unique([contractId, reminderType])`, `recipientScope = 'INTERNAL_CONTRACTS'` (cấm `RESIDENT`) | `0` bản ghi mặc định (kiểm chứng qua Suite 13 PG 16) |

@@ -78,6 +78,21 @@ const VehiclesPage = React.lazy(() =>
 const DocumentsPage = React.lazy(() =>
   import('../pages/documents/DocumentsPage').then((m) => ({ default: m.DocumentsPage }))
 );
+const AssetsPage = React.lazy(() =>
+  import('../pages/assets/AssetsPage').then((m) => ({ default: m.AssetsPage }))
+);
+const MaintenancePage = React.lazy(() =>
+  import('../pages/maintenance/MaintenancePage').then((m) => ({ default: m.MaintenancePage }))
+);
+const InventoryPage = React.lazy(() =>
+  import('../pages/inventory/InventoryPage').then((m) => ({ default: m.InventoryPage }))
+);
+const VendorsPage = React.lazy(() =>
+  import('../pages/vendors/VendorsPage').then((m) => ({ default: m.VendorsPage }))
+);
+const ContractsPage = React.lazy(() =>
+  import('../pages/contracts/ContractsPage').then((m) => ({ default: m.ContractsPage }))
+);
 const EmergencyCenterPage = React.lazy(() =>
   import('../pages/EmergencyCenterPage').then((m) => ({ default: m.EmergencyCenterPage }))
 );
@@ -233,6 +248,58 @@ export const AppRoutes: React.FC = () => {
             }
           >
             <Route path="/documents" element={<DocumentsPage />} />
+          </Route>
+
+          {/* Tài sản, Bảo trì định kỳ, Kho, Nhà cung cấp & Hợp đồng (Prompt 6/10) */}
+          <Route
+            element={
+              <RequirePermission
+                allowedRoles={['ADMIN', 'STAFF', 'BQT']}
+                requiredAnyPermissions={['assets.view', 'assets.create', 'assets.update']}
+              />
+            }
+          >
+            <Route path="/assets" element={<AssetsPage />} />
+          </Route>
+          <Route
+            element={
+              <RequirePermission
+                allowedRoles={['ADMIN', 'STAFF', 'BQT']}
+                requiredAnyPermissions={['maintenance.view', 'maintenance.manage', 'maintenance.execute']}
+              />
+            }
+          >
+            <Route path="/maintenance" element={<MaintenancePage />} />
+          </Route>
+          <Route
+            element={
+              <RequirePermission
+                allowedRoles={['ADMIN', 'STAFF', 'BQT']}
+                requiredAnyPermissions={['inventory.view', 'inventory.manage', 'inventory.receipt', 'inventory.issue']}
+              />
+            }
+          >
+            <Route path="/inventory" element={<InventoryPage />} />
+          </Route>
+          <Route
+            element={
+              <RequirePermission
+                allowedRoles={['ADMIN', 'STAFF', 'BQT']}
+                requiredAnyPermissions={['vendors.view', 'vendors.manage']}
+              />
+            }
+          >
+            <Route path="/vendors" element={<VendorsPage />} />
+          </Route>
+          <Route
+            element={
+              <RequirePermission
+                allowedRoles={['ADMIN', 'STAFF', 'BQT']}
+                requiredAnyPermissions={['contracts.view', 'contracts.create', 'contracts.approve']}
+              />
+            }
+          >
+            <Route path="/contracts" element={<ContractsPage />} />
           </Route>
 
           {/* Trung tâm Cảnh báo Khẩn cấp (Prompt 3) */}

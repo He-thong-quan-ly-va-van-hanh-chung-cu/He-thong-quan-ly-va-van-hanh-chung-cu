@@ -13,7 +13,7 @@ import type { GeneratedTicket } from './ticket.generator';
  * Danh sách mục đích tải lên được whitelist toàn hệ thống
  * Nguồn chân lý: backend/src/modules/media/media.config.ts
  */
-export const WHITELISTED_MEDIA_PURPOSES = ['tickets', 'materials', 'announcements', 'utility_readings', 'documents'] as const;
+export const WHITELISTED_MEDIA_PURPOSES = ['tickets', 'materials', 'announcements', 'utility_readings', 'documents', 'assets'] as const;
 export type MediaPurpose = (typeof WHITELISTED_MEDIA_PURPOSES)[number];
 
 /**
@@ -26,6 +26,7 @@ export const MEDIA_PURPOSE_ROLE_PERMISSIONS: Record<MediaPurpose, Role[]> = {
   announcements: [Role.STAFF, Role.ADMIN],
   utility_readings: [Role.STAFF, Role.ADMIN],
   documents: [Role.ADMIN, Role.STAFF],
+  assets: [Role.ADMIN, Role.STAFF],
 };
 
 export const MEDIA_PURPOSE_DEPARTMENT_PERMISSIONS: Partial<Record<MediaPurpose, StaffDepartment[]>> = {
@@ -34,6 +35,7 @@ export const MEDIA_PURPOSE_DEPARTMENT_PERMISSIONS: Partial<Record<MediaPurpose, 
   announcements: [StaffDepartment.RECEPTION, StaffDepartment.OPERATIONS],
   utility_readings: [StaffDepartment.TECHNICAL],
   documents: [StaffDepartment.RECEPTION, StaffDepartment.OPERATIONS],
+  assets: [StaffDepartment.TECHNICAL, StaffDepartment.OPERATIONS],
 };
 
 /**
@@ -48,6 +50,7 @@ export const MEDIA_DELIVERY_TYPE_BY_PURPOSE: Record<MediaPurpose, 'upload' | 'au
   materials: 'authenticated',
   utility_readings: 'authenticated',
   documents: 'authenticated',
+  assets: 'authenticated',
 };
 
 /**

@@ -97,7 +97,9 @@ docker compose -f docker-compose.test.yml -p apartment-test ps
 Hệ thống quản lý phiên bản cơ sở dữ liệu qua thư mục chuẩn `src/database/migrations`:
 - `0_init`: Migration đường cơ sở (Baseline) bao gồm 5 Enums, 7 bảng nghiệp vụ (`Room`, `User`, `Ticket`, `Invoice`, `Payment`, `Feedback`, `Notification`), 15 indexes và 9 foreign keys.
 - `20261023000000_add_media_asset`: Migration gia tăng bổ sung bảng `MediaAsset`, các indexes và foreign keys.
-- `20261209000000_hardening_security_idempotency_constraints`: Migration gia cố bảo mật và toàn vẹn dữ liệu — bổ sung `User.isActive`, `User.tokenVersion`, `Feedback.repliedById`, `Notification.targetRoomId`, bảng `IdempotencyRecord` (nâng tổng cộng lên 9 Prisma models), cùng các `CHECK` constraints tài chính/trạng thái ở tầng PostgreSQL.
+- `20261209000000_hardening_security_idempotency_constraints`: Migration gia cố bảo mật và toàn vẹn dữ liệu — bổ sung `User.isActive`, `User.tokenVersion`, `Feedback.repliedById`, `Notification.targetRoomId`, bảng `IdempotencyRecord`, cùng các `CHECK` constraints tài chính/trạng thái ở tầng PostgreSQL.
+- `20261226000000_rbac_staff_org_sessions_audit_config` → `20261228000000_apartments_households_vehicles_documents`: RBAC/Sessions/AuditLog/BuildingConfig (P2), Unified Tickets/Quotes/EmergencyAlert (P3), Billing Core/Finance/Utility Meters (P4), Apartments/Households/Vehicles/Documents (P5).
+- `20261229000000_assets_maintenance_inventory_vendors_contracts`: Migration #5 (Prompt 6) — bổ sung **9 model mới** (`Vendor`, `Asset`, `PreventiveMaintenancePlan`, `WorkOrder`, `PreventiveMaintenanceRun`, `InventoryItem`, `StockTransaction`, `Contract`, `ContractExpiryReminder`), `BuildingConfig.timezone` (`Asia/Ho_Chi_Minh`), `MediaAsset.assetId` (`purpose: 'assets'`), `ExpenseVoucher.{vendorId, contractId}`, **10 CHECK constraints mới** (tổng **42 bảng, 41 sequences, 47 CHECK constraints, 125 mã quyền**). Lưu ý: trên CI/test role `test_app_user`, `AuditLog` bị thu hồi `UPDATE, DELETE, TRUNCATE` và `StockTransaction` bị thu hồi `UPDATE, TRUNCATE` (giữ `DELETE` chỉ để dọn fixture integration test).
 
 > [!IMPORTANT]
 > **Quy tắc an toàn sống còn:**
@@ -162,7 +164,7 @@ Unit tests không yêu cầu kết nối cơ sở dữ liệu thật (chạy ho�
 cd backend
 npm test
 ```
-*Kỳ vọng:* Toàn bộ các phân hệ (Tickets, Feedback, Invoices, Auth, Users, Rooms, Notifications, Media Upload), Global Error Handler và Test Harnesses đều đạt PASS 100%.
+*Kỳ vọng:* Toàn bộ **18** backend unit suites (gồm Tickets, Feedback, Invoices, Auth, Users, Rooms, Notifications, Media, RBAC, Emergency, Finance, Apartments Lifecycle, Assets, Maintenance, Inventory, Vendors/Contracts, Error Handler, Resource Tracker) đạt PASS 100%.
 
 ---
 

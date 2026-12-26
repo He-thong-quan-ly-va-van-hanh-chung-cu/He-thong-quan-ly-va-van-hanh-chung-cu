@@ -29,6 +29,9 @@ interface ExpenseVoucher {
   status: string;
   createdById: number;
   rejectionReason: string | null;
+  contractId?: number | null;
+  contract?: { id: number; contractNumber: string; status: string } | null;
+  vendor?: { id: number; vendorCode: string; legalName: string } | null;
 }
 
 export const ExpensesPage: React.FC = () => {
@@ -48,6 +51,7 @@ export const ExpensesPage: React.FC = () => {
   const [payeeName, setPayeeName] = useState('');
   const [description, setDescription] = useState('');
   const [amount, setAmount] = useState('');
+  const [contractId, setContractId] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
   const load = useCallback(async () => {
@@ -80,11 +84,13 @@ export const ExpensesPage: React.FC = () => {
         payeeName: payeeName.trim() || null,
         description: description.trim(),
         amount: Number(amount),
+        ...(contractId.trim() ? { contractId: Number(contractId) } : {}),
       });
       setNotice('Đã tạo bản nháp phiếu chi.');
       setPayeeName('');
       setDescription('');
       setAmount('');
+      setContractId('');
       await load();
     } catch (err: unknown) {
       setError((err as { message?: string })?.message || 'Không thể tạo phiếu chi.');
@@ -144,7 +150,11 @@ export const ExpensesPage: React.FC = () => {
                 <label className="block text-xs font-semibold text-slate-600 mb-1">Nội dung chi *</label>
                 <input required value={description} onChange={(e) => setDescription(e.target.value)} className="w-full min-h-[40px] border rounded-lg px-3 text-sm" />
               </div>
-              <div className="md:col-span-6 flex justify-end">
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">ID Hợp đồng (tùy chọn)</label>
+                <input type="number" min="1" value={contractId} onChange={(e) => setContractId(e.target.value)} placeholder="VD: 12" className="w-full min-h-[40px] border rounded-lg px-3 text-sm" />
+              </div>
+              <div className="md:col-span-5 flex justify-end">
                 <Button type="submit" variant="primary" isLoading={submitting}>
                   Tạo phiếu chi nháp
                 </Button>
@@ -182,6 +192,7 @@ export const ExpensesPage: React.FC = () => {
                       <td className="py-2.5 px-3 text-xs">
                         <div className="font-medium">{v.description}</div>
                         {v.payeeName && <div className="text-slate-500">Nhận: {v.payeeName}</div>}
+                        {v.contract && <div className="text-indigo-700 font-mono">HĐ: {v.contract.contractNumber} ({v.contract.status})</div>}
                       </td>
                       <td className="py-2.5 px-3 font-bold">{formatResidentMoney(v.amount)}</td>
                       <td className="py-2.5 px-3">

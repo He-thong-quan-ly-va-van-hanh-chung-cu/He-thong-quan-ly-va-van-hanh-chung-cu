@@ -34,7 +34,8 @@ backend/dataset/
 │   │   ├── payment.generator.ts
 │   │   ├── feedback.generator.ts
 │   │   ├── notification.generator.ts
-│   │   └── media-asset.generator.ts
+│   │   ├── media-asset.generator.ts
+│   │   └── operations.generator.ts    # Generator độc lập Prompt 6 (Vendor/Asset/PM/WO/Inventory/Contract)
 │   └── utils/                     # Tiện ích bổ trợ (PRNG, Decimal, Password)
 │       ├── random.ts
 │       ├── password.ts
@@ -55,6 +56,7 @@ backend/dataset/
 │   ├── media-asset-generator.test.ts # Kiểm thử chính sách Zero-Asset & RBAC (M8/M8.1)
 │   ├── seed-orchestration.test.ts # Kiểm thử điều phối seed, ID mapping & an toàn DB (M9)
 │   ├── validation-suite.test.ts   # Kiểm thử toàn diện 8 nhóm tiêu chuẩn kiểm toán (M10)
+│   ├── operations-generator.test.ts # Kiểm thử generator & validator vận hành (Prompt 6)
 │   └── checks/                    # Các check logic chuyên biệt (8 nhóm kiểm toán)
 │       ├── types.ts               # Định nghĩa giao diện Snapshot & CheckResult
 │       ├── counts.check.ts        # 5.1 Quy mô số lượng 8 models
@@ -64,7 +66,8 @@ backend/dataset/
 │       ├── feedback.check.ts      # 5.5 Góp ý cư dân, phân quyền RBAC và phạm vi phòng
 │       ├── notification.check.ts  # 5.6 Thông báo tòa nhà, tác giả và số phòng
 │       ├── media.check.ts         # 5.7 Chính sách Zero-Asset và an toàn URL media
-│       └── privacy.check.ts       # 5.8 Quét PII (SĐT, CCCD, Base64, domain email, Bcrypt hash)
+│       ├── privacy.check.ts       # 5.8 Quét PII (SĐT, CCCD, Base64, domain email, Bcrypt hash)
+│       └── operations.check.ts    # Kiểm toán FK, vị trí tài sản, ledger tồn kho & Maker-Checker hợp đồng (P6)
 └── reports/                       # Thư mục chứa báo cáo nghiệm thu phát sinh
     └── .gitkeep
 ```
@@ -199,6 +202,7 @@ npx ts-node -T dataset/validation/feedback-notification-generator.test.ts
 npx ts-node -T dataset/validation/media-asset-generator.test.ts
 npx ts-node -T dataset/validation/seed-orchestration.test.ts
 npx ts-node -T dataset/validation/validation-suite.test.ts
+npx ts-node -T dataset/validation/operations-generator.test.ts
 npx ts-node -T dataset/validation/debug.test.ts
 ```
 
