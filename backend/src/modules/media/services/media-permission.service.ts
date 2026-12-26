@@ -331,3 +331,53 @@ export async function verifyDocumentMediaOwnership(options: {
 
   return { isValid: true, assetId: asset.id };
 }
+
+/**
+ * 7. XÁC MINH ẢNH TÀI SẢN TÒA NHÀ (purpose = 'assets')
+ * Bắt buộc: tồn tại trong PostgreSQL MediaAsset, isConfirmed=true, purpose='assets',
+ *           resourceType='image', đúng người tải (hoặc media.view_all), chưa gắn ticket.
+ */
+export async function verifyAssetMediaOwnership(options: {
+  mediaAssetId: number;
+  userId: number;
+  allowExistingSharedByPermission?: boolean;
+  dbClient?: any;
+}): Promise<{ isValid: boolean; error?: string; assetId?: number }> {
+  const client = options.dbClient ?? prisma;
+  if (!Number.isInteger(options.mediaAssetId) || options.mediaAssetId <= 0) {
+    return { isValid: false, error: 'Mã ảnh tài sản (mediaAssetId) không hợp lệ.' };
+  }
+
+  const asset = await client.mediaAsset.findUnique({
+    where: { id: options.mediaAssetId },
+    select: {
+      id: true,
+      uploaderId: true,
+      purpose: true,
+      resourceType: true,
+      isConfirmed: true,
+      ticketId: true,
+    },
+  });
+
+  if (!asset) {
+    return { isValid: false, error: 'Không tìm thấy ảnh tài sản đã xác minh trên hệ thống.' };
+  }
+  if (!asset.isConfirmed) {
+    return { isValid: false, error: 'Ảnh tài sản chưa hoàn tất xác nhận (/api/media/confirm).' };
+  }
+  if (asset.purpose !== 'assets') {
+    return { isValid: false, error: 'Tệp đính kèm không thuộc mục đích ảnh tài sản (assets).' };
+  }
+  if (asset.resourceType !== 'image') {
+    return { isValid: false, error: 'Ảnh tài sản chỉ chấp nhận tệp ảnh (image).' };
+  }
+  if (asset.ticketId !== null) {
+    return { isValid: false, error: 'Tệp này đang liên kết với phiếu sự cố, không thể gắn vào tài sản.' };
+  }
+  if (!options.allowExistingSharedByPermission && asset.uploaderId !== options.userId) {
+    return { isValid: false, error: 'Bạn không được phép sử dụng ảnh tài sản do người dùng khác tải lên.' };
+  }
+
+  return { isValid: true, assetId: asset.id };
+}

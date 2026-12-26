@@ -122,6 +122,28 @@ export const PERMISSION_CATALOG: PermissionDefinition[] = [
   { key: 'documents.manage', module: 'documents', action: 'manage', description: 'Tạo, chỉnh sửa bản nháp và lưu trữ tài liệu tòa nhà', isSensitive: true },
   { key: 'documents.publish', module: 'documents', action: 'publish', description: 'Phát hành tài liệu tòa nhà', isSensitive: true },
   { key: 'media.upload_documents', module: 'media', action: 'upload_documents', description: 'Tải tệp tài liệu tòa nhà lên kho lưu trữ bảo mật', isSensitive: false },
+  // Prompt 6/10: Assets, Preventive Maintenance, Inventory, Vendors & Contracts
+  { key: 'assets.view', module: 'assets', action: 'view', description: 'Xem danh sách tài sản và lịch sử bảo trì tòa nhà', isSensitive: false },
+  { key: 'assets.create', module: 'assets', action: 'create', description: 'Tạo mới hồ sơ tài sản tòa nhà', isSensitive: false },
+  { key: 'assets.update', module: 'assets', action: 'update', description: 'Cập nhật thông tin tài sản tòa nhà', isSensitive: false },
+  { key: 'assets.retire', module: 'assets', action: 'retire', description: 'Ngừng sử dụng (retire/archive) tài sản tòa nhà', isSensitive: true },
+  { key: 'maintenance.view', module: 'maintenance', action: 'view', description: 'Xem kế hoạch và đợt bảo trì định kỳ', isSensitive: false },
+  { key: 'maintenance.manage', module: 'maintenance', action: 'manage', description: 'Tạo, cập nhật, tạm dừng và lưu trữ kế hoạch bảo trì', isSensitive: false },
+  { key: 'maintenance.assign', module: 'maintenance', action: 'assign', description: 'Phân công nhân sự và tạo đợt bảo trì định kỳ', isSensitive: true },
+  { key: 'maintenance.execute', module: 'maintenance', action: 'execute', description: 'Thực hiện và cập nhật kết quả đợt bảo trì/WorkOrder được giao', isSensitive: false },
+  { key: 'inventory.view', module: 'inventory', action: 'view', description: 'Xem danh mục vật tư và lịch sử xuất nhập tồn', isSensitive: false },
+  { key: 'inventory.manage', module: 'inventory', action: 'manage', description: 'Tạo, cập nhật thông tin và vô hiệu hóa vật tư kho', isSensitive: false },
+  { key: 'inventory.receipt', module: 'inventory', action: 'receipt', description: 'Ghi nhận nhập kho vật tư', isSensitive: false },
+  { key: 'inventory.issue', module: 'inventory', action: 'issue', description: 'Ghi nhận xuất hoặc trả vật tư cho WorkOrder', isSensitive: false },
+  { key: 'inventory.adjust', module: 'inventory', action: 'adjust', description: 'Thực hiện điều chỉnh tồn kho vật tư', isSensitive: true },
+  { key: 'vendors.view', module: 'vendors', action: 'view', description: 'Xem danh sách nhà cung cấp (ẩn liên hệ nhạy cảm)', isSensitive: false },
+  { key: 'vendors.view_contact', module: 'vendors', action: 'view_contact', description: 'Xem thông tin liên hệ chi tiết của nhà cung cấp', isSensitive: true },
+  { key: 'vendors.manage', module: 'vendors', action: 'manage', description: 'Tạo, cập nhật và ngừng hợp tác nhà cung cấp', isSensitive: false },
+  { key: 'contracts.view', module: 'contracts', action: 'view', description: 'Xem hợp đồng và cảnh báo hết hạn', isSensitive: false },
+  { key: 'contracts.create', module: 'contracts', action: 'create', description: 'Tạo bản nháp, chỉnh sửa và trình duyệt hợp đồng', isSensitive: false },
+  { key: 'contracts.approve', module: 'contracts', action: 'approve', description: 'Phê duyệt hoặc từ chối hợp đồng (Maker-Checker)', isSensitive: true },
+  { key: 'contracts.terminate', module: 'contracts', action: 'terminate', description: 'Chấm dứt hợp đồng đang hiệu lực', isSensitive: true },
+  { key: 'media.upload_assets', module: 'media', action: 'upload_assets', description: 'Tải ảnh tài sản tòa nhà lên kho lưu trữ bảo mật', isSensitive: false },
 ];
 
 export const PERMISSION_KEY_SET = new Set(PERMISSION_CATALOG.map((p) => p.key));
@@ -163,6 +185,11 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<Role, string[]> = {
     'households.view',
     'vehicles.view',
     'documents.view', 'documents.publish',
+    'assets.view', 'assets.retire',
+    'maintenance.view', 'maintenance.assign',
+    'inventory.view', 'inventory.adjust',
+    'vendors.view', 'vendors.view_contact',
+    'contracts.view', 'contracts.approve', 'contracts.terminate',
   ],
   [Role.STAFF]: [], // Luôn lấy theo DEFAULT_DEPARTMENT_PERMISSIONS[department]
   [Role.RESIDENT]: [
@@ -200,6 +227,11 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<Role, string[]> = {
     'households.view',
     'vehicles.view',
     'documents.view',
+    'assets.view',
+    'maintenance.view',
+    'inventory.view',
+    'vendors.view',
+    'contracts.view', 'contracts.approve', 'contracts.terminate',
   ],
 };
 
@@ -227,6 +259,7 @@ export const DEFAULT_DEPARTMENT_PERMISSIONS: Record<StaffDepartment, string[]> =
     'vehicles.view', 'vehicles.create', 'vehicles.update', 'vehicles.approve', 'vehicles.revoke',
     'documents.view', 'documents.manage', 'documents.publish',
     'media.upload_documents',
+    'assets.view', 'maintenance.view', 'vendors.view',
   ],
   [StaffDepartment.TECHNICAL]: [
     'staff.view', 'rooms.view',
@@ -240,12 +273,18 @@ export const DEFAULT_DEPARTMENT_PERMISSIONS: Record<StaffDepartment, string[]> =
     'emergency.view',
     'meters.view', 'meters.read', 'media.upload_utility_readings',
     'vehicles.view', 'documents.view',
+    'assets.view', 'assets.create', 'assets.update', 'assets.retire',
+    'maintenance.view', 'maintenance.manage', 'maintenance.execute',
+    'inventory.view', 'inventory.manage', 'inventory.receipt', 'inventory.issue',
+    'vendors.view',
+    'media.upload_assets',
   ],
   [StaffDepartment.SECURITY]: [
     'staff.view', 'rooms.view', 'residents.view',
     'notifications.view', 'reports.view', 'sessions.manage_own',
     'emergency.view', 'emergency.acknowledge', 'emergency.respond', 'emergency.resolve',
     'households.view', 'vehicles.view', 'documents.view',
+    'assets.view', 'vendors.view',
   ],
   [StaffDepartment.ACCOUNTING]: [
     'staff.view', 'rooms.view', 'residents.view',
@@ -261,6 +300,10 @@ export const DEFAULT_DEPARTMENT_PERMISSIONS: Record<StaffDepartment, string[]> =
     'sessions.manage_own',
     'quotes.view', 'quotes.create', 'quotes.update', 'quotes.send',
     'households.view', 'vehicles.view', 'documents.view',
+    'assets.view',
+    'inventory.view', 'inventory.receipt', 'inventory.adjust',
+    'vendors.view', 'vendors.view_contact', 'vendors.manage',
+    'contracts.view', 'contracts.create',
   ],
   [StaffDepartment.OPERATIONS]: [
     'staff.view', 'rooms.view',
@@ -274,6 +317,12 @@ export const DEFAULT_DEPARTMENT_PERMISSIONS: Record<StaffDepartment, string[]> =
     'sessions.manage_own',
     'households.view', 'vehicles.view',
     'documents.view', 'documents.manage', 'media.upload_documents',
+    'assets.view', 'assets.create', 'assets.update', 'assets.retire',
+    'maintenance.view', 'maintenance.manage', 'maintenance.assign',
+    'inventory.view', 'inventory.manage', 'inventory.receipt', 'inventory.issue',
+    'vendors.view', 'vendors.view_contact', 'vendors.manage',
+    'contracts.view', 'contracts.create',
+    'media.upload_assets',
   ],
   [StaffDepartment.OTHER]: [
     'staff.view', 'notifications.view', 'sessions.manage_own',

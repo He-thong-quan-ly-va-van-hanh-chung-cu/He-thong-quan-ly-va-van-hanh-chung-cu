@@ -301,6 +301,14 @@ router.get('/access/:publicId(*)', mediaAccessRateLimiter, async (req: Request, 
             message: 'Bạn không có quyền truy cập tài liệu tòa nhà này.',
           });
         }
+      } else if (asset.purpose === 'assets') {
+        if (currentUser.role === Role.RESIDENT || !userHasPermission(principal, 'assets.view')) {
+          return res.status(403).json({
+            success: false,
+            data: null,
+            message: 'Bạn không có quyền xem ảnh tài sản nội bộ của tòa nhà.',
+          });
+        }
       } else if (asset.purpose === 'utility_readings') {
         const canInspectMeterPhotos =
           asset.uploaderId === currentUser.id ||

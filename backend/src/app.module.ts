@@ -38,6 +38,9 @@ import householdsRoutes from './modules/households/households.controller';
 import vehiclesRoutes from './modules/vehicles/vehicles.controller';
 import documentsRoutes from './modules/documents/documents.controller';
 
+// 7. Modules Assets, Preventive Maintenance, Inventory, Vendors & Contracts (Prompt 6/10)
+import assetsRoutes from './modules/assets/assets.controller';
+
 const rootRouter = Router();
 
 // Link toàn bộ API theo đúng quy ước:
@@ -67,5 +70,7 @@ rootRouter.use('/meters', metersRoutes);
 rootRouter.use('/households', householdsRoutes);
 rootRouter.use('/vehicles', vehiclesRoutes);
 rootRouter.use('/documents', documentsRoutes);
+
+rootRouter.use('/assets', assetsRoutes);
 
 export default rootRouter;

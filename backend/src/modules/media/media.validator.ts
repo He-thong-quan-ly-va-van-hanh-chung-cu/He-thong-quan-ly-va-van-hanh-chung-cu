@@ -79,6 +79,12 @@ export function validateSignatureRequest(body: any): { isValid: boolean; data?: 
       error: 'Ảnh minh chứng chỉ số điện/nước (utility_readings) chỉ chấp nhận định dạng ảnh (image).',
     };
   }
+  if (normalizedPurpose === 'assets' && resolvedResourceType !== 'image') {
+    return {
+      isValid: false,
+      error: 'Ảnh tài sản tòa nhà (assets) chỉ chấp nhận định dạng ảnh (image).',
+    };
+  }
 
   // 5. Kiểm tra ticketId nếu có
   let resolvedTicketId: number | undefined;

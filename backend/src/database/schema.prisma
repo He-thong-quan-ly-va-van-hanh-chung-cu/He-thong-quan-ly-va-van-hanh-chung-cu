@@ -307,6 +307,119 @@ enum PaymentMethod {
   CASH // Tiền mặt: Cư dân nộp tiền trực tiếp tại quầy văn phòng Ban quản lý
 }
 
+// 6a. Danh mục tài sản tòa nhà (Prompt 6/10)
+enum AssetCategory {
+  ELECTRICAL
+  PLUMBING
+  HVAC
+  ELEVATOR
+  FIRE_SAFETY
+  SECURITY_SYSTEM
+  GENERATOR
+  STRUCTURE
+  FURNITURE
+  OTHER
+}
+
+// 6b. Loại vị trí tài sản
+enum AssetLocationType {
+  APARTMENT
+  COMMON_AREA
+}
+
+// 6c. Mức độ quan trọng tài sản
+enum AssetCriticality {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+// 6d. Trạng thái vòng đời tài sản
+enum AssetStatus {
+  IN_SERVICE
+  UNDER_MAINTENANCE
+  OUT_OF_SERVICE
+  RETIRED
+}
+
+// 6e. Tần suất bảo trì định kỳ
+enum MaintenanceFrequency {
+  DAILY
+  WEEKLY
+  MONTHLY
+  QUARTERLY
+  YEARLY
+}
+
+// 6f. Trạng thái kế hoạch bảo trì định kỳ
+enum MaintenancePlanStatus {
+  ACTIVE
+  PAUSED
+  ARCHIVED
+}
+
+// 6g. Trạng thái đợt bảo trì định kỳ
+enum MaintenanceRunStatus {
+  SCHEDULED
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+// 6h. Nguồn phát sinh công việc kỹ thuật nội bộ (WorkOrder)
+enum WorkOrderSourceType {
+  PREVENTIVE_MAINTENANCE
+  CORRECTIVE_INTERNAL
+}
+
+// 6i. Trạng thái công việc kỹ thuật nội bộ (WorkOrder)
+enum WorkOrderStatus {
+  OPEN
+  ASSIGNED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+// 6j. Trạng thái vật tư kho
+enum InventoryItemStatus {
+  ACTIVE
+  INACTIVE
+}
+
+// 6k. Loại giao dịch xuất nhập tồn kho
+enum StockTransactionType {
+  RECEIPT
+  ISSUE
+  RETURN
+  ADJUSTMENT
+}
+
+// 6l. Trạng thái nhà cung cấp
+enum VendorStatus {
+  ACTIVE
+  INACTIVE
+}
+
+// 6m. Trạng thái hợp đồng
+enum ContractStatus {
+  DRAFT
+  PENDING_APPROVAL
+  ACTIVE
+  EXPIRED
+  TERMINATED
+}
+
+// 6n. Loại cảnh báo hết hạn hợp đồng
+enum ContractReminderType {
+  BEFORE_60_DAYS
+  BEFORE_30_DAYS
+  EXPIRED
+}
+
 // ==========================================
 // 1. BẢNG CĂN HỘ / PHÒNG
 // ==========================================
@@ -334,6 +447,7 @@ model Room {
   utilityMeters    UtilityMeter[]
   householdMembers HouseholdMember[]
   vehicles         Vehicle[]
+  assets           Asset[]           @relation("RoomAssets")
 
   @@index([isArchived, status])
   @@index([type])
@@ -416,6 +530,24 @@ model User {
   createdDocuments           BuildingDocument[]  @relation("CreatedBuildingDocuments")
   publishedDocuments         BuildingDocument[]  @relation("PublishedBuildingDocuments")
   archivedDocuments          BuildingDocument[]  @relation("ArchivedBuildingDocuments")
+
+  // Quan hệ Tài sản / Bảo trì / WorkOrder / Kho / Nhà cung cấp / Hợp đồng (Prompt 6/10)
+  createdVendors            Vendor[]                    @relation("CreatedVendors")
+  updatedVendors            Vendor[]                    @relation("UpdatedVendors")
+  createdAssets             Asset[]                     @relation("CreatedAssets")
+  updatedAssets             Asset[]                     @relation("UpdatedAssets")
+  assignedMaintenancePlans  PreventiveMaintenancePlan[] @relation("AssignedMaintenancePlans")
+  createdMaintenancePlans   PreventiveMaintenancePlan[] @relation("CreatedMaintenancePlans")
+  updatedMaintenancePlans   PreventiveMaintenancePlan[] @relation("UpdatedMaintenancePlans")
+  assignedWorkOrders        WorkOrder[]                 @relation("AssignedWorkOrders")
+  createdWorkOrders         WorkOrder[]                 @relation("CreatedWorkOrders")
+  assignedMaintenanceRuns   PreventiveMaintenanceRun[]  @relation("AssignedMaintenanceRuns")
+  createdInventoryItems     InventoryItem[]             @relation("CreatedInventoryItems")
+  updatedInventoryItems     InventoryItem[]             @relation("UpdatedInventoryItems")
+  performedStockTx          StockTransaction[]          @relation("PerformedStockTransactions")
+  createdContracts          Contract[]                  @relation("CreatedContracts")
+  approvedContracts         Contract[]                  @relation("ApprovedContracts")
+  terminatedContracts       Contract[]                  @relation("TerminatedContracts")
 
   @@index([role, department, isActive])
   @@index([role, isApproved])
@@ -591,6 +723,8 @@ model Notification {
   author       User?    @relation("AuthorNotifications", fields: [authorId], references: [id])
   createdAt    DateTime @default(now())
 
+  contractExpiryReminders ContractExpiryReminder[]
+
   @@index([targetRoom])
   @@index([targetRoom, createdAt])
   @@index([targetRoomId, createdAt])
@@ -605,7 +739,7 @@ model MediaAsset {
   url          String   // Đường dẫn bảo mật (Secure URL)
   resourceType String   @default("image") // "image" | "video" | "raw"
   deliveryType String   @default("authenticated") // "upload" | "authenticated" | "private"
-  purpose      String   // Mục đích: "tickets" | "materials" | "announcements" | "utility_readings" | "documents"
+  purpose      String   // Mục đích: "tickets" | "materials" | "announcements" | "utility_readings" | "documents" | "assets"
   bytes        Int      // Kích thước tệp thực tế đã xác minh từ Cloudinary Admin API
   format       String   // Định dạng tệp thực tế (png, jpg, mp4...)
   width        Int?     // Chiều rộng
@@ -617,6 +751,8 @@ model MediaAsset {
 
   ticketId     Int?     // Liên kết với phiếu sự cố cụ thể (nếu có)
   ticket       Ticket?  @relation("TicketMediaAssets", fields: [ticketId], references: [id], onDelete: Restrict)
+  assetId      Int?     // Liên kết với tài sản tòa nhà (purpose = "assets", Prompt 6/10)
+  asset        Asset?   @relation("AssetMediaAssets", fields: [assetId], references: [id], onDelete: Restrict)
 
   isConfirmed  Boolean   @default(false) // Mặc định false (Fail-Closed) cho tới khi xác minh thành công
   confirmedAt  DateTime? // Thời điểm xác minh thành công (null khi chưa xác minh)
@@ -628,6 +764,7 @@ model MediaAsset {
 
   @@index([uploaderId])
   @@index([purpose, ticketId])
+  @@index([purpose, assetId])
   @@index([url])
 }
 
@@ -802,6 +939,7 @@ model BuildingConfig {
   approvalThresholds           Json?
   allowPartialPayment          Boolean  @default(false)
   allowBillingNonOccupiedRooms Boolean  @default(false)
+  timezone                     String   @default("Asia/Ho_Chi_Minh")
   updatedById                  Int?
   updatedBy          User?    @relation("BuildingConfigUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
   createdAt          DateTime @default(now())
@@ -1084,7 +1222,11 @@ model ExpenseVoucher {
   expenseDate     DateTime
   period          String // YYYY-MM
   category        String
-  payeeName       String? // Snapshot tên đối tượng nhận tiền (Vendor module thuộc Prompt 6)
+  payeeName       String? // Snapshot tên đối tượng nhận tiền (giữ nguyên dữ liệu lịch sử)
+  vendorId        Int?
+  vendor          Vendor?              @relation(fields: [vendorId], references: [id], onDelete: Restrict)
+  contractId      Int?
+  contract        Contract?            @relation(fields: [contractId], references: [id], onDelete: Restrict)
   description     String
   amount          Decimal              @db.Decimal(12, 2)
   paymentMethod   PaymentMethod        @default(BANK_TRANSFER)
@@ -1106,6 +1248,8 @@ model ExpenseVoucher {
   @@index([period, status])
   @@index([category, period])
   @@index([status, createdAt])
+  @@index([vendorId])
+  @@index([contractId])
 }
 
 // ==========================================
@@ -1258,4 +1402,292 @@ model BuildingDocument {
   @@index([category, status])
   @@index([mediaAssetId])
   @@index([previousVersionId])
+}
+
+// ==========================================
+// 34. NHÀ CUNG CẤP (VENDOR) — Prompt 6/10
+// ==========================================
+model Vendor {
+  id                Int          @id @default(autoincrement())
+  vendorCode        String       @unique
+  legalName         String
+  taxCode           String?
+  normalizedTaxCode String?      @unique
+  contactPerson     String?
+  phone             String?
+  email             String?
+  address           String?
+  serviceCategories String[]     @default([])
+  status            VendorStatus @default(ACTIVE)
+  notes             String?
+  createdById       Int
+  createdBy         User         @relation("CreatedVendors", fields: [createdById], references: [id], onDelete: Restrict)
+  updatedById       Int?
+  updatedBy         User?        @relation("UpdatedVendors", fields: [updatedById], references: [id], onDelete: SetNull)
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+
+  assets             Asset[]
+  contracts          Contract[]
+  stockTransactions  StockTransaction[]
+  preferredInventory InventoryItem[]    @relation("PreferredVendorItems")
+  expenseVouchers    ExpenseVoucher[]
+
+  @@index([status])
+  @@index([legalName])
+}
+
+// ==========================================
+// 35. TÀI SẢN & THIẾT BỊ TÒA NHÀ (ASSET) — Prompt 6/10
+// ==========================================
+model Asset {
+  id                  Int               @id @default(autoincrement())
+  assetCode           String            @unique
+  name                String
+  category            AssetCategory     @default(OTHER)
+  description         String?
+  serialNumber        String?
+  locationType        AssetLocationType
+  roomId              Int?
+  room                Room?             @relation("RoomAssets", fields: [roomId], references: [id], onDelete: Restrict)
+  locationDescription String?
+  vendorId            Int?
+  vendor              Vendor?           @relation(fields: [vendorId], references: [id], onDelete: Restrict)
+  purchaseDate        DateTime?
+  commissionedAt      DateTime?
+  warrantyExpiresAt   DateTime?
+  purchasePrice       Decimal?          @db.Decimal(12, 2)
+  criticality         AssetCriticality  @default(MEDIUM)
+  status              AssetStatus       @default(IN_SERVICE)
+  retiredAt           DateTime?
+  retireReason        String?
+  createdById         Int
+  createdBy           User              @relation("CreatedAssets", fields: [createdById], references: [id], onDelete: Restrict)
+  updatedById         Int?
+  updatedBy           User?             @relation("UpdatedAssets", fields: [updatedById], references: [id], onDelete: SetNull)
+  createdAt           DateTime          @default(now())
+  updatedAt           DateTime          @updatedAt
+
+  mediaAssets      MediaAsset[]                @relation("AssetMediaAssets")
+  maintenancePlans PreventiveMaintenancePlan[]
+  maintenanceRuns  PreventiveMaintenanceRun[]
+  workOrders       WorkOrder[]
+
+  @@index([status, category])
+  @@index([locationType, roomId])
+  @@index([vendorId])
+  @@index([warrantyExpiresAt])
+}
+
+// ==========================================
+// 36. KẾ HOẠCH BẢO TRÌ ĐỊNH KỲ (PM PLAN) — Prompt 6/10
+// ==========================================
+model PreventiveMaintenancePlan {
+  id                 Int                   @id @default(autoincrement())
+  assetId            Int
+  asset              Asset                 @relation(fields: [assetId], references: [id], onDelete: Restrict)
+  name               String
+  description        String?
+  procedure          String?
+  frequency          MaintenanceFrequency
+  intervalValue      Int                   @default(1)
+  startDate          DateTime
+  endDate            DateTime?
+  nextRunAt          DateTime
+  assignedDepartment StaffDepartment?
+  assignedUserId     Int?
+  assignedUser       User?                 @relation("AssignedMaintenancePlans", fields: [assignedUserId], references: [id], onDelete: SetNull)
+  estimatedDuration  Int? // phút
+  status             MaintenancePlanStatus @default(ACTIVE)
+  createdById        Int
+  createdBy          User                  @relation("CreatedMaintenancePlans", fields: [createdById], references: [id], onDelete: Restrict)
+  updatedById        Int?
+  updatedBy          User?                 @relation("UpdatedMaintenancePlans", fields: [updatedById], references: [id], onDelete: SetNull)
+  createdAt          DateTime              @default(now())
+  updatedAt          DateTime              @updatedAt
+
+  runs PreventiveMaintenanceRun[]
+
+  @@index([status, nextRunAt])
+  @@index([assetId, status])
+  @@index([assignedUserId])
+}
+
+// ==========================================
+// 37. CÔNG VIỆC KỸ THUẬT NỘI BỘ (WORK ORDER) — Prompt 6/10
+// Tách biệt khỏi Ticket cư dân (không tạo Resident giả).
+// ==========================================
+model WorkOrder {
+  id                   Int                 @id @default(autoincrement())
+  workOrderNumber      String              @unique
+  sourceType           WorkOrderSourceType @default(PREVENTIVE_MAINTENANCE)
+  assetId              Int
+  asset                Asset               @relation(fields: [assetId], references: [id], onDelete: Restrict)
+  title                String
+  description          String?
+  priority             TicketPriority      @default(MEDIUM)
+  status               WorkOrderStatus     @default(OPEN)
+  assignedDepartment   StaffDepartment?
+  assignedTechnicianId Int?
+  assignedTechnician   User?               @relation("AssignedWorkOrders", fields: [assignedTechnicianId], references: [id], onDelete: SetNull)
+  createdById          Int?
+  createdBy            User?               @relation("CreatedWorkOrders", fields: [createdById], references: [id], onDelete: SetNull)
+  startedAt            DateTime?
+  completedAt          DateTime?
+  cancelledAt          DateTime?
+  cancellationReason   String?
+  completionNotes      String?
+  createdAt            DateTime            @default(now())
+  updatedAt            DateTime            @updatedAt
+
+  maintenanceRun    PreventiveMaintenanceRun?
+  stockTransactions StockTransaction[]
+
+  @@index([assetId, status])
+  @@index([assignedTechnicianId, status])
+  @@index([status, createdAt])
+}
+
+// ==========================================
+// 38. ĐỢT THỰC HIỆN BẢO TRÌ ĐỊNH KỲ (PM RUN) — Prompt 6/10
+// ==========================================
+model PreventiveMaintenanceRun {
+  id             Int                       @id @default(autoincrement())
+  planId         Int
+  plan           PreventiveMaintenancePlan @relation(fields: [planId], references: [id], onDelete: Restrict)
+  assetId        Int
+  asset          Asset                     @relation(fields: [assetId], references: [id], onDelete: Restrict)
+  scheduledFor   DateTime
+  startedAt      DateTime?
+  completedAt    DateTime?
+  assignedUserId Int?
+  assignedUser   User?                     @relation("AssignedMaintenanceRuns", fields: [assignedUserId], references: [id], onDelete: SetNull)
+  status         MaintenanceRunStatus      @default(SCHEDULED)
+  result         String?
+  notes          String?
+  workOrderId    Int?                      @unique
+  workOrder      WorkOrder?                @relation(fields: [workOrderId], references: [id], onDelete: Restrict)
+  createdAt      DateTime                  @default(now())
+  updatedAt      DateTime                  @updatedAt
+
+  @@unique([planId, scheduledFor])
+  @@index([assetId, scheduledFor])
+  @@index([status, scheduledFor])
+  @@index([assignedUserId])
+}
+
+// ==========================================
+// 39. VẬT TƯ KHO (INVENTORY ITEM) — Prompt 6/10
+// ==========================================
+model InventoryItem {
+  id                Int                 @id @default(autoincrement())
+  sku               String              @unique
+  name              String
+  category          String
+  description       String?
+  unit              String
+  quantityOnHand    Decimal             @default(0) @db.Decimal(12, 3)
+  minimumStock      Decimal             @default(0) @db.Decimal(12, 3)
+  storageLocation   String?
+  preferredVendorId Int?
+  preferredVendor   Vendor?             @relation("PreferredVendorItems", fields: [preferredVendorId], references: [id], onDelete: SetNull)
+  status            InventoryItemStatus @default(ACTIVE)
+  createdById       Int
+  createdBy         User                @relation("CreatedInventoryItems", fields: [createdById], references: [id], onDelete: Restrict)
+  updatedById       Int?
+  updatedBy         User?               @relation("UpdatedInventoryItems", fields: [updatedById], references: [id], onDelete: SetNull)
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
+
+  transactions StockTransaction[]
+
+  @@index([status, category])
+  @@index([preferredVendorId])
+}
+
+// ==========================================
+// 40. SỔ CÁI GIAO DỊCH KHO BẤT BIẾN (STOCK TRANSACTION) — Prompt 6/10
+// ==========================================
+model StockTransaction {
+  id              Int                  @id @default(autoincrement())
+  inventoryItemId Int
+  inventoryItem   InventoryItem        @relation(fields: [inventoryItemId], references: [id], onDelete: Restrict)
+  transactionType StockTransactionType
+  quantity        Decimal              @db.Decimal(12, 3)
+  quantityBefore  Decimal              @db.Decimal(12, 3)
+  quantityAfter   Decimal              @db.Decimal(12, 3)
+  vendorId        Int?
+  vendor          Vendor?              @relation(fields: [vendorId], references: [id], onDelete: Restrict)
+  workOrderId     Int?
+  workOrder       WorkOrder?           @relation(fields: [workOrderId], references: [id], onDelete: Restrict)
+  performedById   Int
+  performedBy     User                 @relation("PerformedStockTransactions", fields: [performedById], references: [id], onDelete: Restrict)
+  reason          String
+  referenceNumber String?
+  idempotencyKey  String?              @unique
+  createdAt       DateTime             @default(now())
+
+  @@index([inventoryItemId, createdAt])
+  @@index([workOrderId])
+  @@index([vendorId])
+  @@index([transactionType, createdAt])
+}
+
+// ==========================================
+// 41. HỢP ĐỒNG DỊCH VỤ (CONTRACT) — Prompt 6/10
+// ==========================================
+model Contract {
+  id                 Int            @id @default(autoincrement())
+  contractNumber     String         @unique
+  vendorId           Int
+  vendor             Vendor         @relation(fields: [vendorId], references: [id], onDelete: Restrict)
+  name               String
+  contractType       String
+  scope              String?
+  startDate          DateTime
+  endDate            DateTime
+  contractValue      Decimal        @db.Decimal(12, 2)
+  status             ContractStatus @default(DRAFT)
+  version            Int            @default(1)
+  previousContractId Int?
+  previousContract   Contract?      @relation("ContractVersions", fields: [previousContractId], references: [id], onDelete: SetNull)
+  nextContracts      Contract[]     @relation("ContractVersions")
+  createdById        Int
+  createdBy          User           @relation("CreatedContracts", fields: [createdById], references: [id], onDelete: Restrict)
+  approvedById       Int?
+  approvedBy         User?          @relation("ApprovedContracts", fields: [approvedById], references: [id], onDelete: SetNull)
+  approvedAt         DateTime?
+  rejectionReason    String?
+  terminatedById     Int?
+  terminatedBy       User?          @relation("TerminatedContracts", fields: [terminatedById], references: [id], onDelete: SetNull)
+  terminatedAt       DateTime?
+  terminationReason  String?
+  notes              String?
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
+
+  expenseVouchers ExpenseVoucher[]
+  reminders       ContractExpiryReminder[]
+
+  @@index([vendorId, status])
+  @@index([status, endDate])
+  @@index([previousContractId])
+}
+
+// ==========================================
+// 42. CẢNH BÁO HẾT HẠN HỢP ĐỒNG (IDEMPOTENT) — Prompt 6/10
+// ==========================================
+model ContractExpiryReminder {
+  id             Int                  @id @default(autoincrement())
+  contractId     Int
+  contract       Contract             @relation(fields: [contractId], references: [id], onDelete: Restrict)
+  reminderType   ContractReminderType
+  sentAt         DateTime             @default(now())
+  notificationId Int?
+  notification   Notification?        @relation(fields: [notificationId], references: [id], onDelete: SetNull)
+  recipientScope String               @default("INTERNAL_CONTRACTS")
+  createdAt      DateTime             @default(now())
+
+  @@unique([contractId, reminderType])
+  @@index([reminderType, sentAt])
 }

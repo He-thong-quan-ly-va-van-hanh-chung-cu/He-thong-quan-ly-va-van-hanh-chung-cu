@@ -15,7 +15,7 @@ if (!process.env.CLOUDINARY_CLOUD_NAME) {
 /**
  * Danh sách mục đích tải lên được whitelist toàn hệ thống
  */
-export const WHITELISTED_PURPOSES = ['tickets', 'materials', 'announcements', 'utility_readings', 'documents'] as const;
+export const WHITELISTED_PURPOSES = ['tickets', 'materials', 'announcements', 'utility_readings', 'documents', 'assets'] as const;
 export type MediaPurpose = typeof WHITELISTED_PURPOSES[number];
 
 /**
@@ -27,6 +27,7 @@ export const PURPOSE_REQUIRED_PERMISSIONS: Record<MediaPurpose, string> = {
   announcements: 'media.upload_announcements',
   utility_readings: 'media.upload_utility_readings',
   documents: 'media.upload_documents',
+  assets: 'media.upload_assets',
 };
 
 /**
@@ -38,6 +39,7 @@ export const PURPOSE_ROLE_PERMISSIONS: Record<MediaPurpose, Role[]> = {
   announcements: [Role.STAFF, Role.ADMIN],
   utility_readings: [Role.STAFF, Role.ADMIN],
   documents: [Role.ADMIN, Role.STAFF],
+  assets: [Role.ADMIN, Role.STAFF],
 };
 
 /**
@@ -51,6 +53,7 @@ export const DELIVERY_TYPE_BY_PURPOSE: Record<MediaPurpose, 'upload' | 'authenti
   materials: 'authenticated',
   utility_readings: 'authenticated',
   documents: 'authenticated',
+  assets: 'authenticated',
 };
 
 /**
