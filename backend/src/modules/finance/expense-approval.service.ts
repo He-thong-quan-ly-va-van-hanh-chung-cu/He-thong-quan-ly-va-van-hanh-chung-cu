@@ -46,7 +46,12 @@ export async function lockExpenseRow(tx: any, id: number): Promise<void> {
 export async function lockBudgetScopeTx(tx: any, fiscalYear: number, category: string): Promise<void> {
   if (typeof tx.$queryRaw === 'function') {
     const scopeKey = `${fiscalYear}:${String(category || '').trim().toLowerCase()}`;
-    await tx.$queryRaw`SELECT pg_advisory_xact_lock(20260401, hashtext(${scopeKey}))`;
+    await tx.$queryRaw<Array<{ locked: number }>>`
+      SELECT 1 AS locked
+      FROM (
+        SELECT pg_advisory_xact_lock(20260401, hashtext(${scopeKey}))
+      ) AS advisory_lock
+    `;
   }
 }
 

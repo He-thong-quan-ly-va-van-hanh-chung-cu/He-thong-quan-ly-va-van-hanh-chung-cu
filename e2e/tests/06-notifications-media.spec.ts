@@ -51,8 +51,8 @@ test.describe('E2E-06: Notifications Cross-Browser Sync, Single Realtime & Media
 
     // 3. Media security: reject forged non-Cloudinary URL on ticket creation
     const forged = await apiCall(request, 'POST', '/api/tickets', resTok, {
-      title: 'Forged media test',
-      category: 'Điện',
+      title: `Forged media test ${Date.now()}`,
+      category: 'Khác',
       description: 'Kiểm thử từ chối URL media giả mạo',
       mediaUrl: 'https://evil.example.invalid/malware.exe',
     });
