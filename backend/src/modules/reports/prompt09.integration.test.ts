@@ -203,6 +203,7 @@ export async function runPrompt09IntegrationTests(
       data: {
         roomId: roomFin.id,
         month: period,
+        billingCycleKey: `${RUN}_MONTHLY_${period}`,
         workflowStatus: InvoiceWorkflowStatus.ISSUED,
         managementFee: new Prisma.Decimal('1000000.00'),
         parkingFee: new Prisma.Decimal('200000.00'),
@@ -250,6 +251,7 @@ export async function runPrompt09IntegrationTests(
         data: {
           roomId: roomFin.id,
           month: period,
+          billingCycleKey: `${RUN}_EXCL_${wf}`,
           workflowStatus: wf,
           managementFee: new Prisma.Decimal('900000.00'),
           totalAmount: new Prisma.Decimal('900000.00'),
@@ -345,6 +347,7 @@ export async function runPrompt09IntegrationTests(
         data: {
           roomId: roomFin.id,
           month,
+          billingCycleKey: `${RUN}_AGING_${month}`,
           workflowStatus: InvoiceWorkflowStatus.ISSUED,
           managementFee: new Prisma.Decimal(amt),
           totalAmount: new Prisma.Decimal(amt),

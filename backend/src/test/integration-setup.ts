@@ -520,6 +520,17 @@ export class ResourceTracker {
           failed.push({ type: 'StaffProfile', id: 'batch', error: err.message });
         }
       }
+      // Xóa Notification trỏ tới userIds (targetUserId hoặc authorId) trước khi xóa User
+      // để tránh ON DELETE SET NULL làm targetScope='USER' mất targetUserId (vi phạm CHECK constraint).
+      if (typeof db.notification?.deleteMany === 'function') {
+        try {
+          await db.notification.deleteMany({
+            where: { OR: [{ targetUserId: { in: this.userIds } }, { authorId: { in: this.userIds } }] },
+          });
+        } catch (err: any) {
+          failed.push({ type: 'Notification', id: 'byUser', error: err.message });
+        }
+      }
     }
 
     // 6. Xóa Users
@@ -552,7 +563,7 @@ export class ResourceTracker {
               await db.feedback.deleteMany({ where: { residentId: id } });
             }
             if (typeof db.notification?.deleteMany === 'function') {
-              await db.notification.deleteMany({ where: { authorId: id } });
+              await db.notification.deleteMany({ where: { OR: [{ authorId: id }, { targetUserId: id }] } });
             }
             await db.user.delete({ where: { id } });
             cleanedUsers++;
