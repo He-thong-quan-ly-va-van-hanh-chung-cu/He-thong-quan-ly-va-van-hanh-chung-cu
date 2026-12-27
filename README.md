@@ -57,15 +57,16 @@ flowchart LR
     Web["Unified Web Portal (web/)<br/>ADMIN | BQL | TECHNICIAN | RESIDENT"] -->|REST API + JWT + Idempotency-Key| API["Backend API (backend/)<br/>Express + TypeScript (RBAC)"]
     Web <-->|Socket.IO + JWT| API
     Web -->|Direct Signed Upload| Cloud["Cloudinary CDN<br/>(tùy chọn theo cấu hình)"]
-    API -->|Prisma ORM| PG[("PostgreSQL 16<br/>(9 Models, 5 Enums)")]
+    API -->|Prisma ORM| PG[("PostgreSQL 16<br/>(53 Tables, 52 Seqs, 61 CHECKs)")]
     API -->|Admin API Verify / Signed Access| Cloud
     API -->|Dynamic QR URL| VietQR["VietQR (img.vietqr.io)"]
 ```
 
 - **Backend API (`backend/`):** Express HTTP Server + Socket.IO tích hợp trên cùng một HTTP Server ([backend/src/main.ts](backend/src/main.ts)). Mọi route nghiệp vụ gắn dưới `/api/*` qua [backend/src/app.module.ts](backend/src/app.module.ts), kiểm tra JWT + đồng bộ trạng thái người dùng trực tiếp từ PostgreSQL (`isActive`, `isApproved`, `role`, `roomId`, `tokenVersion`).
 - **Web Frontend (`web/`):** Ứng dụng SPA React + Vite duy nhất phục vụ cả 4 actor (**bao gồm đầy đủ phân hệ Cư dân `RESIDENT` đã chuyển lên Web** tại `web/src/pages/resident-portal/`). Trên nhánh `main` hiện tại chỉ tồn tại ứng dụng Web (`web/`) và Backend (`backend/`), không có ứng dụng Mobile.
-- **Database (PostgreSQL 16 + Prisma):** Lưu trữ dữ liệu nghiệp vụ thật với 9 models và 10 ràng buộc `CHECK` bảo vệ toàn vẹn ở tầng PostgreSQL.
+- **Database (PostgreSQL 16 + Prisma):** Lưu trữ dữ liệu nghiệp vụ thật với **53 bảng**, **52 sequences**, **61 ràng buộc `CHECK`** và **156 mã quyền RBAC** (đã đồng bộ đến Prompt 9/10: Reporting Center, safe CSV/XLSX export, `ReportExportJob`, BQT Oversight & `PENDING_BQT_APPROVAL`, `IdempotencyRecord` lease/heartbeat, Unified Design System + 12 shared components, safe static-shell PWA).
 - **Dataset (`backend/dataset/`):** Bộ công cụ dòng lệnh **tùy chọn** dùng để sinh dữ liệu kiểm thử tổng hợp ban đầu cho Test Database trống; ứng dụng Web và Backend hoạt động bình thường trên dữ liệu rỗng, dữ liệu thủ công hoặc dữ liệu vận hành thực tế mà không phụ thuộc vào Dataset.
+- **Kiểm thử hiện tại (sau Prompt 9/10):** Backend **28** unit suites, PostgreSQL 16 **16** integration suites (gồm Suite 16/16 `prompt09.integration.test.ts`), Dataset **10** suites, Web **18** test suites (gồm `prompt09-reports-bqt-design-pwa.test.js`), và CI Web guard (PWA `/api/` & `/socket.io/` denylist + no-DEMO-bypass). Xem [10_PROMPT_ROADMAP.md](docs/roadmap/10_PROMPT_ROADMAP.md) và [ACCEPTANCE_TEST_MATRIX.md](docs/quality/ACCEPTANCE_TEST_MATRIX.md).
 - **Dịch vụ ngoại vi:**
   - **VietQR:** Sinh URL mã QR chuyển khoản động tại `backend/src/common/utils/vietqr.ts`. Production bắt buộc cấu hình tài khoản ngân hàng thật (`BQL_BANK_ID`, `BQL_ACCOUNT_NO`); Non-production hỗ trợ cờ opt-in `ALLOW_DEMO_VIETQR=true` để thử nghiệm.
   - **Cloudinary:** Luồng Direct Signed Upload (`/api/media/signature`, `/api/media/confirm`, `/api/media/access/:publicId`), lưu metadata xác thực vào `MediaAsset`. Yêu cầu cấu hình biến môi trường Cloudinary hợp lệ để hoạt động.

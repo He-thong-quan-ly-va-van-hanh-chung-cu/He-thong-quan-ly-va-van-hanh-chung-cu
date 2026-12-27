@@ -150,6 +150,16 @@ async function main() {
 
     totalPassed += p8Result.passed;
     totalFailed += p8Result.failed;
+
+    // BƯỚC 2P: DYNAMIC IMPORT VÀ CHẠY REPORTS, EXPORTS, BQT, MARK-ALL & IDEMPOTENCY LEASE (PROMPT 9/10)
+    console.log('📦 BƯỚC 2P: Nạp và chạy phân hệ Prompt 9 (Reports, Exports, BQT Oversight, Mark-All >5k & Lease)...');
+    const { runPrompt09IntegrationTests } = await import(
+      '../modules/reports/prompt09.integration.test'
+    );
+    const p9Result = await runPrompt09IntegrationTests(prisma, tracker);
+
+    totalPassed += p9Result.passed;
+    totalFailed += p9Result.failed;
   } catch (testError: any) {
     console.error('❌ Ngoại lệ nghiêm trọng trong quá trình chạy test:', testError);
     totalFailed++;

@@ -1,6 +1,6 @@
 # MA TRẬN KIỂM THỬ NGHIỆM THU (ACCEPTANCE TEST MATRIX)
 
-> **Trạng thái hiện tại:** Đã hoàn tất **Prompt 2/10–7/10** (CI `52015879124` 4/4 GREEN, **632 PASS | 0 FAIL**) và đã triển khai **Prompt 8/10** (**52** bảng, **51** sequences, **59** CHECKs, `Feedback_repliedById_idx`, **150** mã quyền, **40** mục menu, **25** backend unit suites, **15** PG 16 integration suites, **17** web test suites, **9** dataset suites; Suite 15/15 PG 16 xác minh qua GitHub Actions CI).
+> **Trạng thái hiện tại:** Đã hoàn tất **Prompt 2/10–8/10** (CI `52060403532` 4/4 GREEN) và đã triển khai **Prompt 9/10** (**53** bảng, **52** sequences, **61** CHECKs, `Feedback_repliedById_idx`, `IdempotencyRecord_state_leaseExpiresAt_idx`, **156** mã quyền, **42** mục menu, **28** backend unit suites, **16** PG 16 integration suites, **18** web test suites, **10** dataset suites; Suite 16/16 PG 16 xác minh qua GitHub Actions CI).
 > **Mục tiêu:** Đảm bảo mọi chức năng trong lộ trình Prompts 2–10 được kiểm chứng đầy đủ bằng automated tests ở tầng Unit, PostgreSQL 16 Integration (`test_app_user`), Security/RBAC, Business Workflow, Dataset, Frontend và E2E trước khi phát hành.
 
 ---
@@ -9,10 +9,10 @@
 
 | Tầng kiểm thử | Công cụ / Môi trường | Mục tiêu | Kết quả đã xác minh sau Prompt 3/10 |
 | :--- | :--- | :--- | :--- |
-| **1. Backend Unit Tests** | `ts-node`, Node assert | Logic thuần, validator, state machine, Decimal, RBAC resolver, audience policy, cleanup services, scheduled jobs | **25 suites — PASS (0 FAIL)** |
-| **2. Backend Integration Tests** | PostgreSQL 16 Docker cô lập + role ít quyền `test_app_user` + cleanup cô lập `test_cleanup_user` + Socket.IO thật | Transaction, `FOR UPDATE`, CHECK constraints, migration, API ACL, append-only `AuditLog`/`StockTransaction`/`SecurityLog`, `NotificationRead`, cleanup concurrency | **15 suites (chờ xác minh CI PG 16)** |
-| **3. Dataset Validation & Tests** | `test:dataset` & `validate:dataset` | Dữ liệu sinh nhất quán, không PII, không magic string legacy, khớp schema & business rules | **9 test suites (incl. P6+P7 ops) + 8 legacy checks — PASS** |
-| **4. Web Unit & Contract Tests** | `node:test`, `node:assert/strict` | Helpers, auth vault, demo lockdown, pagination, media upload, single-socket, Emergency/Quote UI, Lifecycle/Documents, Assets/PM/Inventory/Vendors/Contracts, Shifts/Checklists/Visitors/SecurityLogs, Notification Center server read state & raw PDF viewer | **17 suites — PASS (0 FAIL)** + `tsc` & `vite build` PASS |
+| **1. Backend Unit Tests** | `ts-node`, Node assert | Logic thuần, validator, state machine, Decimal, RBAC resolver, reports, CSV/XLSX export, BQT approval, audience policy, cleanup services, scheduled jobs | **28 suites — PASS (0 FAIL)** |
+| **2. Backend Integration Tests** | PostgreSQL 16 Docker cô lập + role ít quyền `test_app_user` + cleanup cô lập `test_cleanup_user` + Socket.IO thật | Transaction, `FOR UPDATE`, CHECK constraints, migration, API ACL, append-only `AuditLog`/`StockTransaction`/`SecurityLog`, `NotificationRead` (>5k mark-all), Idempotency lease/heartbeat, Reports/Exports/BQT concurrency | **16 suites (Suite 16/16 xác minh qua CI PG 16)** |
+| **3. Dataset Validation & Tests** | `test:dataset` & `validate:dataset` | Dữ liệu sinh nhất quán, không PII, không magic string legacy, khớp schema & business rules | **10 test suites (incl. P6+P7 ops & P9 reporting-bqt) + 8 legacy checks — PASS** |
+| **4. Web Unit & Contract Tests** | `node:test`, `node:assert/strict` | Helpers, auth vault, demo lockdown, pagination, media upload, single-socket, Emergency/Quote UI, Lifecycle/Documents, Assets/PM/Inventory/Vendors/Contracts, Shifts/Checklists/Visitors/SecurityLogs, Notification Center, Reports/BQT/Design System/Safe PWA | **18 suites — PASS (0 FAIL)** + `tsc` & `vite build` PASS |
 | **5. Web Component / DOM Tests** *(mới — từ Prompt 2)* | Vitest + React Testing Library *(bổ sung sau)* | Render form, modal, RBAC menu, validation UX | Chưa có |
 | **6. E2E Scenarios** *(mới — hoàn thiện Prompt 10)* | Playwright | Luồng xuyên suốt cả 8 actor trên trình duyệt thật (desktop & mobile viewport) | Chưa có |
 | **7. Security / Migration Gates** | CI Step 9b, Step 11, secret scan, `npm audit` | Drift schema, ACL ít quyền, không lộ secret, zero-data-loss migration | Đang hoạt động trong `.github/workflows/ci.yml` |
@@ -107,7 +107,9 @@
   - `DEF-06` (**ĐÃ XỬ LÝ**): Ký `allowed_formats`, xác minh metadata Cloudinary (`cloudName`, `public_id`, `resource_type`, `type`, raw PDF format inference), `Cache-Control: private, no-store`, CLI `job:media-cleanup` có retryable state machine & safety gate.
   - `DEF-11` (**ĐÃ XỬ LÝ**): Xóa magic string `'TECHNICIAN'` / `'INTERNAL_CONTRACTS'` trên luồng mới; thống nhất `notification-audience.policy.ts` giữa REST, Activity, Socket.IO & Contract Reminders; lưu read state bền vững trên `NotificationRead`.
   - `DEF-16` (**ĐÃ XỬ LÝ**): `activity.service.ts` dùng `targetRoomId` FK bất biến qua `buildNotificationAudienceWhere()`; đổi `roomNumber` giữ nguyên phạm vi nhận thông báo & activity của cư dân.
-  - `DEF-18` (**ĐÃ XỬ LÝ HOÀN TOÀN**): Phần advisory-lock key collision đã sửa từ **Prompt 3**; phần dọn định kỳ `IdempotencyRecord` (có grace period `IN_PROGRESS`) & `UserSession` (retention 30 ngày) hoàn tất ở **Prompt 8** qua `job:expired-records-cleanup`.
+  - `DEF-18` (**ĐÃ XỬ LÝ HOÀN TOÀN — TĂNG CƯỜNG Ở PROMPT 9**): Advisory-lock key collision sửa từ **Prompt 3**; dọn định kỳ `IdempotencyRecord` & `UserSession` (30 ngày) hoàn tất ở **Prompt 8**; **Prompt 9** gia cố thêm active lease (`leaseOwnerId`, `leaseExpiresAt`, `lastHeartbeatAt`), background heartbeat, CAS completion và lease-aware cleanup (+ dọn `ReportExportJob` hết hạn).
+  - `DEF-19` (**ĐÃ ĐÓNG Ở PROMPT 9**): Hợp nhất Design System (tokens + 12 shared components), refactor 5 trang (`AnnouncementsPage`, `FeedbackManagementPage`, `TechnicianTasksPage`, `BillingManagerPage`, `TicketDispatchPage`), xóa 5 dead files (`TicketDispatchOverviewStats.tsx`, `announcements.css`, `feedback-management.css`, `technician-tasks.css`, `public/vietqr-bql.png`).
+  - `DEF-13` (**GIỮ NGUYÊN GHI CHÚ CHO PROMPT 10**): Rate limiter & lockout vẫn lưu trong bộ nhớ tiến trình Node.js (đủ cho single-instance); mở rộng Redis/shared store nằm trong phạm vi Prompt 10 / vận hành đa instance.
 
 ---
 

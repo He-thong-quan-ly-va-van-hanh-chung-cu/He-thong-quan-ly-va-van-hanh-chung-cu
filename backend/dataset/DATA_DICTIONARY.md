@@ -1,7 +1,7 @@
 # TỪ ĐIỂN DỮ LIỆU DATASET (DATA DICTIONARY)
 ## Hệ thống Quản lý và Vận hành Chung cư
 
-Tài liệu mô tả chi tiết toàn bộ các thực thể nghiệp vụ, trường dữ liệu, ràng buộc kỹ thuật và quy tắc sinh dữ liệu (Data Generation Rules) tương thích 100% với `backend/src/database/schema.prisma` (gồm 8 models nghiệp vụ được Dataset sinh + 1 bảng runtime `IdempotencyRecord`).
+Tài liệu mô tả chi tiết toàn bộ các thực thể nghiệp vụ, trường dữ liệu, ràng buộc kỹ thuật và quy tắc sinh dữ liệu (Data Generation Rules) tương thích 100% với `backend/src/database/schema.prisma` (tổng **53 models** sau Migration #8 Prompt 9/10; tài liệu này tập trung vào 8 models nền được Dataset seed mặc định, cùng bảng runtime `IdempotencyRecord` đã gia cố `leaseOwnerId`/`leaseExpiresAt`/`lastHeartbeatAt`, `ReportExportJob`, `ExpenseVoucherStatus.PENDING_BQT_APPROVAL` và bộ fixture đơn định `reporting-bqt.generator.ts`).
 
 ---
 

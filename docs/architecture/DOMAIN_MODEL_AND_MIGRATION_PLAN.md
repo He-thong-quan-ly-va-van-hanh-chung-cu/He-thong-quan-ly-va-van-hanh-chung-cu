@@ -1,6 +1,6 @@
 # KIẾN TRÚC DỮ LIỆU MIỀN & KẾ HOẠCH MIGRATION (DOMAIN MODEL & MIGRATION PLAN)
 
-> **Trạng thái hiện tại:** Đã hoàn tất **Prompt 2/10–7/10** và triển khai **Prompt 8/10** — Migration #7 `20261231000000_notification_read_media_hardening` (**52 bảng**, **51 sequences**, **59 CHECK constraints**, **150 mã quyền**, index `Feedback_repliedById_idx`).
+> **Trạng thái hiện tại:** Đã hoàn tất **Prompt 2/10–8/10** và triển khai **Prompt 9/10** — Migration #8 `20270101000000_prompt09_idempotency_lease_bqt_exports` (**53 bảng**, **52 sequences**, **61 CHECK constraints**, **156 mã quyền**, indexes `Feedback_repliedById_idx` & `IdempotencyRecord_state_leaseExpiresAt_idx`).
 > **Database:** PostgreSQL 16 + Prisma ORM `5.14.0` (`backend/src/database/schema.prisma`)
 > **Mục tiêu:** Thiết kế toàn bộ Domain Model cho 1 tòa chung cư quy mô vừa, đảm bảo toàn vẹn khóa ngoại, precision tài chính `Decimal(12,2)`, khả năng truy vết `AuditLog` và migration không mất dữ liệu.
 
@@ -49,7 +49,14 @@
 - **Mở rộng `Ticket` không mất dữ liệu:** thêm `ticketType` (default `BUILDING_MAINTENANCE`), `priority` (default `MEDIUM`), `TicketStatus.CANCELLED`, `assignedById`, `slaDueAt`, `firstResponseAt`, `assignedAt`, `startedAt`, `completedAt`, `closedAt`, `cancelledAt`, `cancellationReason`, `lastActivityAt` (backfill từ `updatedAt`). Không tạo model song song `RepairRequest` hay `WorkOrderTask`.
 - **Kiểm chứng Zero-Data-Loss trên PG 16:** Phiếu `CLOSED` cũ giữ nguyên trạng thái, tự nhận `BUILDING_MAINTENANCE` + `MEDIUM`, seed idempotent **71 mã quyền**, 6/6 CHECK constraint mới chặn đúng dữ liệu sai, Shadow DB `prisma migrate diff --exit-code` = 0.
 
-> **Cảnh báo coupling CI:** `.github/workflows/ci.yml` Step 11 (`Run PL/pgSQL ACL Assertions`) kiểm soát chính xác **50 bảng**, **49 sequences**, **55 CHECK constraints**; `AuditLog`, `StockTransaction` và `SecurityLog` cấm **`UPDATE`/`DELETE`/`TRUNCATE`** trên `test_app_user` (dọn fixture test cô lập bằng `test_cleanup_user`). **Mọi migration tiếp theo thêm bảng, sequence hoặc đổi/thêm CHECK constraint BẮT BUỘC phải cập nhật đồng thời `.github/workflows/ci.yml` Step 11.**
+### 1.8. Cập nhật sau Migration #8 (`20270101000000_prompt09_idempotency_lease_bqt_exports` — Prompt 9/10)
+- **Quy mô thực tế hiện tại:** **53 bảng**, **52 sequences**, **61 PostgreSQL `CHECK` constraints** (đồng bộ 100% với `.github/workflows/ci.yml` Step 11).
+- **Enum & giá trị mở rộng:** thêm `ReportExportJobStatus` (`PENDING`, `RUNNING`, `COMPLETED`, `FAILED`, `EXPIRED`) và `ExpenseVoucherStatus.PENDING_BQT_APPROVAL`.
+- **1 bảng mới (additive, zero-data-loss):** `ReportExportJob` (lưu metadata + gzipped bytes có TTL `expiresAt`, `requestedById`, `rowCount`).
+- **Mở rộng `IdempotencyRecord`:** thêm `leaseOwnerId`, `leaseExpiresAt`, `lastHeartbeatAt` cùng index `IdempotencyRecord_state_leaseExpiresAt_idx`.
+- **2 CHECK constraints mới (nâng tổng 59 → 61):** `IdempotencyRecord_state_valid_check`, `ReportExportJob_rowCount_nonneg_check`.
+
+> **Cảnh báo coupling CI:** `.github/workflows/ci.yml` Step 11 (`Run PL/pgSQL ACL Assertions`) kiểm soát chính xác **53 bảng**, **52 sequences**, **61 CHECK constraints**; `AuditLog`, `StockTransaction` và `SecurityLog` cấm **`UPDATE`/`DELETE`/`TRUNCATE`** trên `test_app_user` (dọn fixture test cô lập bằng `test_cleanup_user`). **Mọi migration tiếp theo thêm bảng, sequence hoặc đổi/thêm CHECK constraint BẮT BUỘC phải cập nhật đồng thời `.github/workflows/ci.yml` Step 11.**
 
 ### 1.4. Cập nhật sau Migration #3 (`20261227000000_billing_core_finance_utility` — Prompt 4/10)
 - **Quy mô sau Prompt 4:** **30 bảng**, **29 sequences**, **31 PostgreSQL `CHECK` constraints** (14 enum mới, 9 bảng mới additive zero-data-loss).

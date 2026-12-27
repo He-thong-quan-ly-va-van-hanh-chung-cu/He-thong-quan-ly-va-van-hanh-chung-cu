@@ -3,7 +3,7 @@
 
 **Vị trí:** `backend/dataset/`
 **Công nghệ:** TypeScript, Prisma Client 5, Node.js 22.x / 24.x LTS (CI: Node 24), PostgreSQL 16, Bcryptjs
-**Trạng thái:** Đã triển khai & kiểm định (Prompt 8/10: `notification.generator.ts` dùng `targetScope`/`targetDepartment`/`priority` chuẩn hóa, **loại bỏ hoàn toàn magic string `'TECHNICIAN'`**, `media-asset.generator.ts` bổ sung `assetId` & cleanup lifecycle fields; **9/9** dataset suites + **8/8** validation checks PASS).
+**Trạng thái:** Đã triển khai & kiểm định (Prompt 9/10: bổ sung fixture đơn định `reporting-bqt.generator.ts`, `reporting-bqt.check.ts` và `reporting-bqt-generator.test.ts` cho báo cáo tài chính/tuổi nợ 5 bucket, Ticket SLA, tồn kho không âm, BQT Maker-Checker vượt ngưỡng & CSV formula injection; **10/10** dataset suites + **8/8** validation checks PASS).
 
 ---
 
@@ -36,7 +36,8 @@ backend/dataset/
 │   │   ├── notification.generator.ts
 │   │   ├── media-asset.generator.ts
 │   │   ├── operations.generator.ts    # Generator độc lập Prompt 6 (Vendor/Asset/PM/WO/Inventory/Contract)
-│   │   └── operations-p7.generator.ts # Generator độc lập Prompt 7 (Shifts/Checklists/Visitors/SecurityLogs)
+│   │   ├── operations-p7.generator.ts # Generator độc lập Prompt 7 (Shifts/Checklists/Visitors/SecurityLogs)
+│   │   └── reporting-bqt.generator.ts # Generator độc lập Prompt 9 (Reports/Debt Aging/SLA/BQT/CSV safety)
 │   └── utils/                     # Tiện ích bổ trợ (PRNG, Decimal, Password)
 │       ├── random.ts
 │       ├── password.ts
@@ -57,7 +58,8 @@ backend/dataset/
 │   ├── media-asset-generator.test.ts # Kiểm thử chính sách Zero-Asset & RBAC (M8/M8.1)
 │   ├── seed-orchestration.test.ts # Kiểm thử điều phối seed, ID mapping & an toàn DB (M9)
 │   ├── validation-suite.test.ts   # Kiểm thử toàn diện 8 nhóm tiêu chuẩn kiểm toán (M10)
-│   ├── operations-generator.test.ts # Kiểm thử generator & validator vận hành (Prompt 6)
+│   ├── operations-generator.test.ts # Kiểm thử generator & validator vận hành (Prompt 6 & 7)
+│   ├── reporting-bqt-generator.test.ts # Kiểm thử generator & validator Reporting/BQT/Export (Prompt 9)
 │   └── checks/                    # Các check logic chuyên biệt (8 nhóm kiểm toán)
 │       ├── types.ts               # Định nghĩa giao diện Snapshot & CheckResult
 │       ├── counts.check.ts        # 5.1 Quy mô số lượng 8 models
@@ -68,7 +70,8 @@ backend/dataset/
 │       ├── notification.check.ts  # 5.6 Thông báo tòa nhà, tác giả và số phòng
 │       ├── media.check.ts         # 5.7 Chính sách Zero-Asset và an toàn URL media
 │       ├── privacy.check.ts       # 5.8 Quét PII (SĐT, CCCD, Base64, domain email, Bcrypt hash)
-│       └── operations.check.ts    # Kiểm toán FK, vị trí tài sản, ledger tồn kho & Maker-Checker hợp đồng (P6)
+│       ├── operations.check.ts    # Kiểm toán FK, vị trí tài sản, ledger tồn kho & Maker-Checker hợp đồng (P6)
+│       └── reporting-bqt.check.ts # Kiểm toán báo cáo, tuổi nợ, SLA, BQT Maker-Checker & CSV injection (P9)
 └── reports/                       # Thư mục chứa báo cáo nghiệm thu phát sinh
     └── .gitkeep
 ```

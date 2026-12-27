@@ -730,7 +730,7 @@ jobs:
         working-directory: web
         run: npm run build
 
-      - name: 7. Scan Web Build Artifacts for Secret Leakage
+      - name: 7. Scan Web Build Artifacts for Secret Leakage, Safe PWA & No Demo Bypass
         working-directory: web
         run: |
           set -euo pipefail
@@ -738,4 +738,18 @@ jobs:
             echo "::error::Sensitive pattern found in built web/dist artifacts!"
             exit 1
           fi
-          echo "Web dist artifact secret scan passed."
+          for f in dist/sw.js dist/manifest.json dist/offline.html; do
+            if [ ! -f "$f" ]; then
+              echo "::error::Required PWA asset missing in build output: $f"
+              exit 1
+            fi
+          done
+          if ! grep -q '/api/' dist/sw.js || ! grep -q '/socket.io/' dist/sw.js; then
+            echo "::error::dist/sw.js is missing mandatory /api/ or /socket.io/ denylist guards!"
+            exit 1
+          fi
+          if grep -rnE '/api/auth/demo|DEMO_BYPASS' dist/; then
+            echo "::error::DEMO bypass endpoint/flag found in built web/dist artifacts!"
+            exit 1
+          fi
+          echo "Web dist artifact secret, PWA denylist, and no-DEMO-bypass scans passed."
