@@ -6,6 +6,11 @@
 
 import crypto from 'crypto';
 import { Request, Response, NextFunction } from 'express';
+import {
+  getConfiguredRedisStore,
+  hashRedisKeyPart,
+  resolveRedisFailurePolicy,
+} from './redis-rate-limit.store';
 
 export interface RateLimitCounter {
   count: number;
@@ -105,7 +110,7 @@ export interface RouteRateLimitOptions {
 const sharedStore = new InMemoryRateLimitStore(25000);
 
 export function createRateLimiterMiddleware(options: RouteRateLimitOptions) {
-  const store = options.store ?? sharedStore;
+  const localStore = options.store ?? sharedStore;
 
   return (req: Request, res: Response, next: NextFunction): void => {
     const now = Date.now();
@@ -116,25 +121,47 @@ export function createRateLimiterMiddleware(options: RouteRateLimitOptions) {
         : `ip:${getClientIp(req)}`;
     const namespacedKey = `${options.namespace}:${rawKey}`;
 
-    const entry = store.increment(namespacedKey, options.windowMs, now);
-    const remaining = Math.max(0, options.maxRequests - entry.count);
-    const resetSeconds = Math.max(1, Math.ceil((entry.resetAt - now) / 1000));
+    const applyDecision = (entry: RateLimitCounter): void => {
+      const remaining = Math.max(0, options.maxRequests - entry.count);
+      const resetSeconds = Math.max(1, Math.ceil((entry.resetAt - now) / 1000));
 
-    res.setHeader?.('X-RateLimit-Limit', String(options.maxRequests));
-    res.setHeader?.('X-RateLimit-Remaining', String(remaining));
-    res.setHeader?.('X-RateLimit-Reset', String(resetSeconds));
+      res.setHeader?.('X-RateLimit-Limit', String(options.maxRequests));
+      res.setHeader?.('X-RateLimit-Remaining', String(remaining));
+      res.setHeader?.('X-RateLimit-Reset', String(resetSeconds));
 
-    if (entry.count > options.maxRequests) {
-      res.setHeader?.('Retry-After', String(resetSeconds));
-      res.status(429).json({
-        success: false,
-        data: null,
-        message: `${options.message} Vui lòng thử lại sau ${resetSeconds} giây.`,
-      });
+      if (entry.count > options.maxRequests) {
+        res.setHeader?.('Retry-After', String(resetSeconds));
+        res.status(429).json({
+          success: false,
+          data: null,
+          message: `${options.message} Vui lòng thử lại sau ${resetSeconds} giây.`,
+        });
+        return;
+      }
+
+      next();
+    };
+
+    const redisStore = options.store ? null : getConfiguredRedisStore();
+    if (!redisStore) {
+      applyDecision(localStore.increment(namespacedKey, options.windowMs, now));
       return;
     }
 
-    next();
+    redisStore
+      .increment(namespacedKey, options.windowMs, now)
+      .then(applyDecision)
+      .catch(() => {
+        if (resolveRedisFailurePolicy(redisStore.failurePolicy) === 'fail-closed') {
+          res.status(503).json({
+            success: false,
+            data: null,
+            message: 'Hệ thống kiểm soát truy cập tạm thời gián đoạn. Vui lòng thử lại sau.',
+          });
+          return;
+        }
+        applyDecision(localStore.increment(namespacedKey, options.windowMs, now));
+      });
   };
 }
 
@@ -269,6 +296,75 @@ export function getActiveLockoutStoreSize(): number {
 
 export function getFailureCounterStoreSize(): number {
   return accountFailureCounters.size;
+}
+
+// =========================================================================
+// ASYNC REDIS-BACKED LOCKOUT HELPERS (DEF-13)
+// Khi REDIS_URL được cấu hình -> chia sẻ bộ đếm & khóa qua Redis (Lua atomic).
+// Khi REDIS_URL rỗng -> fallback về in-memory store (an toàn cho unit tests).
+// =========================================================================
+export async function checkAccountLoginLockoutAsync(
+  keys: string[],
+  now = Date.now()
+): Promise<{ locked: boolean; retryAfterSeconds: number; unavailable?: boolean }> {
+  const redisStore = getConfiguredRedisStore();
+  if (!redisStore) return checkAccountLoginLockout(keys, now);
+  try {
+    return await redisStore.checkLockout(keys);
+  } catch {
+    if (redisStore.failurePolicy === 'fail-closed') {
+      return { locked: false, retryAfterSeconds: 5, unavailable: true };
+    }
+    return checkAccountLoginLockout(keys, now);
+  }
+}
+
+export async function recordAccountLoginFailureAsync(keys: string[], now = Date.now()): Promise<boolean> {
+  const redisStore = getConfiguredRedisStore();
+  if (!redisStore) return recordAccountLoginFailure(keys, now);
+  try {
+    return await redisStore.recordFailure(
+      keys,
+      MAX_ACCOUNT_FAILED_ATTEMPTS,
+      ACCOUNT_WINDOW_MS,
+      ACCOUNT_LOCK_DURATION_MS
+    );
+  } catch {
+    return recordAccountLoginFailure(keys, now);
+  }
+}
+
+export async function clearAccountLoginFailureAsync(keys: string[]): Promise<void> {
+  const redisStore = getConfiguredRedisStore();
+  if (!redisStore) {
+    clearAccountLoginFailure(keys);
+    return;
+  }
+  try {
+    await redisStore.clearLockout(keys);
+  } catch {
+    clearAccountLoginFailure(keys);
+  }
+}
+
+export async function clearUserLoginLockoutsAsync(
+  identifiers: Array<string | null | undefined>,
+  userId?: number
+): Promise<void> {
+  clearUserLoginLockouts(identifiers, userId);
+  const redisStore = getConfiguredRedisStore();
+  if (!redisStore) return;
+  const idHashes = identifiers
+    .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+    .flatMap((v) => [hashThrottleIdentifier(v), hashRedisKeyPart(v)]);
+  if (userId) {
+    idHashes.push(hashRedisKeyPart(`user:${userId}`));
+  }
+  try {
+    await redisStore.clearUserLockoutsByHashes(Array.from(new Set(idHashes)));
+  } catch {
+    // Non-blocking during admin password reset if Redis is transiently unreachable
+  }
 }
 
 // =========================================================================

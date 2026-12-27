@@ -10,11 +10,11 @@ import {
 } from '../../../common/middleware/auth';
 import { sanitizeForLog } from '../../../common/middleware/error-handler';
 import {
-  checkAccountLoginLockout,
-  clearAccountLoginFailure,
+  checkAccountLoginLockoutAsync,
+  clearAccountLoginFailureAsync,
   getClientIp,
   hashThrottleIdentifier,
-  recordAccountLoginFailure,
+  recordAccountLoginFailureAsync,
 } from '../../../common/middleware/rate-limit';
 import { comparePassword, hashPassword, normalizePhone } from '../../../common/utils/security';
 import { writeAuditLogSafe } from '../../audit/audit.service';
@@ -104,7 +104,15 @@ export async function loginHandler(req: Request, res: Response) {
         : []),
     ];
 
-    const preLockCheck = checkAccountLoginLockout(throttleKeys);
+    const preLockCheck = await checkAccountLoginLockoutAsync(throttleKeys);
+    if (preLockCheck.unavailable) {
+      res.setHeader?.('Retry-After', String(preLockCheck.retryAfterSeconds));
+      return res.status(503).json({
+        success: false,
+        data: null,
+        message: 'Hệ thống kiểm soát đăng nhập tạm thời gián đoạn. Vui lòng thử lại sau.',
+      });
+    }
     if (preLockCheck.locked) {
       res.setHeader?.('Retry-After', String(preLockCheck.retryAfterSeconds));
       return res.status(429).json({
@@ -156,7 +164,7 @@ export async function loginHandler(req: Request, res: Response) {
     }
 
     if (!user || !isPasswordValid) {
-      recordAccountLoginFailure(throttleKeys);
+      await recordAccountLoginFailureAsync(throttleKeys);
       return res.status(401).json({
         success: false,
         data: null,
@@ -164,7 +172,7 @@ export async function loginHandler(req: Request, res: Response) {
       });
     }
 
-    clearAccountLoginFailure(throttleKeys);
+    await clearAccountLoginFailureAsync(throttleKeys);
 
     if (user.isActive === false) {
       return res.status(403).json({

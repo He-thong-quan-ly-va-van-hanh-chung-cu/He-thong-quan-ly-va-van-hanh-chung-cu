@@ -2,7 +2,7 @@ import { Request, Response } from 'express';
 import { AuditSeverity, Role, StaffDepartment } from '@prisma/client';
 import prisma from '../../../database/prisma';
 import { sanitizeForLog } from '../../../common/middleware/error-handler';
-import { clearUserLoginLockouts } from '../../../common/middleware/rate-limit';
+import { clearUserLoginLockoutsAsync } from '../../../common/middleware/rate-limit';
 import { hashPassword } from '../../../common/utils/security';
 import { buildAuditContextFromRequest, writeAuditLog } from '../../audit/audit.service';
 import { lockRoomsInOrderTx, recomputeRoomOccupancyTx } from '../../rooms/rooms.occupancy.service';
@@ -484,8 +484,8 @@ export async function resetAdminUserPasswordHandler(req: Request, res: Response)
       return user;
     });
 
-    // DEF-13: Xóa lockout đăng nhập cũ khi Admin reset mật khẩu
-    clearUserLoginLockouts([updated.username, updated.email, updated.phone], updated.id);
+    // DEF-13: Xóa lockout đăng nhập cũ (in-memory & Redis dùng chung) khi Admin reset mật khẩu
+    await clearUserLoginLockoutsAsync([updated.username, updated.email, updated.phone], updated.id);
     await disconnectUserSockets(targetUserId, 'PASSWORD_RESET_BY_ADMIN');
 
     return res.status(200).json({

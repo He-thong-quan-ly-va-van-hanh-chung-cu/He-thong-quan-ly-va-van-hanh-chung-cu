@@ -9,6 +9,7 @@ import rootRouter from './app.module';
 import { validateJwtSecretAtStartup } from './common/middleware/auth';
 import { globalErrorHandler, sanitizeForLog } from './common/middleware/error-handler';
 import { sanitizeInputMiddleware } from './common/middleware/sanitize-input';
+import { checkRedisHealth, closeConfiguredRedisStore } from './common/middleware/redis-rate-limit.store';
 import { createHttpCorsOptions, validateCorsConfigAtStartup } from './common/config/cors';
 import { validateVietQRConfigAtStartup } from './common/utils/vietqr';
 import { initSocketServer } from './modules/notifications/notifications.socket';
@@ -77,7 +78,21 @@ export function createExpressApp(): express.Express {
   app.get('/ready', async (_req, res) => {
     try {
       await prisma.$queryRaw`SELECT 1`;
-      res.status(200).json({ status: 'ready', database: 'connected' });
+      const redis = await checkRedisHealth();
+      if (redis.enabled && redis.status !== 'connected' && redis.failurePolicy === 'fail-closed') {
+        res.status(503).json({
+          status: 'not_ready',
+          database: 'connected',
+          redis: redis.status,
+          redisFailurePolicy: redis.failurePolicy,
+        });
+        return;
+      }
+      res.status(200).json({
+        status: 'ready',
+        database: 'connected',
+        redis: redis.status,
+      });
     } catch (err: any) {
       console.error('[Readiness Check Failed]:', sanitizeForLog(String(err?.message || 'DB unreachable')));
       res.status(503).json({ status: 'not_ready', database: 'disconnected' });
@@ -131,6 +146,7 @@ async function gracefulShutdown(signal: string): Promise<void> {
         server.close(() => resolve());
       });
     }
+    await closeConfiguredRedisStore();
     await prisma.$disconnect();
     clearTimeout(forceExitTimer);
     console.info('[Backend Server] Đã giải phóng HTTP, Socket.IO và Prisma thành công.');
