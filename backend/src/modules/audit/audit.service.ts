@@ -6,6 +6,7 @@
 import { AuditSeverity, Prisma, Role, StaffDepartment } from '@prisma/client';
 import prisma from '../../database/prisma';
 import { sanitizeForLog } from '../../common/middleware/error-handler';
+import { getClientIp } from '../../common/middleware/rate-limit';
 import { redactAuditPayload } from './audit.redaction';
 
 export interface AuditLogInput {
@@ -88,7 +89,8 @@ export function buildAuditContextFromRequest(req: any): {
     requestId: req?.requestId ? String(req.requestId) : null,
     ipAddress: (() => {
       try {
-        return req?.socket?.remoteAddress || req?.ip || null;
+        const ip = getClientIp(req);
+        return ip && ip !== 'unknown' ? ip : null;
       } catch {
         return null;
       }

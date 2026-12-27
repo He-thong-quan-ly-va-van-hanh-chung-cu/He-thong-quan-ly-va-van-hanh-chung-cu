@@ -45,12 +45,33 @@
   ```
 - **Bảo vệ bắt buộc:** Không bao giờ xóa `AuditLog`, `User`, `IdempotencyRecord` chưa hết hạn hoặc `IN_PROGRESS` còn trong grace period (mặc định 15 phút), hay `UserSession` còn hiệu lực / vừa revoked chưa đủ retention (mặc định 30 ngày).
 
+### 2.3. Async Report Export Worker (`job:export-worker`)
+- Đã xác minh CLI thực tế trong [`backend/package.json`](../../backend/package.json) và [`backend/src/jobs/report-export-worker.job.ts`](../../backend/src/jobs/report-export-worker.job.ts).
+- **Tham số hỗ trợ:**
+  - `--max-batch <n>` (mặc định `5`, giới hạn `1..50` trong `runExportWorkerBatch`): số lượng job tối đa mỗi lần chạy.
+  - `--timeout-ms <ms>` (mặc định `30000`): thời gian tối đa xử lý mỗi job trước khi abort & schedule retry.
+  - `--lease-ms <ms>` (mặc định `60000`): thời hạn lease cho mỗi worker claim.
+- **Chạy thủ công:**
+  ```bash
+  cd backend && npm run job:export-worker -- --max-batch 10 --timeout-ms 30000 --lease-ms 60000
+  ```
+- **Giám sát hàng đợi (`ReportExportJob`):** Kiểm tra phân bổ trạng thái `PENDING` / `RUNNING` / `COMPLETED` / `FAILED` qua truy vấn read-only:
+  ```sql
+  SELECT status, COUNT(*), MIN("createdAt") AS oldest_at
+  FROM "ReportExportJob"
+  GROUP BY status
+  ORDER BY status;
+  ```
+- **Retry & Stale Lease:** Job `PENDING` đến hạn (`nextRetryAt <= NOW()`) hoặc job `RUNNING` hết hạn lease (`leaseExpiresAt <= NOW()`) được worker thu hồi an toàn bằng `SELECT ... FOR UPDATE SKIP LOCKED` kèm backoff mũ và `attemptCount < maxAttempts`. Khi chạy hết `maxAttempts`, job chuyển `FAILED` kèm `errorMessage` đã sanitize và ghi `AuditLog` (`REPORT_EXPORT_JOB_FAILED`).
+- **Đa máy chủ / tránh chạy thừa:** Worker claim bằng `SKIP LOCKED` nên an toàn khi nhiều tiến trình chạy song song; tuy nhiên nếu triển khai đơn máy chủ thì chỉ cấu hình **1 cron entry** để tránh tải DB dư thừa.
+
 ---
 
 ## 3. Cấu hình External Scheduler (Linux Cron / Systemd)
 
 ```cron
 */15 * * * * cd /srv/apartment/backend && /usr/bin/npm run job:maintenance >> /var/log/apartment-job-maintenance.log 2>&1
+* * * * * cd /srv/apartment/backend && /usr/bin/npm run job:export-worker -- --max-batch 10 --timeout-ms 30000 >> /var/log/apartment-job-export-worker.log 2>&1
 0 0 * * * cd /srv/apartment/backend && /usr/bin/npm run job:contract-reminders >> /var/log/apartment-job-contracts.log 2>&1
 30 2 * * * cd /srv/apartment/backend && /usr/bin/npm run job:media-cleanup >> /var/log/apartment-job-media-cleanup.log 2>&1
 0 3 * * * cd /srv/apartment/backend && /usr/bin/npm run job:expired-records-cleanup >> /var/log/apartment-job-expired-cleanup.log 2>&1

@@ -11,10 +11,10 @@ Tài liệu này cung cấp quy trình chuẩn để một nhà phát triển m�
 - **Docker & Docker Compose**: Docker Desktop (Windows/macOS) hoặc Docker Engine (Linux) đang hoạt động.
 - **Git**: Để quản lý mã nguồn.
 
-> **Cập nhật Prompt 10/10 (Migration #10 — 13 migrations, 53 bảng, 52 sequences, 62 CHECK constraints, 156 mã quyền):**
-> - **Unit tests (30 suites):** `npm test` (bổ sung `npm run test:owasp` 29/29, `npm run test:smtp` 9/9).
-> - **Integration tests (17 suites PG16 + Redis 7):** Bổ sung Suite 17/17 (`reports.perf.integration.test.ts` — 5k invoices/10k payments/5k tickets + `EXPLAIN ANALYZE`), `npm run test:redis` (12/12 trên `redis:7-alpine`, `DEF-13`), và real async export worker (`FOR UPDATE SKIP LOCKED`).
-> - **Live & Drill Scripts:** `npm run test:media:live` (13/13 PASS với Cloudinary thật trong `apartment/test`), `npm run test:smtp:live` (`BLOCKED`/`CONFIGURED` khi thiếu SMTP creds), và `backend/scripts/{backup,restore}/` (xem [BACKUP_RESTORE_RUNBOOK.md](../docs/operations/BACKUP_RESTORE_RUNBOOK.md)).
+> **Cập nhật Prompt 10/10 + Final Logic Hardening (Migration #10 — 13 migrations, 53 bảng, 52 sequences, 62 CHECK constraints, 156 mã quyền):**
+> - **Unit tests (32 suites):** `npm test` (bổ sung `npm run test:client-ip` 14/14, `npm run test:redis-policy` 13/13, `npm run test:bqt` 11/11, `npm run test:owasp` 29/29, `npm run test:smtp` 9/9).
+> - **Integration tests (18 suites PG16 + Redis 7):** Bổ sung Suite 17/17 (`reports.perf.integration.test.ts` — 5k invoices/10k payments/5k tickets + `EXPLAIN ANALYZE`), Suite 18/18 (`expense-concurrency.integration.test.ts` — budget override RBAC, advisory lock monthly/annual, atomic `pay`/`void`/`approve`), `npm run test:redis` (13/13 trên `redis:7-alpine`, `DEF-13`), và real async export worker (`FOR UPDATE SKIP LOCKED`).
+> - **Live & Drill Scripts:** `npm run test:media:live` (13/13 PASS với Cloudinary thật trong `apartment/test`), `npm run test:smtp:live` (`BLOCKED`/`CONFIGURED` khi thiếu SMTP creds), và `backend/scripts/backup/seed-backup-drill.mjs` + `backend/scripts/{backup,restore}/*.sh` (`REQUIRE_NON_EMPTY=true`, xem [BACKUP_RESTORE_RUNBOOK.md](../docs/operations/BACKUP_RESTORE_RUNBOOK.md)).
 > - **CLI Scheduled Jobs (mặc định dry-run):** `npm run job:export-worker`, `npm run job:media-cleanup`, `npm run job:expired-records-cleanup` (gồm cả `ReportExportJob` hết hạn), `npm run job:maintenance`, `npm run job:contract-reminders`. Xem [docs/operations/SCHEDULED_JOBS.md](../docs/operations/SCHEDULED_JOBS.md) và [docs/operations/DEPLOYMENT_RUNBOOK.md](../docs/operations/DEPLOYMENT_RUNBOOK.md).
 
 ---

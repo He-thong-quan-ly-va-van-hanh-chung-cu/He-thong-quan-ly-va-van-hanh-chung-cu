@@ -139,6 +139,122 @@ async function run() {
     expect(caught.startsWith('BAD_INPUT:'), `expected BAD_INPUT, got ${caught}`);
   });
 
+  const makeBudgetMockDb = (amountStr: string, usedStr: string, limitStr: string) => {
+    const row: any = {
+      id: 60,
+      voucherNumber: 'PC-202612-BG1',
+      period: '2026-12',
+      category: 'MAINTENANCE',
+      amount: new Prisma.Decimal(amountStr),
+      status: ExpenseVoucherStatus.PENDING_APPROVAL,
+      createdById: 10,
+    };
+    const audits: any[] = [];
+    const db: any = {
+      $queryRaw: async () => [{ id: 1 }],
+      $transaction: async (cb: any) => cb(db),
+      buildingConfig: {
+        findUnique: async () => ({ approvalThresholds: { expenseAdminMax: 50000000, requireBqtAbove: 50000000 } }),
+      },
+      accountingPeriod: { findUnique: async () => null },
+      budget: {
+        findFirst: async () => ({
+          id: 9,
+          fiscalYear: 2026,
+          period: '2026-12',
+          category: 'MAINTENANCE',
+          status: 'APPROVED',
+          approvedAmount: new Prisma.Decimal(limitStr),
+        }),
+      },
+      expenseVoucher: {
+        findUnique: async () => ({ ...row }),
+        aggregate: async () => ({ _sum: { amount: new Prisma.Decimal(usedStr) } }),
+        update: async ({ data }: any) => {
+          Object.assign(row, data);
+          return { ...row };
+        },
+      },
+      auditLog: {
+        create: async ({ data }: any) => {
+          audits.push(data);
+          return { id: audits.length, ...data };
+        },
+      },
+      notification: { create: async () => ({ id: 1 }) },
+    };
+    return { db, row, audits };
+  };
+
+  await test('Over-budget override BLOCKED (403) without budgets.approve even when allowOverBudget=true', async () => {
+    const { db, row } = makeBudgetMockDb('20000000.00', '90000000.00', '100000000.00');
+    let caught = '';
+    try {
+      await approveExpenseVoucher(
+        60,
+        { id: 25, role: Role.STAFF, permissions: ['expenses.approve'] } as any,
+        true,
+        { actorUserId: 25 },
+        db,
+        'Ly do hop le vuot ngan sach'
+      );
+    } catch (e: any) {
+      caught = String(e?.message || '');
+    }
+    expect(caught.startsWith('BUDGET_OVERRIDE_FORBIDDEN:'), `expected BUDGET_OVERRIDE_FORBIDDEN, got ${caught}`);
+    expect(row.status === ExpenseVoucherStatus.PENDING_APPROVAL, 'voucher must stay PENDING_APPROVAL');
+  });
+
+  await test('Over-budget override requires reason >= 5 chars even WITH budgets.approve', async () => {
+    const { db } = makeBudgetMockDb('20000000.00', '90000000.00', '100000000.00');
+    let caught = '';
+    try {
+      await approveExpenseVoucher(
+        60,
+        { id: 25, role: Role.BQT, permissions: ['expenses.approve', 'budgets.approve'] } as any,
+        true,
+        { actorUserId: 25 },
+        db,
+        'ok'
+      );
+    } catch (e: any) {
+      caught = String(e?.message || '');
+    }
+    expect(caught.startsWith('BAD_INPUT:'), `expected BAD_INPUT, got ${caught}`);
+  });
+
+  await test('Over-budget override WITH budgets.approve and valid reason logs full audit details', async () => {
+    const { db, row, audits } = makeBudgetMockDb('20000000.00', '90000000.00', '100000000.00');
+    await approveExpenseVoucher(
+      60,
+      { id: 25, role: Role.BQT, permissions: ['expenses.approve', 'budgets.approve'] } as any,
+      true,
+      { actorUserId: 25 },
+      db,
+      'Sua chua khan cap bom nuoc toa nha'
+    );
+    expect(row.status === ExpenseVoucherStatus.APPROVED, 'voucher must be APPROVED');
+    expect(audits[0]?.afterData?.overBudgetOverride === true, 'audit must flag overBudgetOverride');
+    expect(audits[0]?.afterData?.overBudgetApprovedById === 25, 'audit must record approver id');
+    expect(audits[0]?.afterData?.budgetUsedBefore === '90000000.00', 'audit must record used before');
+    expect(audits[0]?.afterData?.budgetProjectedAfter === '110000000.00', 'audit must record projected after');
+    expect(audits[0]?.afterData?.budgetLimit === '100000000.00', 'audit must record limit');
+  });
+
+  await test('Within-budget voucher approves WITHOUT budgets.approve even if allowOverBudget=true', async () => {
+    const { db, row, audits } = makeBudgetMockDb('10000000.00', '70000000.00', '100000000.00');
+    await approveExpenseVoucher(
+      60,
+      { id: 25, role: Role.STAFF, permissions: ['expenses.approve'] } as any,
+      true,
+      { actorUserId: 25 },
+      db,
+      null
+    );
+    expect(row.status === ExpenseVoucherStatus.APPROVED, 'voucher must be APPROVED');
+    expect(audits[0]?.afterData?.overBudgetOverride === undefined, 'must NOT mark override when within budget');
+  });
+
   console.log(`\n📊 BQT UNIT TESTS: ${passed} PASS | ${failed} FAIL\n`);
   if (failed > 0) process.exit(1);
 }

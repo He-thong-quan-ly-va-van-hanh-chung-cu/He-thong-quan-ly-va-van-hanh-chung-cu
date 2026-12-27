@@ -81,10 +81,11 @@ pg_restore \
 RESTORE_END_MS="$(now_ms)"
 RESTORE_DURATION_MS=$(( RESTORE_END_MS - RESTORE_START_MS ))
 
-# 3. Verify row counts across all 13 critical tables, Decimal totals & CHECK constraints
+# 3. Verify row counts across all 16 critical tables, Decimal totals, FK/unique/CHECK constraints
 VERIFY_START_MS="$(now_ms)"
+REQUIRE_NON_EMPTY="${REQUIRE_NON_EMPTY:-true}"
 
-CRITICAL_TABLES="User Room Ticket Invoice Payment PaymentReversal ExpenseVoucher BuildingConfig Asset InventoryItem StockTransaction AuditLog SecurityLog"
+CRITICAL_TABLES="User Room Invoice InvoiceLineItem Payment PaymentReversal ExpenseVoucher Ticket EmergencyAlert AuditLog Asset InventoryItem StockTransaction Notification MediaAsset SecurityLog"
 
 for tbl in ${CRITICAL_TABLES}; do
   SRC_CNT="$(psql -tA -v ON_ERROR_STOP=1 -h "${PGHOST}" -p "${PGPORT}" -U "${PGUSER}" -d "${SOURCE_DATABASE}" -c "SELECT COUNT(*) FROM public.\"${tbl}\";")"
@@ -93,14 +94,22 @@ for tbl in ${CRITICAL_TABLES}; do
     echo "ERROR: Row count mismatch for ${tbl}: source=${SRC_CNT} restored=${RST_CNT}" >&2
     exit 1
   fi
+  if [ "${REQUIRE_NON_EMPTY}" = "true" ] && [ "${RST_CNT}" -eq 0 ]; then
+    echo "ERROR: Critical table ${tbl} is EMPTY (count=0) while REQUIRE_NON_EMPTY=true!" >&2
+    exit 1
+  fi
   echo "ROWCOUNT_OK table=${tbl} count=${RST_CNT}"
 done
 
-# Decimal sums parity (Invoice totalAmount, Payment amount)
+# Decimal sums parity (Invoice.totalAmount, Payment.amount, PaymentReversal.amount)
 SRC_INV_SUM="$(psql -tA -v ON_ERROR_STOP=1 -h "${PGHOST}" -p "${PGPORT}" -U "${PGUSER}" -d "${SOURCE_DATABASE}" -c 'SELECT COALESCE(SUM("totalAmount"), 0)::numeric(18,2) FROM public."Invoice";')"
 RST_INV_SUM="$(psql -tA -v ON_ERROR_STOP=1 -h "${PGHOST}" -p "${PGPORT}" -U "${PGUSER}" -d "${RESTORE_DB}" -c 'SELECT COALESCE(SUM("totalAmount"), 0)::numeric(18,2) FROM public."Invoice";')"
 if [ "${SRC_INV_SUM}" != "${RST_INV_SUM}" ]; then
   echo "ERROR: Invoice sum mismatch: source=${SRC_INV_SUM} restored=${RST_INV_SUM}" >&2
+  exit 1
+fi
+if [ "${REQUIRE_NON_EMPTY}" = "true" ] && [ "${RST_INV_SUM}" = "0.00" ]; then
+  echo "ERROR: Invoice.totalAmount sum is 0.00 while REQUIRE_NON_EMPTY=true!" >&2
   exit 1
 fi
 echo "SUM_OK table=Invoice field=totalAmount sum=${RST_INV_SUM}"
@@ -111,9 +120,25 @@ if [ "${SRC_PAY_SUM}" != "${RST_PAY_SUM}" ]; then
   echo "ERROR: Payment sum mismatch: source=${SRC_PAY_SUM} restored=${RST_PAY_SUM}" >&2
   exit 1
 fi
+if [ "${REQUIRE_NON_EMPTY}" = "true" ] && [ "${RST_PAY_SUM}" = "0.00" ]; then
+  echo "ERROR: Payment.amount sum is 0.00 while REQUIRE_NON_EMPTY=true!" >&2
+  exit 1
+fi
 echo "SUM_OK table=Payment field=amount sum=${RST_PAY_SUM}"
 
-# CHECK constraints parity (expect >= 62)
+SRC_REV_SUM="$(psql -tA -v ON_ERROR_STOP=1 -h "${PGHOST}" -p "${PGPORT}" -U "${PGUSER}" -d "${SOURCE_DATABASE}" -c 'SELECT COALESCE(SUM("amount"), 0)::numeric(18,2) FROM public."PaymentReversal";')"
+RST_REV_SUM="$(psql -tA -v ON_ERROR_STOP=1 -h "${PGHOST}" -p "${PGPORT}" -U "${PGUSER}" -d "${RESTORE_DB}" -c 'SELECT COALESCE(SUM("amount"), 0)::numeric(18,2) FROM public."PaymentReversal";')"
+if [ "${SRC_REV_SUM}" != "${RST_REV_SUM}" ]; then
+  echo "ERROR: PaymentReversal sum mismatch: source=${SRC_REV_SUM} restored=${RST_REV_SUM}" >&2
+  exit 1
+fi
+if [ "${REQUIRE_NON_EMPTY}" = "true" ] && [ "${RST_REV_SUM}" = "0.00" ]; then
+  echo "ERROR: PaymentReversal.amount sum is 0.00 while REQUIRE_NON_EMPTY=true!" >&2
+  exit 1
+fi
+echo "SUM_OK table=PaymentReversal field=amount sum=${RST_REV_SUM}"
+
+# CHECK, FK & UNIQUE constraints parity (expect >= 62 CHECKs)
 SRC_CHK="$(psql -tA -v ON_ERROR_STOP=1 -h "${PGHOST}" -p "${PGPORT}" -U "${PGUSER}" -d "${SOURCE_DATABASE}" -c "SELECT COUNT(*) FROM pg_constraint c JOIN pg_namespace n ON n.oid = c.connamespace WHERE n.nspname = 'public' AND c.contype = 'c';")"
 RST_CHK="$(psql -tA -v ON_ERROR_STOP=1 -h "${PGHOST}" -p "${PGPORT}" -U "${PGUSER}" -d "${RESTORE_DB}" -c "SELECT COUNT(*) FROM pg_constraint c JOIN pg_namespace n ON n.oid = c.connamespace WHERE n.nspname = 'public' AND c.contype = 'c';")"
 if [ "${SRC_CHK}" != "${RST_CHK}" ] || [ "${RST_CHK}" -lt 62 ]; then
@@ -122,7 +147,23 @@ if [ "${SRC_CHK}" != "${RST_CHK}" ] || [ "${RST_CHK}" -lt 62 ]; then
 fi
 echo "CHECK_CONSTRAINTS_OK count=${RST_CHK}"
 
-# FK & table count parity
+SRC_FK="$(psql -tA -v ON_ERROR_STOP=1 -h "${PGHOST}" -p "${PGPORT}" -U "${PGUSER}" -d "${SOURCE_DATABASE}" -c "SELECT COUNT(*) FROM pg_constraint c JOIN pg_namespace n ON n.oid = c.connamespace WHERE n.nspname = 'public' AND c.contype = 'f';")"
+RST_FK="$(psql -tA -v ON_ERROR_STOP=1 -h "${PGHOST}" -p "${PGPORT}" -U "${PGUSER}" -d "${RESTORE_DB}" -c "SELECT COUNT(*) FROM pg_constraint c JOIN pg_namespace n ON n.oid = c.connamespace WHERE n.nspname = 'public' AND c.contype = 'f';")"
+if [ "${SRC_FK}" != "${RST_FK}" ]; then
+  echo "ERROR: FK constraint parity failed: source=${SRC_FK} restored=${RST_FK}" >&2
+  exit 1
+fi
+echo "FK_CONSTRAINTS_OK count=${RST_FK}"
+
+SRC_UNQ="$(psql -tA -v ON_ERROR_STOP=1 -h "${PGHOST}" -p "${PGPORT}" -U "${PGUSER}" -d "${SOURCE_DATABASE}" -c "SELECT COUNT(*) FROM pg_indexes WHERE schemaname = 'public' AND indexdef LIKE 'CREATE UNIQUE INDEX%';")"
+RST_UNQ="$(psql -tA -v ON_ERROR_STOP=1 -h "${PGHOST}" -p "${PGPORT}" -U "${PGUSER}" -d "${RESTORE_DB}" -c "SELECT COUNT(*) FROM pg_indexes WHERE schemaname = 'public' AND indexdef LIKE 'CREATE UNIQUE INDEX%';")"
+if [ "${SRC_UNQ}" != "${RST_UNQ}" ]; then
+  echo "ERROR: Unique index parity failed: source=${SRC_UNQ} restored=${RST_UNQ}" >&2
+  exit 1
+fi
+echo "UNIQUE_INDEXES_OK count=${RST_UNQ}"
+
+# Table count parity
 SRC_TBLS="$(psql -tA -v ON_ERROR_STOP=1 -h "${PGHOST}" -p "${PGPORT}" -U "${PGUSER}" -d "${SOURCE_DATABASE}" -c "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE';")"
 RST_TBLS="$(psql -tA -v ON_ERROR_STOP=1 -h "${PGHOST}" -p "${PGPORT}" -U "${PGUSER}" -d "${RESTORE_DB}" -c "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE';")"
 if [ "${SRC_TBLS}" != "${RST_TBLS}" ]; then
@@ -131,9 +172,14 @@ if [ "${SRC_TBLS}" != "${RST_TBLS}" ]; then
 fi
 echo "TABLES_OK count=${RST_TBLS}"
 
-# Smoke query joining User + Room + RolePermission
+# Smoke queries reading restored operational data + JOIN + append-only ledgers
 SMOKE_PERMS="$(psql -tA -v ON_ERROR_STOP=1 -h "${PGHOST}" -p "${PGPORT}" -U "${PGUSER}" -d "${RESTORE_DB}" -c 'SELECT COUNT(*) FROM public."Permission";')"
-echo "SMOKE_OK permissions_count=${SMOKE_PERMS}"
+SMOKE_JOIN="$(psql -tA -v ON_ERROR_STOP=1 -h "${PGHOST}" -p "${PGPORT}" -U "${PGUSER}" -d "${RESTORE_DB}" -c 'SELECT COUNT(*) FROM public."Invoice" i JOIN public."Room" r ON r.id = i."roomId" JOIN public."InvoiceLineItem" li ON li."invoiceId" = i.id;')"
+if [ "${REQUIRE_NON_EMPTY}" = "true" ] && [ "${SMOKE_JOIN}" -eq 0 ]; then
+  echo "ERROR: Restored JOIN smoke query returned 0 rows!" >&2
+  exit 1
+fi
+echo "SMOKE_OK permissions_count=${SMOKE_PERMS} invoice_room_lines_join=${SMOKE_JOIN}"
 
 VERIFY_END_MS="$(now_ms)"
 VERIFY_DURATION_MS=$(( VERIFY_END_MS - VERIFY_START_MS ))

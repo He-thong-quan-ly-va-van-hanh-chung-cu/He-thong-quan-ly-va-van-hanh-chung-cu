@@ -190,6 +190,9 @@ router.put('/:id', requirePermissions('budgets.manage'), async (req: Request, re
 
     const auditCtx = buildAuditContextFromRequest(req);
     const updated = await prisma.$transaction(async (tx) => {
+      if (typeof (tx as any).$queryRaw === 'function') {
+        await tx.$queryRaw`SELECT id FROM "Budget" WHERE id = ${id} FOR UPDATE`;
+      }
       const existing = await tx.budget.findUnique({ where: { id } });
       if (!existing) throw new Error('NOT_FOUND: Không tìm thấy ngân sách.');
       if (existing.status !== BudgetStatus.DRAFT) {
@@ -241,6 +244,9 @@ router.post('/:id/submit', requirePermissions('budgets.manage'), async (req: Req
 
     const auditCtx = buildAuditContextFromRequest(req);
     const updated = await prisma.$transaction(async (tx) => {
+      if (typeof (tx as any).$queryRaw === 'function') {
+        await tx.$queryRaw`SELECT id FROM "Budget" WHERE id = ${id} FOR UPDATE`;
+      }
       const existing = await tx.budget.findUnique({ where: { id } });
       if (!existing) throw new Error('NOT_FOUND: Không tìm thấy ngân sách.');
       if (existing.status !== BudgetStatus.DRAFT) {
@@ -284,6 +290,9 @@ router.post('/:id/approve', requirePermissions('budgets.approve'), async (req: R
 
     const auditCtx = buildAuditContextFromRequest(req);
     const updated = await prisma.$transaction(async (tx) => {
+      if (typeof (tx as any).$queryRaw === 'function') {
+        await tx.$queryRaw`SELECT id FROM "Budget" WHERE id = ${id} FOR UPDATE`;
+      }
       const existing = await tx.budget.findUnique({ where: { id } });
       if (!existing) throw new Error('NOT_FOUND: Không tìm thấy ngân sách.');
       if (existing.status !== BudgetStatus.PENDING_APPROVAL) {
@@ -355,6 +364,9 @@ router.post('/:id/reject', requirePermissions('budgets.approve'), async (req: Re
 
     const auditCtx = buildAuditContextFromRequest(req);
     const updated = await prisma.$transaction(async (tx) => {
+      if (typeof (tx as any).$queryRaw === 'function') {
+        await tx.$queryRaw`SELECT id FROM "Budget" WHERE id = ${id} FOR UPDATE`;
+      }
       const existing = await tx.budget.findUnique({ where: { id } });
       if (!existing) throw new Error('NOT_FOUND: Không tìm thấy ngân sách.');
       if (existing.status !== BudgetStatus.PENDING_APPROVAL) {

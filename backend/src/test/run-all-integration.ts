@@ -170,6 +170,16 @@ async function main() {
 
     totalPassed += perfResult.passed;
     totalFailed += perfResult.failed;
+
+    // BƯỚC 2R: DYNAMIC IMPORT VÀ CHẠY EXPENSE CONCURRENCY, BUDGET OVERRIDE RBAC & PAY/VOID ATOMICITY
+    console.log('📦 BƯỚC 2R: Nạp và chạy kiểm thử đồng thời Phiếu chi & Ghi đè Ngân sách...');
+    const { runExpenseConcurrencyIntegrationTests } = await import(
+      '../modules/finance/expense-concurrency.integration.test'
+    );
+    const ecResult = await runExpenseConcurrencyIntegrationTests(prisma, tracker);
+
+    totalPassed += ecResult.passed;
+    totalFailed += ecResult.failed;
   } catch (testError: any) {
     console.error('❌ Ngoại lệ nghiêm trọng trong quá trình chạy test:', testError);
     totalFailed++;

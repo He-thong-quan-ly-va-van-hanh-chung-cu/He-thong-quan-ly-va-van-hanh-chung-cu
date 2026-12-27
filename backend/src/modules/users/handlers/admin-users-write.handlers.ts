@@ -485,9 +485,10 @@ export async function resetAdminUserPasswordHandler(req: Request, res: Response)
     });
 
     // DEF-13: Xóa lockout đăng nhập cũ (in-memory & Redis dùng chung) khi Admin reset mật khẩu
-    await clearUserLoginLockoutsAsync([updated.username, updated.email, updated.phone], updated.id);
+    const lockoutClear = await clearUserLoginLockoutsAsync([updated.username, updated.email, updated.phone], updated.id);
     await disconnectUserSockets(targetUserId, 'PASSWORD_RESET_BY_ADMIN');
 
+    const lockoutPendingRetry = lockoutClear.redisCleared === false;
     return res.status(200).json({
       success: true,
       data: {
@@ -497,8 +498,12 @@ export async function resetAdminUserPasswordHandler(req: Request, res: Response)
         role: updated.role,
         department: updated.department,
         mustChangePassword: updated.mustChangePassword,
+        lockoutCleared: !lockoutPendingRetry,
+        lockoutClearStatus: lockoutPendingRetry ? 'PENDING_RETRY' : 'CLEARED',
       },
-      message: 'Đã đặt lại mật khẩu tạm, xóa khóa đăng nhập và thu hồi toàn bộ phiên cũ của tài khoản.',
+      message: lockoutPendingRetry
+        ? 'Đã đặt lại mật khẩu tạm và thu hồi phiên cũ trong CSDL, nhưng CHƯA xóa được khóa đăng nhập trên Redis. Vui lòng thử xóa khóa lại khi Redis ổn định.'
+        : 'Đã đặt lại mật khẩu tạm, xóa khóa đăng nhập và thu hồi toàn bộ phiên cũ của tài khoản.',
     });
   } catch (error: any) {
     if (error?.code === 'P2025') {

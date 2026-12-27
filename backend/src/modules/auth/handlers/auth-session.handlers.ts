@@ -164,7 +164,15 @@ export async function loginHandler(req: Request, res: Response) {
     }
 
     if (!user || !isPasswordValid) {
-      await recordAccountLoginFailureAsync(throttleKeys);
+      const failureRes = await recordAccountLoginFailureAsync(throttleKeys);
+      if (failureRes.unavailable) {
+        res.setHeader?.('Retry-After', '5');
+        return res.status(503).json({
+          success: false,
+          data: null,
+          message: 'Hệ thống kiểm soát đăng nhập tạm thời gián đoạn. Vui lòng thử lại sau.',
+        });
+      }
       return res.status(401).json({
         success: false,
         data: null,
@@ -172,7 +180,15 @@ export async function loginHandler(req: Request, res: Response) {
       });
     }
 
-    await clearAccountLoginFailureAsync(throttleKeys);
+    const clearRes = await clearAccountLoginFailureAsync(throttleKeys);
+    if (clearRes.unavailable) {
+      res.setHeader?.('Retry-After', '5');
+      return res.status(503).json({
+        success: false,
+        data: null,
+        message: 'Hệ thống kiểm soát đăng nhập tạm thời gián đoạn. Vui lòng thử lại sau.',
+      });
+    }
 
     if (user.isActive === false) {
       return res.status(403).json({

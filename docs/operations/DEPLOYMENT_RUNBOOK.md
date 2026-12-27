@@ -13,14 +13,14 @@ Target architecture: single medium-scale apartment building (`Node.js 24 LTS`, `
 |---|---|---|
 | `NODE_ENV` | YES | Must be `production` (enables HSTS, disables demo mode, requires HTTPS `logoUrl`, fail-closed VietQR) |
 | `PORT` | YES | e.g. `5000` behind reverse proxy |
-| `TRUST_PROXY` | YES | Set exact proxy hop count (e.g. `1`) when behind Nginx/Cloudflare/ALB |
+| `TRUST_PROXY` | YES | Set exact proxy hop count (e.g. `1`) or trusted subnet CIDR (e.g. `loopback`, `10.0.0.0/8`) when behind Nginx/Cloudflare/ALB. **Do NOT use `TRUST_PROXY=true` unconditionally** unless proxy chain is strictly controlled; backend logs a startup warning in production if `true`. `getClientIp()` prefers Express `req.ip` (honoring `trust proxy`), normalizes `::ffff:` IPv4-mapped IPv6, and never reads `X-Forwarded-For` directly. |
 | `DATABASE_URL` | YES | Least-privilege runtime DB user (NO superuser; revoke `UPDATE, DELETE, TRUNCATE` on `AuditLog`, `StockTransaction`, `SecurityLog`, and ALL on `_prisma_migrations`) |
 | `JWT_SECRET` | YES | >= 32 random chars (startup fails fast otherwise) |
 | `CORS_ALLOWED_ORIGINS` | YES | Explicit comma-separated HTTPS origins (no `*`) |
 | `ENABLE_DEMO_MODE` | NO | Always keep `false` (ignored/blocked in production) |
 | `BQL_BANK_ID`, `BQL_ACCOUNT_NO`, `BQL_ACCOUNT_NAME` | YES | Fail-closed `503` if omitted in production |
 | `ALLOW_DEMO_VIETQR` | NO | Always keep `false` (ignored in production) |
-| `REDIS_URL` | YES (multi-instance) | `rediss://...` with `REDIS_PASSWORD` and `REDIS_FAILURE_POLICY=fail-closed` |
+| `REDIS_URL` | YES (multi-instance) | `rediss://...` with `REDIS_PASSWORD` and `REDIS_FAILURE_POLICY=fail-closed`. Under `fail-closed`, login returns HTTP `503` (zero in-memory fallback) if Redis fails during pre-check, failure recording, or post-login clear; admin password reset returns `lockoutClearStatus: "PENDING_RETRY"` if Redis clear fails. |
 | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | YES (if media used) | Signed uploads only; never expose secret to Web |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | OPTIONAL | Status `CONFIGURED` / `BLOCKED` until live credentials are provisioned |
 | `VITE_API_URL` (build-time Web) | YES | HTTPS backend origin (e.g. `https://api.building.example.com`) |

@@ -88,10 +88,24 @@ export class InMemoryRateLimitStore implements RateLimitStore {
   }
 }
 
+function normalizeIpAddress(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  let cleaned = raw.trim();
+  if (!cleaned) return null;
+  if (cleaned.toLowerCase().startsWith('::ffff:')) {
+    const candidate = cleaned.slice(7);
+    if (/^\d{1,3}(\.\d{1,3}){3}$/.test(candidate)) {
+      cleaned = candidate;
+    }
+  }
+  return cleaned;
+}
+
 export function getClientIp(req: Request): string {
-  // req.ip đã tôn trọng cấu hình Express app.set('trust proxy', ...) một cách an toàn
+  // Ưu tiên req.ip vì Express chỉ tin X-Forwarded-For theo đúng app.set('trust proxy', ...).
+  // Không bao giờ tự đọc X-Forwarded-For trực tiếp. Fallback sang socket khi req.ip rỗng.
   try {
-    return String(req?.socket?.remoteAddress || req?.ip || 'unknown');
+    return normalizeIpAddress(req?.ip) || normalizeIpAddress(req?.socket?.remoteAddress) || 'unknown';
   } catch {
     return 'unknown';
   }
@@ -298,62 +312,110 @@ export function getFailureCounterStoreSize(): number {
   return accountFailureCounters.size;
 }
 
+export interface LockoutCheckAsyncResult {
+  locked: boolean;
+  retryAfterSeconds: number;
+  unavailable?: boolean;
+  degradedFallback?: boolean;
+}
+
+export interface LockoutRecordAsyncResult {
+  triggeredLock: boolean;
+  unavailable?: boolean;
+  degradedFallback?: boolean;
+}
+
+export interface LockoutClearAsyncResult {
+  cleared: boolean;
+  unavailable?: boolean;
+  degradedFallback?: boolean;
+}
+
+export interface AdminLockoutClearResult {
+  clearedLocal: boolean;
+  redisCleared: boolean | null;
+  redisError?: string;
+}
+
 // =========================================================================
 // ASYNC REDIS-BACKED LOCKOUT HELPERS (DEF-13)
-// Khi REDIS_URL được cấu hình -> chia sẻ bộ đếm & khóa qua Redis (Lua atomic).
-// Khi REDIS_URL rỗng -> fallback về in-memory store (an toàn cho unit tests).
+// - failurePolicy='fail-closed': KHÔNG fallback sang in-memory và KHÔNG nuốt lỗi;
+//   caller phải trả HTTP 503 khi Redis không thể xác minh/ghi nhận/xóa lockout.
+// - failurePolicy='fail-open': fallback in-memory kèm log cảnh báo đã sanitize
+//   (chỉ bảo vệ cục bộ trên 1 instance, KHÔNG phải shared lockout khi Redis down).
 // =========================================================================
 export async function checkAccountLoginLockoutAsync(
   keys: string[],
   now = Date.now()
-): Promise<{ locked: boolean; retryAfterSeconds: number; unavailable?: boolean }> {
+): Promise<LockoutCheckAsyncResult> {
   const redisStore = getConfiguredRedisStore();
   if (!redisStore) return checkAccountLoginLockout(keys, now);
   try {
     return await redisStore.checkLockout(keys);
   } catch {
-    if (redisStore.failurePolicy === 'fail-closed') {
+    if (resolveRedisFailurePolicy(redisStore.failurePolicy) === 'fail-closed') {
       return { locked: false, retryAfterSeconds: 5, unavailable: true };
     }
-    return checkAccountLoginLockout(keys, now);
+    console.warn('[Auth Lockout] Redis unavailable during check; using local in-memory fallback (fail-open, single-instance only).');
+    return { ...checkAccountLoginLockout(keys, now), degradedFallback: true };
   }
 }
 
-export async function recordAccountLoginFailureAsync(keys: string[], now = Date.now()): Promise<boolean> {
+export async function recordAccountLoginFailureAsync(
+  keys: string[],
+  now = Date.now()
+): Promise<LockoutRecordAsyncResult> {
   const redisStore = getConfiguredRedisStore();
-  if (!redisStore) return recordAccountLoginFailure(keys, now);
+  if (!redisStore) {
+    return { triggeredLock: recordAccountLoginFailure(keys, now) };
+  }
   try {
-    return await redisStore.recordFailure(
+    const triggeredLock = await redisStore.recordFailure(
       keys,
       MAX_ACCOUNT_FAILED_ATTEMPTS,
       ACCOUNT_WINDOW_MS,
       ACCOUNT_LOCK_DURATION_MS
     );
+    return { triggeredLock };
   } catch {
-    return recordAccountLoginFailure(keys, now);
+    if (resolveRedisFailurePolicy(redisStore.failurePolicy) === 'fail-closed') {
+      console.error('[Auth Lockout] Redis unavailable while recording login failure under fail-closed policy (no local fallback).');
+      return { triggeredLock: false, unavailable: true };
+    }
+    console.warn('[Auth Lockout] Redis unavailable while recording failure; using local in-memory fallback (fail-open, single-instance only).');
+    return { triggeredLock: recordAccountLoginFailure(keys, now), degradedFallback: true };
   }
 }
 
-export async function clearAccountLoginFailureAsync(keys: string[]): Promise<void> {
+export async function clearAccountLoginFailureAsync(keys: string[]): Promise<LockoutClearAsyncResult> {
   const redisStore = getConfiguredRedisStore();
   if (!redisStore) {
     clearAccountLoginFailure(keys);
-    return;
+    return { cleared: true };
   }
   try {
     await redisStore.clearLockout(keys);
+    return { cleared: true };
   } catch {
+    if (resolveRedisFailurePolicy(redisStore.failurePolicy) === 'fail-closed') {
+      console.error('[Auth Lockout] Redis unavailable while clearing login lockout under fail-closed policy.');
+      return { cleared: false, unavailable: true };
+    }
+    console.warn('[Auth Lockout] Redis unavailable while clearing lockout; cleared local in-memory fallback only (fail-open).');
     clearAccountLoginFailure(keys);
+    return { cleared: true, degradedFallback: true };
   }
 }
 
 export async function clearUserLoginLockoutsAsync(
   identifiers: Array<string | null | undefined>,
   userId?: number
-): Promise<void> {
+): Promise<AdminLockoutClearResult> {
   clearUserLoginLockouts(identifiers, userId);
   const redisStore = getConfiguredRedisStore();
-  if (!redisStore) return;
+  if (!redisStore) {
+    return { clearedLocal: true, redisCleared: null };
+  }
   const idHashes = identifiers
     .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
     .flatMap((v) => [hashThrottleIdentifier(v), hashRedisKeyPart(v)]);
@@ -362,8 +424,14 @@ export async function clearUserLoginLockoutsAsync(
   }
   try {
     await redisStore.clearUserLockoutsByHashes(Array.from(new Set(idHashes)));
+    return { clearedLocal: true, redisCleared: true };
   } catch {
-    // Non-blocking during admin password reset if Redis is transiently unreachable
+    console.error('[Admin Reset] Redis lockout clear failed; password was reset in DB, retry lockout clear required.');
+    return {
+      clearedLocal: true,
+      redisCleared: false,
+      redisError: 'REDIS_LOCKOUT_CLEAR_FAILED',
+    };
   }
 }
 

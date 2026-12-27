@@ -33,9 +33,20 @@ export async function resolveServerExpenseBqtThreshold(tx: any): Promise<Prisma.
   return new Prisma.Decimal(num);
 }
 
-async function lockExpenseRow(tx: any, id: number): Promise<void> {
+export async function lockExpenseRow(tx: any, id: number): Promise<void> {
   if (typeof tx.$queryRaw === 'function') {
     await tx.$queryRaw`SELECT id FROM "ExpenseVoucher" WHERE id = ${id} FOR UPDATE`;
+  }
+}
+
+// Deterministic advisory transaction lock keyed by (fiscalYear, category).
+// Using namespace 20260401 avoids colliding with Ticket/Invoice advisory locks.
+// Ensures concurrent approvals under the same ANNUAL budget across different months
+// AND monthly budgets in the same category/year serialize cleanly without deadlock.
+export async function lockBudgetScopeTx(tx: any, fiscalYear: number, category: string): Promise<void> {
+  if (typeof tx.$queryRaw === 'function') {
+    const scopeKey = `${fiscalYear}:${String(category || '').trim().toLowerCase()}`;
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(20260401, hashtext(${scopeKey}))`;
   }
 }
 
@@ -120,7 +131,8 @@ export async function approveExpenseVoucher(
   user: NonNullable<Express.Request['user']>,
   allowOverBudget: boolean,
   auditCtx: Record<string, any>,
-  prisma: any = defaultPrisma
+  prisma: any = defaultPrisma,
+  overBudgetReason: string | null = null
 ) {
   const updated = await prisma.$transaction(async (tx: any) => {
     await lockExpenseRow(tx, id);
@@ -153,8 +165,11 @@ export async function approveExpenseVoucher(
       dbClient: tx,
     });
 
-    // Kiểm tra ngân sách đã duyệt nếu có cấu hình cho period + category (hoặc ANNUAL)
+    // Khóa phạm vi ngân sách (fiscalYear + category) TRƯỚC khi đọc budget và aggregate số liệu
     const fiscalYear = Number(existing.period.slice(0, 4));
+    await lockBudgetScopeTx(tx, fiscalYear, existing.category);
+
+    // Monthly budget ưu tiên; nếu không có mới dùng ANNUAL budget
     const budget =
       (await tx.budget.findFirst({
         where: {
@@ -173,7 +188,12 @@ export async function approveExpenseVoucher(
         },
       }));
 
+    if (budget && typeof tx.$queryRaw === 'function') {
+      await tx.$queryRaw`SELECT id FROM "Budget" WHERE id = ${budget.id} FOR UPDATE`;
+    }
+
     let budgetWarning: string | null = null;
+    let overBudgetAudit: Record<string, unknown> | null = null;
     if (budget) {
       const committedAgg = await tx.expenseVoucher.aggregate({
         where: {
@@ -192,6 +212,29 @@ export async function approveExpenseVoucher(
         if (!allowOverBudget) {
           throw new Error(`BUDGET_EXCEEDED: ${budgetWarning}`);
         }
+        // Authorization bắt buộc: KHÔNG tin allowOverBudget=true từ client nếu thiếu quyền budgets.approve
+        if (!hasRequestPermission(user, 'budgets.approve')) {
+          throw new Error(
+            'BUDGET_OVERRIDE_FORBIDDEN: Bạn không có quyền phê duyệt vượt ngân sách (yêu cầu quyền budgets.approve).'
+          );
+        }
+        const cleanOverBudgetReason = String(overBudgetReason || '').trim();
+        if (cleanOverBudgetReason.length < 5 || cleanOverBudgetReason.length > 500) {
+          throw new Error(
+            'BAD_INPUT: Phê duyệt vượt ngân sách bắt buộc nhập lý do giải trình (5 đến 500 ký tự).'
+          );
+        }
+        overBudgetAudit = {
+          overBudgetOverride: true,
+          overBudgetApprovedById: user.id,
+          overBudgetReason: cleanOverBudgetReason,
+          budgetId: budget.id,
+          budgetPeriod: budget.period,
+          budgetCategory: budget.category,
+          budgetLimit: limit.toFixed(2),
+          budgetUsedBefore: used.toFixed(2),
+          budgetProjectedAfter: projected.toFixed(2),
+        };
       }
     }
 
@@ -210,13 +253,16 @@ export async function approveExpenseVoucher(
         action: 'EXPENSE_VOUCHER_APPROVED',
         entityType: 'ExpenseVoucher',
         entityId: id,
-        severity: budgetWarning ? AuditSeverity.CRITICAL : AuditSeverity.WARNING,
-        reason: budgetWarning || null,
+        severity: overBudgetAudit ? AuditSeverity.CRITICAL : AuditSeverity.WARNING,
+        reason: overBudgetAudit
+          ? `${String(overBudgetAudit.overBudgetReason)}`
+          : null,
         beforeData: { status: existing.status },
         afterData: {
           status: row.status,
           amount: new Prisma.Decimal(row.amount).toFixed(2),
           approvedById: row.approvedById,
+          ...(overBudgetAudit ? overBudgetAudit : {}),
         },
       },
       tx
@@ -323,4 +369,108 @@ export async function rejectExpenseVoucher(
   }
 
   return updated.row;
+}
+
+const VOIDABLE_EXPENSE_STATUSES = new Set<ExpenseVoucherStatus>([
+  ExpenseVoucherStatus.DRAFT,
+  ExpenseVoucherStatus.PENDING_APPROVAL,
+  ExpenseVoucherStatus.PENDING_BQT_APPROVAL,
+  ExpenseVoucherStatus.APPROVED,
+  ExpenseVoucherStatus.REJECTED,
+]);
+
+export async function payExpenseVoucher(
+  id: number,
+  user: NonNullable<Express.Request['user']>,
+  referenceNumber: string | null,
+  auditCtx: Record<string, any>,
+  prisma: any = defaultPrisma
+) {
+  return prisma.$transaction(async (tx: any) => {
+    await lockExpenseRow(tx, id);
+    const existing = await tx.expenseVoucher.findUnique({ where: { id } });
+    if (!existing) throw new Error('NOT_FOUND: Không tìm thấy phiếu chi.');
+    await assertPeriodOpen(existing.period, tx);
+
+    if (existing.status !== ExpenseVoucherStatus.APPROVED) {
+      throw new Error(
+        `INVALID_STATE: Chỉ phiếu chi đã APPROVED mới được xác nhận chi tiền (Hiện tại: ${existing.status}).`
+      );
+    }
+
+    const row = await tx.expenseVoucher.update({
+      where: { id },
+      data: {
+        status: ExpenseVoucherStatus.PAID,
+        paidById: user.id,
+        paidAt: new Date(),
+        referenceNumber: referenceNumber ?? existing.referenceNumber,
+      },
+    });
+
+    await writeAuditLog(
+      {
+        ...auditCtx,
+        action: 'EXPENSE_VOUCHER_PAID',
+        entityType: 'ExpenseVoucher',
+        entityId: id,
+        severity: AuditSeverity.WARNING,
+        beforeData: { status: existing.status },
+        afterData: {
+          status: row.status,
+          paidById: row.paidById,
+          paidAt: row.paidAt instanceof Date ? row.paidAt.toISOString() : row.paidAt,
+          referenceNumber: row.referenceNumber,
+        },
+      },
+      tx
+    );
+
+    return row;
+  });
+}
+
+export async function voidExpenseVoucher(
+  id: number,
+  _user: NonNullable<Express.Request['user']>,
+  reason: string,
+  auditCtx: Record<string, any>,
+  prisma: any = defaultPrisma
+) {
+  const cleanReason = String(reason || '').trim();
+  if (cleanReason.length < 3 || cleanReason.length > 500) {
+    throw new Error('BAD_INPUT: Vui lòng nhập lý do hủy phiếu chi (3 đến 500 ký tự).');
+  }
+
+  return prisma.$transaction(async (tx: any) => {
+    await lockExpenseRow(tx, id);
+    const existing = await tx.expenseVoucher.findUnique({ where: { id } });
+    if (!existing) throw new Error('NOT_FOUND: Không tìm thấy phiếu chi.');
+    await assertPeriodOpen(existing.period, tx);
+
+    if (!VOIDABLE_EXPENSE_STATUSES.has(existing.status)) {
+      throw new Error(`INVALID_STATE: Không thể hủy phiếu chi ở trạng thái ${existing.status}.`);
+    }
+
+    const row = await tx.expenseVoucher.update({
+      where: { id },
+      data: { status: ExpenseVoucherStatus.VOIDED, rejectionReason: cleanReason },
+    });
+
+    await writeAuditLog(
+      {
+        ...auditCtx,
+        action: 'EXPENSE_VOUCHER_VOIDED',
+        entityType: 'ExpenseVoucher',
+        entityId: id,
+        severity: AuditSeverity.CRITICAL,
+        reason: cleanReason,
+        beforeData: { status: existing.status },
+        afterData: { status: row.status },
+      },
+      tx
+    );
+
+    return row;
+  });
 }

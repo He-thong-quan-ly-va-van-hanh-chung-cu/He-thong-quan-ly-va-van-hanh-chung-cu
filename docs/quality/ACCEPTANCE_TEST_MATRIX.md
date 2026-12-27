@@ -1,6 +1,6 @@
 # MA TRẬN KIỂM THỬ NGHIỆM THU (ACCEPTANCE TEST MATRIX)
 
-> **Trạng thái hiện tại:** Đã hoàn tất **Prompt 1/10–10/10** (**13 migrations**, **53** bảng, **52** sequences, **62** CHECKs, **156** mã quyền, **42** mục menu, **30** backend unit suites, **17** PG 16 integration suites, Redis 7 `test:redis` **12/12**, **18** web test suites, **10** dataset suites, **11/11** Playwright E2E, Cloudinary live **13/13**, PG16 backup/restore drill `VERIFIED`, SMTP live `BLOCKED`/`CONFIGURED`). Xem [`RELEASE_READINESS.md`](./RELEASE_READINESS.md).
+> **Trạng thái hiện tại:** Đã hoàn tất **Prompt 1/10–10/10 + Final Logic Hardening** (**13 migrations**, **53** bảng, **52** sequences, **62** CHECKs, **156** mã quyền, **42** mục menu, **32** backend unit suites incl. `test:client-ip` 14/14, `test:redis-policy` 13/13, `test:bqt` 11/11, `test:owasp` 29/29, `test:smtp` 9/9, **18** PG 16 integration suites incl. Suite 18/18 expense concurrency & over-budget RBAC, Redis 7 `test:redis` **13/13**, **18** web test suites, **10** dataset suites, **11/11** Playwright E2E, Cloudinary live **13/13**, non-empty PG16 backup/restore drill **16/16** tables / non-zero Decimal totals, SMTP live `BLOCKED`/`CONFIGURED`). Xem [`RELEASE_READINESS.md`](./RELEASE_READINESS.md).
 > **Mục tiêu:** Đảm bảo mọi chức năng trong lộ trình Prompts 2–10 được kiểm chứng đầy đủ bằng automated tests ở tầng Unit, PostgreSQL 16 Integration (`test_app_user`), Security/RBAC, Business Workflow, Dataset, Frontend và E2E trước khi phát hành.
 
 ---

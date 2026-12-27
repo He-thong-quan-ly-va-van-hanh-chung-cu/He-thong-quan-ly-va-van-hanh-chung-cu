@@ -81,11 +81,13 @@ async function run() {
     const lockB = await replicaB.checkLockout(throttleKeys);
     check(lockA.locked && lockB.locked && lockA.retryAfterSeconds > 0, 'Both Replica A and Replica B observe active lockout');
 
-    // 4. Admin unlock clears lock across all replicas without KEYS *
+    // 4. Admin unlock clears lock, failure counter AND index keys across all replicas without KEYS *
     await replicaA.clearUserLockoutsByHashes([idHash, hashRedisKeyPart('victim_user')]);
     const postUnlockA = await replicaA.checkLockout(throttleKeys);
     const postUnlockB = await replicaB.checkLockout(throttleKeys);
+    const remainingLockKeys = await replicaA.client.keys(`${prefix}:lock:*`);
     check(!postUnlockA.locked && !postUnlockB.locked, 'Admin clearUserLockoutsByHashes unlocks across both replicas');
+    check(remainingLockKeys.length === 0, 'Admin clearUserLockoutsByHashes removes failKey, lockKey, and idxKey cleanly');
 
     // 5. Failure policy verification (unreachable Redis rejects fast on fail-closed)
     check((await brokenClosed.ping()) === false, 'Unreachable Redis reports ping=false cleanly');

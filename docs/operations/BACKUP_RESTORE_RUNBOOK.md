@@ -42,22 +42,22 @@ sh backend/scripts/restore/restore-postgres-drill.sh ./backups/<file>.dump
 
 When running against Dockerized PostgreSQL 16, execute both scripts **inside** the matching `postgres:16-alpine` container (`docker cp` + `docker exec`) to guarantee exact `pg_dump`/`pg_restore` major version parity.
 
-## 3. Verified Local Drill Evidence (Prompt 10/10)
+## 3. Verified Non-Empty Drill Evidence (Final Logic Hardening)
 
-Executed against isolated Docker `postgres:16-alpine` (`pg_dump (PostgreSQL) 16.16`, all 13 Prisma migrations applied, E2E dataset seeded):
+Executed against isolated Docker `postgres:16-alpine` (`pg_dump (PostgreSQL) 16.16`, all 13 Prisma migrations applied, synthetic operational fixtures seeded via [`backend/scripts/backup/seed-backup-drill.mjs`](../../backend/scripts/backup/seed-backup-drill.mjs), `REQUIRE_NON_EMPTY=true`):
 
 | Metric | Measured Value | Status |
 |---|---|---|
 | Dump format | Custom (`-Fc -Z 6 --no-owner --no-privileges`) | VERIFIED |
-| Dump size | `366,235` bytes (~358 KiB) | VERIFIED |
-| SHA-256 verification | Match (`62a2f163...adaf0d0` verified before restore) | VERIFIED |
+| Dump size | `332,226` bytes (~324 KiB) | VERIFIED |
+| SHA-256 verification | Match (`651b60ef...5588a937e` verified before restore) | VERIFIED |
 | Base tables parity | `54` tables (53 Prisma models + `_prisma_migrations`) | VERIFIED |
-| `CHECK` constraints parity | `62` constraints | VERIFIED |
-| Smoke query (`Permission`) | `156` rows | VERIFIED |
-| Critical tables row-count parity (13/13) | `User=17`, `Room=8`, `Ticket=17`, `Invoice=0`, `Payment=0`, `PaymentReversal=0`, `ExpenseVoucher=5`, `BuildingConfig=1`, `Asset=0`, `InventoryItem=5`, `StockTransaction=8`, `AuditLog=285`, `SecurityLog=3` | VERIFIED |
-| Decimal sum parity | `Invoice.totalAmount=0.00`, `Payment.amount=0.00` | VERIFIED |
+| Constraints & indexes parity | `62` CHECKs, `153` FKs, `104` UNIQUE indexes | VERIFIED |
+| Smoke queries | `Permission=156`, `Invoice JOIN Room JOIN InvoiceLineItem=4` | VERIFIED |
+| Critical tables non-empty parity (16/16) | `User=3`, `Room=2`, `Invoice=2`, `InvoiceLineItem=4`, `Payment=2`, `PaymentReversal=1`, `ExpenseVoucher=1`, `Ticket=2`, `EmergencyAlert=1`, `AuditLog=2`, `Asset=1`, `InventoryItem=1`, `StockTransaction=1`, `Notification=2`, `MediaAsset=1`, `SecurityLog=1` | VERIFIED |
+| Non-zero Decimal sum parity | `Invoice.totalAmount=2350000.00`, `Payment.amount=1750000.00`, `PaymentReversal.amount=250000.00` | VERIFIED |
 | Cleanup | `apartment_restore_test` dropped; temp dumps deleted | VERIFIED |
-| Timings (Alpine container) | Backup `< 1s`, restore drill completed cleanly (`duration_ms` counters use BusyBox `date` precision; CI Ubuntu GNU coreutils captures exact ms) | VERIFIED |
+| Guard | Fails if ANY of the 16 critical tables has `count=0` or financial sum is `0.00` when `REQUIRE_NON_EMPTY=true` | VERIFIED |
 
 ## 4. Recommended RPO / RTO (Medium Single-Building Production)
 

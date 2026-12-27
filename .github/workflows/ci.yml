@@ -886,6 +886,9 @@ jobs:
           cd backend
           DATABASE_URL="postgresql://test_user:${ADMIN_PW}@127.0.0.1:${POSTGRES_PORT}/apartment_test?schema=public" \
             npx prisma migrate deploy --schema=src/database/schema.prisma
+          npm run prisma:generate
+          DATABASE_URL="postgresql://test_user:${ADMIN_PW}@127.0.0.1:${POSTGRES_PORT}/apartment_test?schema=public" \
+            node scripts/backup/seed-backup-drill.mjs
 
       - name: 5. Run Backup & Isolated Restore Drill inside PG16 Container
         run: |
@@ -895,7 +898,7 @@ jobs:
           docker cp backend/scripts/restore/restore-postgres-drill.sh "$PG_CID:/tmp/restore-postgres-drill.sh"
           docker exec "$PG_CID" sh -eu -c '
             export PGHOST=127.0.0.1 PGPORT=5432 PGUSER="$POSTGRES_USER" PGDATABASE="$POSTGRES_DB" PGPASSWORD="$POSTGRES_PASSWORD"
-            export BACKUP_DIR=/tmp/ci_backups SOURCE_DATABASE="$POSTGRES_DB"
+            export BACKUP_DIR=/tmp/ci_backups SOURCE_DATABASE="$POSTGRES_DB" REQUIRE_NON_EMPTY=true
             sh /tmp/backup-postgres.sh
             DUMP=$(ls -1 /tmp/ci_backups/*.dump | head -n 1)
             sh /tmp/restore-postgres-drill.sh "$DUMP"

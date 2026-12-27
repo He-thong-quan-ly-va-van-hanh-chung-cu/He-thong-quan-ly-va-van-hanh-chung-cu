@@ -33,8 +33,11 @@ import {
 } from './finance.policy';
 import {
   approveExpenseVoucher,
+  lockExpenseRow,
+  payExpenseVoucher,
   rejectExpenseVoucher,
   submitExpenseVoucher,
+  voidExpenseVoucher,
 } from './expense-approval.service';
 
 const router = Router();
@@ -244,6 +247,7 @@ router.put('/:id', requirePermissions('expenses.create'), async (req: Request, r
 
     const auditCtx = buildAuditContextFromRequest(req);
     const updated = await prisma.$transaction(async (tx) => {
+      await lockExpenseRow(tx, id);
       const existing = await tx.expenseVoucher.findUnique({ where: { id } });
       if (!existing) throw new Error('NOT_FOUND: Không tìm thấy phiếu chi.');
       await assertPeriodOpen(existing.period, tx);
@@ -341,15 +345,33 @@ router.post('/:id/approve', requirePermissions('expenses.approve'), async (req: 
     const id = parsePositiveInt(req.params.id);
     if (!id) return res.status(400).json({ success: false, data: null, message: 'Mã phiếu chi không hợp lệ.' });
     const allowOverBudget = req.body?.allowOverBudget === true;
+    const overBudgetReason =
+      typeof req.body?.overBudgetReason === 'string'
+        ? req.body.overBudgetReason
+        : typeof req.body?.reason === 'string'
+          ? req.body.reason
+          : null;
 
     const auditCtx = buildAuditContextFromRequest(req);
-    const updated = await approveExpenseVoucher(id, req.user!, allowOverBudget, auditCtx, prisma);
+    const updated = await approveExpenseVoucher(
+      id,
+      req.user!,
+      allowOverBudget,
+      auditCtx,
+      prisma,
+      overBudgetReason
+    );
 
     return res.json({ success: true, data: updated, message: 'Phê duyệt phiếu chi thành công.' });
   } catch (err: any) {
     const msg = String(err?.message || '');
+    if (msg.startsWith('BAD_INPUT:')) return res.status(400).json({ success: false, data: null, message: msg.slice(10).trim() });
     if (msg.startsWith('NOT_FOUND:')) return res.status(404).json({ success: false, data: null, message: msg.slice(10).trim() });
-    if (msg.startsWith('MAKER_CHECKER_VIOLATION:') || msg.startsWith('THRESHOLD_APPROVAL_REQUIRED:')) {
+    if (
+      msg.startsWith('MAKER_CHECKER_VIOLATION:') ||
+      msg.startsWith('THRESHOLD_APPROVAL_REQUIRED:') ||
+      msg.startsWith('BUDGET_OVERRIDE_FORBIDDEN:')
+    ) {
       return res.status(403).json({ success: false, data: null, message: msg.split(':').slice(1).join(':').trim() });
     }
     if (msg.startsWith('INVALID_STATE:') || msg.startsWith('PERIOD_LOCKED:') || msg.startsWith('BUDGET_EXCEEDED:')) {
@@ -394,37 +416,7 @@ router.post('/:id/pay', requirePermissions('expenses.pay'), async (req: Request,
     const referenceNumber = typeof req.body?.referenceNumber === 'string' ? req.body.referenceNumber.trim().slice(0, 100) : null;
 
     const auditCtx = buildAuditContextFromRequest(req);
-    const updated = await prisma.$transaction(async (tx) => {
-      const existing = await tx.expenseVoucher.findUnique({ where: { id } });
-      if (!existing) throw new Error('NOT_FOUND: Không tìm thấy phiếu chi.');
-      await assertPeriodOpen(existing.period, tx);
-      if (existing.status !== ExpenseVoucherStatus.APPROVED) {
-        throw new Error(`INVALID_STATE: Chỉ phiếu chi đã APPROVED mới được xác nhận chi tiền (Hiện tại: ${existing.status}).`);
-      }
-
-      const row = await tx.expenseVoucher.update({
-        where: { id },
-        data: {
-          status: ExpenseVoucherStatus.PAID,
-          paidById: req.user!.id,
-          paidAt: new Date(),
-          referenceNumber: referenceNumber ?? existing.referenceNumber,
-        },
-      });
-      await writeAuditLog(
-        {
-          ...auditCtx,
-          action: 'EXPENSE_VOUCHER_PAID',
-          entityType: 'ExpenseVoucher',
-          entityId: id,
-          severity: AuditSeverity.WARNING,
-          beforeData: { status: existing.status },
-          afterData: { status: row.status, paidById: row.paidById, referenceNumber: row.referenceNumber },
-        },
-        tx
-      );
-      return row;
-    });
+    const updated = await payExpenseVoucher(id, req.user!, referenceNumber, auditCtx, prisma);
 
     return res.json({ success: true, data: updated, message: 'Đã ghi nhận chi tiền thành công.' });
   } catch (err: any) {
@@ -449,37 +441,12 @@ router.post('/:id/void', requirePermissions('expenses.approve'), async (req: Req
     }
 
     const auditCtx = buildAuditContextFromRequest(req);
-    const updated = await prisma.$transaction(async (tx) => {
-      const existing = await tx.expenseVoucher.findUnique({ where: { id } });
-      if (!existing) throw new Error('NOT_FOUND: Không tìm thấy phiếu chi.');
-      await assertPeriodOpen(existing.period, tx);
-      if (existing.status === ExpenseVoucherStatus.PAID || existing.status === ExpenseVoucherStatus.VOIDED) {
-        throw new Error(`INVALID_STATE: Không thể hủy phiếu chi ở trạng thái ${existing.status}.`);
-      }
-
-      const row = await tx.expenseVoucher.update({
-        where: { id },
-        data: { status: ExpenseVoucherStatus.VOIDED, rejectionReason: reason.slice(0, 500) },
-      });
-      await writeAuditLog(
-        {
-          ...auditCtx,
-          action: 'EXPENSE_VOUCHER_VOIDED',
-          entityType: 'ExpenseVoucher',
-          entityId: id,
-          severity: AuditSeverity.CRITICAL,
-          reason,
-          beforeData: { status: existing.status },
-          afterData: { status: row.status },
-        },
-        tx
-      );
-      return row;
-    });
+    const updated = await voidExpenseVoucher(id, req.user!, reason, auditCtx, prisma);
 
     return res.json({ success: true, data: updated, message: 'Đã hủy (VOID) phiếu chi thành công.' });
   } catch (err: any) {
     const msg = String(err?.message || '');
+    if (msg.startsWith('BAD_INPUT:')) return res.status(400).json({ success: false, data: null, message: msg.slice(10).trim() });
     if (msg.startsWith('NOT_FOUND:')) return res.status(404).json({ success: false, data: null, message: msg.slice(10).trim() });
     if (msg.startsWith('INVALID_STATE:') || msg.startsWith('PERIOD_LOCKED:')) {
       return res.status(409).json({ success: false, data: null, message: msg.split(':').slice(1).join(':').trim() });

@@ -77,19 +77,31 @@ router.post(
       const id = parsePositiveInt(req.params.id);
       if (!id) return res.status(400).json({ success: false, data: null, message: 'Mã phiếu chi không hợp lệ.' });
       const allowOverBudget = req.body?.allowOverBudget === true;
+      const overBudgetReason =
+        typeof req.body?.overBudgetReason === 'string'
+          ? req.body.overBudgetReason
+          : typeof req.body?.reason === 'string'
+            ? req.body.reason
+            : null;
 
       const updated = await approveExpenseVoucher(
         id,
         req.user!,
         allowOverBudget,
         buildAuditContextFromRequest(req),
-        prisma
+        prisma,
+        overBudgetReason
       );
       return res.json({ success: true, data: updated, message: 'BQT đã phê duyệt phiếu chi thành công.' });
     } catch (err: any) {
       const msg = String(err?.message || '');
+      if (msg.startsWith('BAD_INPUT:')) return res.status(400).json({ success: false, data: null, message: msg.slice(10).trim() });
       if (msg.startsWith('NOT_FOUND:')) return res.status(404).json({ success: false, data: null, message: msg.slice(10).trim() });
-      if (msg.startsWith('MAKER_CHECKER_VIOLATION:') || msg.startsWith('THRESHOLD_APPROVAL_REQUIRED:')) {
+      if (
+        msg.startsWith('MAKER_CHECKER_VIOLATION:') ||
+        msg.startsWith('THRESHOLD_APPROVAL_REQUIRED:') ||
+        msg.startsWith('BUDGET_OVERRIDE_FORBIDDEN:')
+      ) {
         return res.status(403).json({ success: false, data: null, message: msg.split(':').slice(1).join(':').trim() });
       }
       if (msg.startsWith('INVALID_STATE:') || msg.startsWith('PERIOD_LOCKED:') || msg.startsWith('BUDGET_EXCEEDED:')) {

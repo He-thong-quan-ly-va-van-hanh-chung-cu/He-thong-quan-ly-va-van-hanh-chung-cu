@@ -33,7 +33,13 @@ export function createExpressApp(): express.Express {
   const app = express();
 
   app.disable('x-powered-by');
-  app.set('trust proxy', parseTrustProxySetting(process.env.TRUST_PROXY));
+  const trustProxy = parseTrustProxySetting(process.env.TRUST_PROXY);
+  if ((process.env.NODE_ENV || '').toLowerCase() === 'production' && trustProxy === true) {
+    console.warn(
+      '[Security Warning] TRUST_PROXY=true trusts every proxy hop. Prefer an explicit hop count (e.g. 1) or trusted subnet CIDR in production.'
+    );
+  }
+  app.set('trust proxy', trustProxy);
 
   // Security Headers & Correlation ID
   app.use(

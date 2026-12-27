@@ -7,7 +7,9 @@
 | Subsystem | Classification | Evidence |
 |---|---|---|
 | **Auth, Sessions, RBAC (156 perms)** | `VERIFIED` | Unit + PG16 integration + Playwright E2E live revoke (`11/11`) |
-| **Redis Shared Store (`DEF-13`)** | `VERIFIED` | `test:redis` **12/12 PASS** on Docker `redis:7-alpine` + CI gate |
+| **Redis Shared Store (`DEF-13`) & Fail Policy** | `VERIFIED` | `test:redis` **13/13 PASS** (incl. `failKey`/`lockKey`/`idxKey` cleanup) + `test:redis-policy` **13/13 PASS** (`fail-closed` returns 503 with zero fallback; honest admin reset `PENDING_RETRY`) |
+| **Reverse Proxy Client IP (`getClientIp`)** | `VERIFIED` | `test:client-ip` **14/14 PASS** (prefers Express `req.ip`, normalizes `::ffff:`, ignores spoofed `X-Forwarded-For` when untrusted, isolates clients behind proxy, synced with `AuditLog`) |
+| **Expense Over-Budget RBAC & Atomic Pay/Void** | `CI VERIFIED` | `test:bqt` **11/11 PASS** + Suite 18/18 PG16 (`budgets.approve` + reason, advisory lock across monthly/annual, concurrent `pay`/`void`/`approve`) |
 | **Tickets (Type A/B Quotes) & Emergency SOS/Fire** | `VERIFIED` | Suite 10 PG16 + Playwright E2E `03-tickets-emergency` |
 | **Billing Core, Utility Meters, Maker-Checker & BQT** | `VERIFIED` | Suites 11, 16 PG16 + Playwright E2E `04-finance-bqt` |
 | **Apartments, Residents, Households, Vehicles, Docs** | `VERIFIED` | Suite 12 PG16 + Playwright E2E `02-resident-lifecycle` (household move-out occupancy sync) |
@@ -18,7 +20,7 @@
 | **OWASP Hardening (`helmet`, Proto Pollution, SSRF)** | `VERIFIED` | `test:owasp` **29/29 PASS** + CI `security-audit` job |
 | **Dependency Audit (`npm audit`)** | `VERIFIED` | `web` **0**, `e2e` **0**, `backend --omit=dev` **0** (2 mod dev-only `minimatch`/`nodemon` documented) |
 | **Playwright E2E (8 actors, 6 viewports)** | `VERIFIED` | **11/11 PASS** locally (`35.6s`, Chromium) + CI `e2e` job |
-| **PostgreSQL 16 Backup & Restore Drill** | `VERIFIED` | Real PG16.16 drill (`366,235` bytes, 54 tables, 62 CHECKs, 13/13 critical table parity, 156 perms) + CI `backup-restore-drill` job |
+| **PostgreSQL 16 Backup & Restore Drill (Non-Empty)** | `VERIFIED` | Real PG16.16 drill (`332,226` bytes, 54 tables, 62 CHECKs, 153 FKs, 104 UNIQUEs, 16/16 non-empty tables, `Invoice=2350000.00`, `Payment=1750000.00`, `PaymentReversal=250000.00`, `REQUIRE_NON_EMPTY=true`) + CI `backup-restore-drill` job |
 | **Cloudinary Live Signed Upload & Access** | `VERIFIED` | `test:media:live` **13/13 PASS** (PNG + raw PDF, signed URL `200`, expired URL `401`, idempotent destroy) |
 | **SMTP Live Email Delivery** | `BLOCKED` / `CONFIGURED` | `test:smtp` **9/9 PASS** (unit/mocked); `test:smtp:live` honestly reports `BLOCKED` (no live SMTP creds in environment) |
 | **External APM / SIEM / Object-Lock Offsite Backup** | `DEFERRED` | Documented in [`DEPLOYMENT_RUNBOOK.md`](../operations/DEPLOYMENT_RUNBOOK.md) & [`BACKUP_RESTORE_RUNBOOK.md`](../operations/BACKUP_RESTORE_RUNBOOK.md) |

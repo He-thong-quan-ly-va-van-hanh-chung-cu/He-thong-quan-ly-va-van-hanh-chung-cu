@@ -315,8 +315,14 @@ export class RedisRateLimitStore {
 
 let singletonRedisStore: RedisRateLimitStore | null = null;
 let singletonRedisUrl: string | null = null;
+let testRedisStoreOverride: RedisRateLimitStore | null = null;
+
+export function setRedisStoreOverrideForTests(store: RedisRateLimitStore | null): void {
+  testRedisStoreOverride = store;
+}
 
 export function getConfiguredRedisStore(): RedisRateLimitStore | null {
+  if (testRedisStoreOverride) return testRedisStoreOverride;
   const url = (process.env.REDIS_URL || '').trim();
   if (!url) return null;
   if (singletonRedisStore && singletonRedisUrl === url) {
