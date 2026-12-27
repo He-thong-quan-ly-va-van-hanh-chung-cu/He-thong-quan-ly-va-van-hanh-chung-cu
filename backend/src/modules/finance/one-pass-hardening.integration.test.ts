@@ -267,6 +267,7 @@ export async function runOnePassHardeningIntegrationTests(
         locationType: AssetLocationType.COMMON_AREA,
         locationDescription: 'Basement B1',
         status: AssetStatus.IN_SERVICE,
+        createdById: ops.id,
       },
     });
     createdAssetIds.push(asset.id);
@@ -391,6 +392,23 @@ export async function runOnePassHardeningIntegrationTests(
       `direct=${directComplete.status} bad=${assignBad.status} retry=${retryAssign.status} wo=${retriedWo?.status} run=${retriedRun?.status} adm=${adminNotes.status}`
     );
 
+    // Concurrent Run start vs WorkOrder IN_PROGRESS status update -> zero deadlock & fully synchronized!
+    const [concWoStart, concRunStart] = await Promise.all([
+      callApi('PUT', `/maintenance/work-orders/${runRow.workOrderId}/status`, otherTok, { status: WorkOrderStatus.IN_PROGRESS }),
+      callApi('POST', `/maintenance/runs/${runRow.id}/start`, opsTok, {}),
+    ]);
+    const concStatuses = [concWoStart.status, concRunStart.status].sort((a, b) => a - b);
+    const concWoDb = await prisma.workOrder.findUnique({ where: { id: runRow.workOrderId } });
+    const concRunDb = await prisma.preventiveMaintenanceRun.findUnique({ where: { id: runRow.id } });
+    assert(
+      concStatuses[0] === 200 &&
+        concStatuses[1] === 409 &&
+        concWoDb?.status === WorkOrderStatus.IN_PROGRESS &&
+        concRunDb?.status === MaintenanceRunStatus.IN_PROGRESS,
+      'G3-4: Concurrent WorkOrder IN_PROGRESS vs Run start completes deadlock-free (1x 200, 1x 409) with synced IN_PROGRESS state',
+      `statuses=${JSON.stringify(concStatuses)} wo=${concWoDb?.status} run=${concRunDb?.status}`
+    );
+
     // ------------------------------------------------------------------
     // GROUP 5 & GROUP 8: EXPENSE PERIOD CONTROL & ASIA/HO_CHI_MINH TIMEZONE
     // ------------------------------------------------------------------
@@ -424,6 +442,15 @@ export async function runOnePassHardeningIntegrationTests(
       update: { status: 'LOCKED' },
       create: { period: '2033-01', status: 'LOCKED', lockedById: acct.id, lockedAt: new Date() },
     });
+
+    // Grant expenses.create temporarily to bqt1 BEFORE lockedBypass so authz passes and DB period lock returns 409
+    const expCreatePerm = await prisma.permission.findUnique({ where: { key: 'expenses.create' } });
+    if (expCreatePerm) {
+      await prisma.userPermissionOverride.create({
+        data: { userId: bqt1.id, permissionId: expCreatePerm.id, effect: 'GRANT', reason: 'OPH G5 test', grantedById: admin.id },
+      });
+    }
+
     const lockedBypass = await callApi('POST', '/finance/expenses', bqt1Tok, {
       expenseDate: '2033-01-15T05:00:00.000Z',
       period: '2033-02',
@@ -449,35 +476,14 @@ export async function runOnePassHardeningIntegrationTests(
       allowCrossPeriodPosting: true,
       crossPeriodReason: 'Valid reason without perm',
     });
-    const crossOk = await callApi('POST', '/finance/expenses', adminTok, {
-      expenseDate: '2033-02-15T05:00:00.000Z',
-      period: '2033-03',
-      category: 'MAINTENANCE',
-      description: 'Cross period valid with perm',
-      amount: 100000,
-      allowCrossPeriodPosting: true,
-      crossPeriodReason: 'Hoa don ve muon sang thang sau',
-    });
-    if (crossOk.body?.data?.id) createdExpenseIds.push(crossOk.body.data.id);
-    const crossLog = crossOk.body?.data?.id
-      ? await prisma.auditLog.findFirst({ where: { entityType: 'ExpenseVoucher', entityId: String(crossOk.body.data.id), action: 'EXPENSE_VOUCHER_CREATED' } })
-      : null;
     assert(
       lockedBypass.status === 409 &&
         crossNoFlag.status === 400 &&
-        crossNoPerm.status === 403 &&
-        (crossOk.status === 201 || crossOk.status === 403), // admin lacks expenses.create by default -> test with bqt/grant below
+        crossNoPerm.status === 403,
       'G5-1: Expense cross-period blocks LOCKED expenseDate (409), missing flag (400), and missing elevated permission (403)',
-      `locked=${lockedBypass.status} noFlag=${crossNoFlag.status} noPerm=${crossNoPerm.status} adm=${crossOk.status}`
+      `locked=${lockedBypass.status} noFlag=${crossNoFlag.status} noPerm=${crossNoPerm.status}`
     );
 
-    // Grant expenses.create temporarily to bqt1 via direct override to verify authorized cross-period succeeds with AuditLog
-    const expCreatePerm = await prisma.permission.findUnique({ where: { key: 'expenses.create' } });
-    if (expCreatePerm) {
-      await prisma.userPermissionOverride.create({
-        data: { userId: bqt1.id, permissionId: expCreatePerm.id, effect: 'GRANT', reason: 'OPH G5 test', grantedById: admin.id },
-      });
-    }
     const crossAuthOk = await callApi('POST', '/finance/expenses', bqt1Tok, {
       expenseDate: '2033-02-15T05:00:00.000Z',
       period: '2033-03',
@@ -501,7 +507,6 @@ export async function runOnePassHardeningIntegrationTests(
       'G5-2: Authorized cross-period posting succeeds (201) with AuditLog recording expenseDate, derivedExpensePeriod, accountingPeriod & reason',
       `status=${crossAuthOk.status} after=${JSON.stringify(crossAfter)}`
     );
-    void crossLog;
 
     // ------------------------------------------------------------------
     // GROUP 7 & GROUP 6: PARTIAL approvalThresholds MERGE & UNBUDGETED POLICY
@@ -527,6 +532,24 @@ export async function runOnePassHardeningIntegrationTests(
         mergedAfter.allowUnbudgetedExpenses === false,
       'G7-1: PUT /settings/building rejects null/{} and merges partial approvalThresholds without wiping other keys',
       `null=${badNullCfg.status} empty=${badEmptyCfg.status} merged=${JSON.stringify(mergedAfter)}`
+    );
+
+    const disableNoConfirm = await callApi('PUT', '/settings/building', adminTok, {
+      approvalThresholds: { reversalBqtAbove: null },
+    });
+    const disableWithConfirm = await callApi('PUT', '/settings/building', adminTok, {
+      approvalThresholds: { reversalBqtAbove: null },
+      confirmDisableThresholds: true,
+    });
+    const afterDisable = disableWithConfirm.body?.data?.approvalThresholds || {};
+    assert(
+      disableNoConfirm.status === 400 &&
+        disableWithConfirm.status === 200 &&
+        afterDisable.reversalBqtAbove === undefined &&
+        afterDisable.expenseAdminMax === 7777777 &&
+        afterDisable.invoiceBqtAbove === 500_000_000,
+      'G7-2: Clearing a single approvalThresholds key requires confirmDisableThresholds=true and leaves other keys intact',
+      `noConfirm=${disableNoConfirm.status} ok=${disableWithConfirm.status} after=${JSON.stringify(afterDisable)}`
     );
 
     // Group 6: Unbudgeted expense blocked (409) when allowUnbudgetedExpenses=false; override with budgets.approve + reason -> CRITICAL AuditLog
