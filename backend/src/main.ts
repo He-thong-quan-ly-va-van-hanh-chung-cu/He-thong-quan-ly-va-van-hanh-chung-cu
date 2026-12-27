@@ -8,6 +8,7 @@ import prisma from './database/prisma';
 import rootRouter from './app.module';
 import { validateJwtSecretAtStartup } from './common/middleware/auth';
 import { globalErrorHandler, sanitizeForLog } from './common/middleware/error-handler';
+import { sanitizeInputMiddleware } from './common/middleware/sanitize-input';
 import { createHttpCorsOptions, validateCorsConfigAtStartup } from './common/config/cors';
 import { validateVietQRConfigAtStartup } from './common/utils/vietqr';
 import { initSocketServer } from './modules/notifications/notifications.socket';
@@ -36,6 +37,18 @@ export function createExpressApp(): express.Express {
   // Security Headers & Correlation ID
   app.use(
     helmet({
+      contentSecurityPolicy: {
+        directives: {
+          defaultSrc: ["'none'"],
+          frameAncestors: ["'none'"],
+        },
+      },
+      frameguard: { action: 'deny' },
+      referrerPolicy: { policy: 'no-referrer' },
+      hsts:
+        process.env.NODE_ENV === 'production'
+          ? { maxAge: 31536000, includeSubDomains: true }
+          : false,
       crossOriginResourcePolicy: { policy: 'cross-origin' },
     })
   );
@@ -52,6 +65,7 @@ export function createExpressApp(): express.Express {
 
   app.use(cors(createHttpCorsOptions()));
   app.use(express.json({ limit: '100kb' }));
+  app.use(sanitizeInputMiddleware);
 
   // Link toàn bộ router hệ thống
   app.use('/api', rootRouter);

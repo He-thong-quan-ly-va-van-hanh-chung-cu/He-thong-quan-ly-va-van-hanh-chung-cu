@@ -91,6 +91,76 @@ export function sanitizePublicBuildingConfig(
   };
 }
 
+function isBlockedSsrfHost(hostname: string): boolean {
+  const host = hostname.trim().toLowerCase().replace(/^\[|\]$/g, '');
+  if (!host) return true;
+  if (
+    host === 'localhost' ||
+    host === '0.0.0.0' ||
+    host === '::' ||
+    host === '::1' ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal') ||
+    host.endsWith('.localhost')
+  ) {
+    return true;
+  }
+
+  // IPv6 private / link-local / loopback / unique-local / IPv4-mapped checks
+  if (host.includes(':')) {
+    if (
+      host === '::1' ||
+      host.startsWith('fe80:') ||
+      host.startsWith('fc') ||
+      host.startsWith('fd') ||
+      host.startsWith('::ffff:')
+    ) {
+      return true;
+    }
+  }
+
+  // IPv4 RFC1918, loopback, link-local (AWS/GCP/Azure metadata 169.254.169.254), unspecified, CGNAT
+  const ipv4Match = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (ipv4Match) {
+    const [a, b] = [Number(ipv4Match[1]), Number(ipv4Match[2])];
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+  }
+
+  return false;
+}
+
+export function validateSafeLogoUrl(rawUrl: string): { ok: boolean; normalized?: string; error?: string } {
+  const trimmed = rawUrl.trim();
+  if (trimmed.length > 500) {
+    return { ok: false, error: 'Logo URL không được vượt quá 500 ký tự.' };
+  }
+  let parsedUrl: URL;
+  try {
+    parsedUrl = new URL(trimmed);
+  } catch {
+    return { ok: false, error: 'Logo URL không đúng định dạng URL hợp lệ.' };
+  }
+
+  const isProd = (process.env.NODE_ENV || '').toLowerCase() === 'production';
+  if (isProd && parsedUrl.protocol !== 'https:') {
+    return { ok: false, error: 'Ở môi trường production, Logo URL bắt buộc sử dụng giao thức https://.' };
+  }
+  if (parsedUrl.protocol !== 'https:' && parsedUrl.protocol !== 'http:') {
+    return { ok: false, error: 'Logo URL phải là đường dẫn http:// hoặc https:// hợp lệ.' };
+  }
+  if (parsedUrl.username || parsedUrl.password) {
+    return { ok: false, error: 'Logo URL không được chứa thông tin đăng nhập nhúng (user:pass@).' };
+  }
+  if (isBlockedSsrfHost(parsedUrl.hostname)) {
+    return { ok: false, error: 'Logo URL không được trỏ tới localhost, địa chỉ mạng nội bộ hoặc metadata endpoint.' };
+  }
+  return { ok: true, normalized: parsedUrl.toString() };
+}
+
 export function validateBuildingConfigInput(raw: any): BuildingConfigValidationResult {
   const errors: string[] = [];
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
@@ -138,10 +208,15 @@ export function validateBuildingConfigInput(raw: any): BuildingConfigValidationR
   if (raw.logoUrl !== undefined) {
     if (raw.logoUrl === null || String(raw.logoUrl).trim() === '') {
       parsed.logoUrl = null;
-    } else if (typeof raw.logoUrl !== 'string' || raw.logoUrl.trim().length > 500 || !/^https?:\/\//i.test(raw.logoUrl.trim())) {
-      errors.push('Logo URL phải là đường dẫn http:// hoặc https:// hợp lệ (tối đa 500 ký tự).');
+    } else if (typeof raw.logoUrl !== 'string') {
+      errors.push('Logo URL phải là chuỗi đường dẫn hợp lệ (tối đa 500 ký tự).');
     } else {
-      parsed.logoUrl = raw.logoUrl.trim();
+      const check = validateSafeLogoUrl(raw.logoUrl);
+      if (!check.ok || !check.normalized) {
+        errors.push(check.error || 'Logo URL không hợp lệ.');
+      } else {
+        parsed.logoUrl = check.normalized;
+      }
     }
   }
 
