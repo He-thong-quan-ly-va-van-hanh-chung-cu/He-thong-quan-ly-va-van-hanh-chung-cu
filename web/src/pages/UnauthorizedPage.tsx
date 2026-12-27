@@ -17,7 +17,7 @@ export const UnauthorizedPage: React.FC<UnauthorizedPageProps> = ({ requiredRole
   const userRole = activeRole || user?.role || 'GUEST';
 
   const handleGoHome = () => {
-    const targetPath = getRootRedirectPath(user?.role);
+    const targetPath = getRootRedirectPath(user?.role, user?.department ?? null, user?.permissions);
     if (targetPath === '/login') {
       clearActiveSession();
     }
@@ -60,7 +60,7 @@ export const UnauthorizedPage: React.FC<UnauthorizedPageProps> = ({ requiredRole
         </p>
 
         <div className="pt-2 flex justify-center gap-3 flex-wrap">
-          {getRootRedirectPath(user?.role) !== '/login' && (
+          {getRootRedirectPath(user?.role, user?.department ?? null, user?.permissions) !== '/login' && (
             <button
               type="button"
               onClick={handleGoHome}

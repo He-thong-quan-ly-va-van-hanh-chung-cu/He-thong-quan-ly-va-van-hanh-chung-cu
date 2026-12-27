@@ -25,3 +25,10 @@ demo-credentials.json
 *~
 ~$*.docx
 ~$*.doc
+
+# Playwright E2E artifacts & DB backups (never commit dumps or traces)
+playwright-report/
+test-results/
+backups/
+*.dump
+*.backup

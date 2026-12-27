@@ -83,7 +83,7 @@ export const LoginPage: React.FC = () => {
       setSessionNotice(notice);
     }
     if (isAuthenticated && activeUser?.role) {
-      const target = getRootRedirectPath(activeUser.role);
+      const target = getRootRedirectPath(activeUser.role, activeUser.department ?? null, activeUser.permissions);
       if (target !== '/login') {
         navigate(target, { replace: true });
       }
@@ -91,7 +91,7 @@ export const LoginPage: React.FC = () => {
     return () => {
       isMountedRef.current = false;
     };
-  }, [activeUser?.role, isAuthenticated, navigate]);
+  }, [activeUser?.department, activeUser?.permissions, activeUser?.role, isAuthenticated, navigate]);
 
   const demoAllowed = isDemoModeAvailable();
 
