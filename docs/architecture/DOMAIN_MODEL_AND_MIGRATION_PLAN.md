@@ -1,6 +1,6 @@
 # KIẾN TRÚC DỮ LIỆU MIỀN & KẾ HOẠCH MIGRATION (DOMAIN MODEL & MIGRATION PLAN)
 
-> **Trạng thái hiện tại:** Đã hoàn tất **Prompt 2/10–8/10** và triển khai **Prompt 9/10** — Migration #8 `20270101000000_prompt09_idempotency_lease_bqt_exports` (**53 bảng**, **52 sequences**, **61 CHECK constraints**, **156 mã quyền**, indexes `Feedback_repliedById_idx` & `IdempotencyRecord_state_leaseExpiresAt_idx`).
+> **Trạng thái hiện tại:** Đã hoàn tất **Prompt 2/10–10/10** — **13 migrations** (mới nhất: Migration #9 `20270102000000_seed_prompt09_report_permissions` và Migration #10 `20270103000000_prompt10_reporting_indexes_async_export_lease`), **53 bảng** (+ `_prisma_migrations` = 54 base tables), **52 sequences**, **62 CHECK constraints** (`ReportExportJob_attempts_valid_check`), **156 mã quyền**, 4 reporting indexes (`Payment_paidAt_idx`, `PaymentReversal_status_postedAt_idx`, `Invoice_workflowStatus_issuedAt_id_idx`, `Ticket_status_slaDueAt_roomId_idx`), và `ReportExportJob` lease/retry/snapshot columns. Đã kiểm chứng backup/restore drill trên PG 16.16 (xem [BACKUP_RESTORE_RUNBOOK.md](../operations/BACKUP_RESTORE_RUNBOOK.md)).
 > **Database:** PostgreSQL 16 + Prisma ORM `5.14.0` (`backend/src/database/schema.prisma`)
 > **Mục tiêu:** Thiết kế toàn bộ Domain Model cho 1 tòa chung cư quy mô vừa, đảm bảo toàn vẹn khóa ngoại, precision tài chính `Decimal(12,2)`, khả năng truy vết `AuditLog` và migration không mất dữ liệu.
 

@@ -1,6 +1,6 @@
 # KIẾN TRÚC THÔNG TIN & ĐẶC TẢ UX/UI (INFORMATION ARCHITECTURE)
 
-> **Phiên bản baseline mã nguồn:** `e1a47a41a2e047310fd292256913807c53ee5841` (đã cập nhật hiện trạng triển khai Prompt 2/10)
+> **Phiên bản hiện tại:** Hoàn tất **Prompt 1/10–10/10** (đã sửa lỗi `LoginPage.tsx` & `UnauthorizedPage.tsx` truyền đủ `department` và `permissions` vào `getRootRedirectPath`, và kiểm chứng **zero horizontal overflow** trên 6 viewports từ `360×800` đến `1440×900` bằng Playwright E2E).
 > **Phạm vi:** Một tòa chung cư quy mô vừa — Unified Responsive Web Portal (Desktop-first responsive cho nhân sự, Mobile-first cho cư dân, định hướng PWA).
 > **Nguyên tắc cốt lõi:** Thiết kế theo **nhiệm vụ thường xuyên của từng actor** và **permission-driven navigation** (menu/nút sinh tự động từ `effectivePermissions` ở Backend — chỉ mang tính UX, không thay thế phân quyền API).
 

@@ -11,10 +11,11 @@ Tài liệu này cung cấp quy trình chuẩn để một nhà phát triển m�
 - **Docker & Docker Compose**: Docker Desktop (Windows/macOS) hoặc Docker Engine (Linux) đang hoạt động.
 - **Git**: Để quản lý mã nguồn.
 
-> **Cập nhật Prompt 9/10 (Migration #8 — 53 bảng, 52 sequences, 61 CHECK constraints, 156 mã quyền):**
-> - **Unit tests (28 suites):** `npm test` (bổ sung `npm run test:reports`, `npm run test:exports`, `npm run test:bqt`).
-> - **Integration tests (16 suites PG16):** Bổ sung Suite 16/16 (`prompt09.integration.test.ts` — báo cáo tài chính/tuổi nợ/SLA/kho, RBAC export, CSV formula injection & XLSX ZIP/XML, async `ReportExportJob` recheck, BQT Oversight & dual-BQT `FOR UPDATE` concurrency, mark-all >5.000 thông báo, `IdempotencyRecord` active lease/heartbeat & stale recovery).
-> - **CLI Scheduled Jobs (mặc định dry-run):** `npm run job:media-cleanup` (apply yêu cầu `--apply` + `ALLOW_MEDIA_CLEANUP_DELETE=true`), `npm run job:expired-records-cleanup` (apply yêu cầu `--apply` + `ALLOW_EXPIRED_RECORDS_CLEANUP=true`, gồm cả `ReportExportJob` hết hạn). Xem [docs/operations/SCHEDULED_JOBS.md](../docs/operations/SCHEDULED_JOBS.md).
+> **Cập nhật Prompt 10/10 (Migration #10 — 13 migrations, 53 bảng, 52 sequences, 62 CHECK constraints, 156 mã quyền):**
+> - **Unit tests (30 suites):** `npm test` (bổ sung `npm run test:owasp` 29/29, `npm run test:smtp` 9/9).
+> - **Integration tests (17 suites PG16 + Redis 7):** Bổ sung Suite 17/17 (`reports.perf.integration.test.ts` — 5k invoices/10k payments/5k tickets + `EXPLAIN ANALYZE`), `npm run test:redis` (12/12 trên `redis:7-alpine`, `DEF-13`), và real async export worker (`FOR UPDATE SKIP LOCKED`).
+> - **Live & Drill Scripts:** `npm run test:media:live` (13/13 PASS với Cloudinary thật trong `apartment/test`), `npm run test:smtp:live` (`BLOCKED`/`CONFIGURED` khi thiếu SMTP creds), và `backend/scripts/{backup,restore}/` (xem [BACKUP_RESTORE_RUNBOOK.md](../docs/operations/BACKUP_RESTORE_RUNBOOK.md)).
+> - **CLI Scheduled Jobs (mặc định dry-run):** `npm run job:export-worker`, `npm run job:media-cleanup`, `npm run job:expired-records-cleanup` (gồm cả `ReportExportJob` hết hạn), `npm run job:maintenance`, `npm run job:contract-reminders`. Xem [docs/operations/SCHEDULED_JOBS.md](../docs/operations/SCHEDULED_JOBS.md) và [docs/operations/DEPLOYMENT_RUNBOOK.md](../docs/operations/DEPLOYMENT_RUNBOOK.md).
 
 ---
 

@@ -2,7 +2,7 @@
 
 > **Phiên bản baseline mã nguồn:** `e1a47a41a2e047310fd292256913807c53ee5841` (nhánh `main` / `Hiếu`, sau PR #37, #38, #39)
 > **Loại hệ thống:** Hệ thống quản lý và vận hành **một tòa nhà chung cư quy mô vừa** (Single-Building Operational Web Platform).
-> **Trạng thái tài liệu:** Đã hoàn tất **Prompt 1/10–8/10** và triển khai **Prompt 9/10** (**53 bảng** PostgreSQL, **52 sequences**, **61 CHECK constraints**, **156 mã quyền**, **42 mục menu**, **28** backend unit suites, **16** PG 16 integration suites, **18** web suites, **10** dataset suites).
+> **Trạng thái tài liệu:** Đã hoàn tất **Prompt 1/10–10/10** (**13 migrations**, **53 bảng** PostgreSQL, **52 sequences**, **62 CHECK constraints**, **156 mã quyền**, **42 mục menu**, **30** backend unit suites, **17** PG 16 integration suites, Redis 7 `test:redis`, **18** web suites, **10** dataset suites, **11/11** Playwright E2E). Xem [RELEASE_READINESS.md](../quality/RELEASE_READINESS.md).
 > **Mục tiêu chất lượng nội bộ:** Hướng tới 9.5/10 theo tiêu chí kỹ thuật nội bộ (không phải điểm đánh giá chính thức bên ngoài).
 
 ---

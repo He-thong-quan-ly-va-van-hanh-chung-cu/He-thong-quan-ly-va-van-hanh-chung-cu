@@ -1,6 +1,6 @@
 # MA TRẬN PHÂN QUYỀN & MÔ HÌNH TỔ CHỨC (ROLE & PERMISSION MATRIX)
 
-> **Trạng thái hiện tại:** Đã hoàn tất **Prompt 2/10–8/10** và triển khai **Prompt 9/10** — mở rộng lên **156 mã quyền** ít đặc quyền (không wildcard; bổ sung 6 mã quyền báo cáo/xuất chi tiết `reports.{financial,operations,security}.{view,export}`), giữ nguyên unified `notification-audience.policy.ts` (`BUILDING`, `ROOM`, `DEPARTMENT`, `ROLE`, `USER`, `MULTI`, `UNRESOLVED_LEGACY` fail-closed), server-side `NotificationRead`, `BQT` bị chặn khỏi các API ghi vận hành (nhưng được duyệt phiếu chi `PENDING_BQT_APPROVAL` vượt ngưỡng qua `finance.approve` + Maker-Checker), và `media.view_all` không bypass `security_logs.view_sensitive`.
+> **Trạng thái hiện tại:** Đã hoàn tất **Prompt 2/10–10/10** — **156 mã quyền** ít đặc quyền (không wildcard; live permission revoke được kiểm chứng cả PG16 lẫn Playwright E2E), unified `notification-audience.policy.ts`, server-side `NotificationRead`, `BQT` Maker-Checker (`PENDING_BQT_APPROVAL`), `media.view_all` không bypass `security_logs.view_sensitive`, Redis shared rate-limit/lockout (`DEF-13`), và OWASP hardening (`helmet`, prototype pollution guard, SSRF `logoUrl`). Xem [SECURITY_AUDIT.md](../security/SECURITY_AUDIT.md).
 > **Mục tiêu:** Chuyển đổi an toàn từ mô hình Role thô (`ADMIN`, `BQL`, `TECHNICIAN`, `RESIDENT`) sang mô hình **Tổ chức Ban quản lý đa bộ phận + Permission-based RBAC**, thực thi nghiêm ngặt ở Backend.
 
 ---

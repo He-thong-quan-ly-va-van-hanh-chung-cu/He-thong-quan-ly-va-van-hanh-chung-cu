@@ -1,6 +1,6 @@
 # LỘ TRÌNH TRIỂN KHAI 10 PROMPT (10-PROMPT ROADMAP)
 
-> **Phiên bản baseline mã nguồn:** `e1a47a41a2e047310fd292256913807c53ee5841`
+> **Trạng thái hiện tại:** Đã hoàn tất **10/10 prompt** trên branch `Hiếu` (xem [`RELEASE_READINESS.md`](../quality/RELEASE_READINESS.md), [`SECURITY_AUDIT.md`](../security/SECURITY_AUDIT.md), [`BACKUP_RESTORE_RUNBOOK.md`](../operations/BACKUP_RESTORE_RUNBOOK.md), [`DEPLOYMENT_RUNBOOK.md`](../operations/DEPLOYMENT_RUNBOOK.md)). **Live SMTP:** `BLOCKED`/`CONFIGURED` do chưa cấp credentials thật. Không tạo Prompt 11.
 > **Tổng số giai đoạn:** **10 prompt** tuần tự, phạm vi không trùng lặp, mỗi prompt có migration DB, API, UI, tests và kiểm tra GitHub Actions CI độc lập.
 
 ---
@@ -144,7 +144,7 @@ flowchart LR
 | `DEF-10` | VietQR `ceil()` lệch `OVERPAYMENT` rejection | **Prompt 4** |
 | `DEF-11` | Mâu thuẫn 3 chiều `TECHNICIAN` notifications, magic string, `localStorage`, 2 socket | **Prompt 8** |
 | `DEF-12` | Khóa cư dân không đồng bộ `Room.status`, đếm thiếu `isActive: true` | **Prompt 5** |
-| `DEF-13` | Rate limit/lockout in-memory, lockout DoS, reset MK chưa clear lock, thiếu limit | **Prompt 2** (lockout/limits) & **Prompt 10** (Redis guide) |
+| `DEF-13` | Rate limit/lockout in-memory, lockout DoS, reset MK chưa clear lock, thiếu limit | **Prompt 2** (lockout/limits) & **Prompt 10** (Redis shared store `ioredis` verified) |
 | `DEF-14` | Đổi MK ở `DEMO` đá về `/login`, sửa `/me` không sync `AuthContext` | **Prompt 2** |
 | `DEF-15` | No-op `TICKET_UPDATED`, no-op `PAYMENT_RECORDED`, bill phòng `VACANT` | **Prompt 3** (Ticket) & **Prompt 4** (Invoice) |
 | `DEF-16` | `activity.service.ts` lọc cư dân bỏ qua `targetRoomId` | **Prompt 8** |

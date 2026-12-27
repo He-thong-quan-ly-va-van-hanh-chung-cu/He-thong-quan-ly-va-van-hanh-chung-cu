@@ -9,9 +9,10 @@
 | Job | npm script (trong `backend/`) | Service tái sử dụng | Tần suất khuyến nghị | Destructive Gate | Audit Attribution |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | Sinh đợt bảo trì định kỳ (`PM Run` + `WorkOrder`) | `npm run job:maintenance` | `generateDueRunsForPlans()` | Mỗi **15 phút** (`*/15 * * * *`) | Không xóa | `actorUserId = null`, `system-job/maintenance-due-runs` |
+| Xử lý hàng đợi xuất báo cáo bất đồng bộ (`ReportExportJob`) | `npm run job:export-worker` | `runExportWorkerBatch()` (`FOR UPDATE SKIP LOCKED`) | Mỗi **1 phút** (`* * * * *`) | Không xóa | `actorUserId = job.requestedById`, `system-job/report-export-worker` |
 | Cảnh báo hết hạn hợp đồng (60/30 ngày & `EXPIRED`) | `npm run job:contract-reminders` | `dispatchContractExpiryReminders()` | Hàng ngày **00:00 UTC** (`07:00 Asia/Ho_Chi_Minh`) | Không xóa | `actorUserId = null`, `system-job/contract-expiry-reminders` |
 | Đối soát & dọn MediaAsset mồ côi | `npm run job:media-cleanup` | `reconcileOrphanedMediaAssets()` | Hàng ngày **02:30 UTC** (`30 2 * * *`) | **Dry-run mặc định.** Xóa thật bắt buộc `--apply` **VÀ** `ALLOW_MEDIA_CLEANUP_DELETE=true` | `actorUserId = null`, `system-job/media-cleanup` |
-| Dọn `IdempotencyRecord` & `UserSession` hết hạn | `npm run job:expired-records-cleanup` | `cleanupExpiredIdempotencyRecords()`, `cleanupExpiredUserSessions()` | Hàng ngày **03:00 UTC** (`0 3 * * *`) | **Dry-run mặc định.** Xóa thật bắt buộc `--apply` **VÀ** `ALLOW_EXPIRED_RECORDS_CLEANUP=true` | `actorUserId = null`, `system-job/expired-records-cleanup` |
+| Dọn `IdempotencyRecord`, `UserSession` & `ReportExportJob` hết hạn | `npm run job:expired-records-cleanup` | `cleanupExpiredIdempotencyRecords()`, `cleanupExpiredUserSessions()`, `cleanupExpiredReportExportJobs()` | Hàng ngày **03:00 UTC** (`0 3 * * *`) | **Dry-run mặc định.** Xóa thật bắt buộc `--apply` **VÀ** `ALLOW_EXPIRED_RECORDS_CLEANUP=true` | `actorUserId = null`, `system-job/expired-records-cleanup` |
 
 - Toàn bộ job xuất **JSON 1 dòng** trên `stdout` (exit code `0`) hoặc `stderr` (exit code `1`). Tuyệt đối **không log `DATABASE_URL`, mật khẩu, token hoặc Cloudinary API secret**.
 - **Không dùng `test_cleanup_user`** cho bất kỳ job production nào.
