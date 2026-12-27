@@ -55,6 +55,7 @@
 - **1 bảng mới (additive, zero-data-loss):** `ReportExportJob` (lưu metadata + gzipped bytes có TTL `expiresAt`, `requestedById`, `rowCount`).
 - **Mở rộng `IdempotencyRecord`:** thêm `leaseOwnerId`, `leaseExpiresAt`, `lastHeartbeatAt` cùng index `IdempotencyRecord_state_leaseExpiresAt_idx`.
 - **2 CHECK constraints mới (nâng tổng 59 → 61):** `IdempotencyRecord_state_valid_check`, `ReportExportJob_rowCount_nonneg_check`.
+- **Migration #9 (data-only, idempotent):** `20270102000000_seed_prompt09_report_permissions` nạp 6 mã quyền báo cáo/xuất chi tiết (`reports.{financial,operations,security}.{view,export}`) vào `Permission`, `RolePermission` và `DepartmentPermission` (không đổi số bảng/sequence/CHECK).
 
 > **Cảnh báo coupling CI:** `.github/workflows/ci.yml` Step 11 (`Run PL/pgSQL ACL Assertions`) kiểm soát chính xác **53 bảng**, **52 sequences**, **61 CHECK constraints**; `AuditLog`, `StockTransaction` và `SecurityLog` cấm **`UPDATE`/`DELETE`/`TRUNCATE`** trên `test_app_user` (dọn fixture test cô lập bằng `test_cleanup_user`). **Mọi migration tiếp theo thêm bảng, sequence hoặc đổi/thêm CHECK constraint BẮT BUỘC phải cập nhật đồng thời `.github/workflows/ci.yml` Step 11.**
 

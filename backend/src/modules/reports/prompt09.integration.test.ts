@@ -667,16 +667,20 @@ export async function runPrompt09IntegrationTests(
     }
 
     // Expire the job and confirm 410
-    await prisma.reportExportJob.update({
-      where: { id: jobId },
-      data: { expiresAt: new Date(Date.now() - 60_000), status: ReportExportJobStatus.COMPLETED },
-    });
-    const dlExpired = await callApi({
-      method: 'GET',
-      path: `/reports/export/jobs/${jobCode}/download`,
-      token: accounting.token,
-    });
-    assert(dlExpired.statusCode === 410, 'Expired async export job returns 410 Gone');
+    if (jobId) {
+      await prisma.reportExportJob.update({
+        where: { id: jobId },
+        data: { expiresAt: new Date(Date.now() - 60_000), status: ReportExportJobStatus.COMPLETED },
+      });
+      const dlExpired = await callApi({
+        method: 'GET',
+        path: `/reports/export/jobs/${jobCode}/download`,
+        token: accounting.token,
+      });
+      assert(dlExpired.statusCode === 410, 'Expired async export job returns 410 Gone');
+    } else {
+      assert(false, 'Expired async export job returns 410 Gone', 'jobId missing');
+    }
 
     // =====================================================================
     // 5. BQT OVERSIGHT, SETTINGS AUDIT, THRESHOLD MAKER-CHECKER & CONCURRENCY
