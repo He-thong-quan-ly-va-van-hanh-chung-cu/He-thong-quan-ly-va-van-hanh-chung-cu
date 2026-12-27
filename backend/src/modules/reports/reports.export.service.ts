@@ -280,6 +280,41 @@ export async function loadReportExportDataset(
   };
 }
 
+async function estimateReportRowCount(
+  reportType: ReportType,
+  filters: ParsedReportFilters,
+  prisma: any
+): Promise<number> {
+  try {
+    if (reportType === 'financial' || reportType === 'operations') return 20;
+    if (reportType === 'debt-aging' && typeof prisma.invoice?.count === 'function') {
+      return await prisma.invoice.count({
+        where: {
+          workflowStatus: 'ISSUED',
+          ...(filters.roomId ? { roomId: filters.roomId } : {}),
+        },
+      });
+    }
+    if (reportType === 'tickets' && typeof prisma.ticket?.count === 'function') {
+      return await prisma.ticket.count({
+        where: filters.roomId ? { roomId: filters.roomId } : {},
+      });
+    }
+    if (reportType === 'assets' && typeof prisma.asset?.count === 'function') {
+      return await prisma.asset.count({});
+    }
+    if (reportType === 'inventory' && typeof prisma.inventoryItem?.count === 'function') {
+      return await prisma.inventoryItem.count({});
+    }
+    if (reportType === 'security' && typeof prisma.securityLog?.count === 'function') {
+      return await prisma.securityLog.count({});
+    }
+  } catch {
+    return 0;
+  }
+  return 0;
+}
+
 export async function generateExportFile(opts: {
   reportType: ReportType;
   format: ExportFormat;
@@ -294,6 +329,73 @@ export async function generateExportFile(opts: {
   const snapshotAt = new Date();
   const appliedFilters = serializeAppliedFilters(opts.filters);
   const threshold = opts.syncThreshold ?? SYNC_EXPORT_THRESHOLD;
+
+  const estimatedRows =
+    opts.mode === 'async' ? threshold + 1 : await estimateReportRowCount(opts.reportType, opts.filters, prisma);
+  const shouldEnqueueAsync = opts.mode === 'async' || estimatedRows > threshold;
+
+  // Real async export: create ONLY a PENDING job row (NO sync dataset load or buffer build!)
+  if (shouldEnqueueAsync && typeof prisma.reportExportJob?.create === 'function') {
+    const jobCode = `EXP-${snapshotAt.getUTCFullYear()}${String(snapshotAt.getUTCMonth() + 1).padStart(2, '0')}${String(snapshotAt.getUTCDate()).padStart(2, '0')}-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+    const expiresAt = new Date(snapshotAt.getTime() + EXPORT_JOB_TTL_MS);
+    const fileName = buildSafeFileName(opts.reportType, opts.format, snapshotAt);
+    const contentType = getContentType(opts.format);
+
+    const job = await prisma.reportExportJob.create({
+      data: {
+        jobCode,
+        reportType: opts.reportType,
+        format: opts.format,
+        filters: appliedFilters,
+        status: ReportExportJobStatus.PENDING,
+        rowCount: 0,
+        fileName,
+        contentType,
+        payloadBytes: null,
+        attemptCount: 0,
+        maxAttempts: 3,
+        snapshotAt,
+        requestedById: opts.user!.id,
+        expiresAt,
+      },
+      select: {
+        id: true,
+        jobCode: true,
+        reportType: true,
+        format: true,
+        status: true,
+        rowCount: true,
+        fileName: true,
+        expiresAt: true,
+        snapshotAt: true,
+        createdAt: true,
+      },
+    });
+
+    await writeAuditLogSafe({
+      ...opts.auditCtx,
+      action: 'REPORT_EXPORT_JOB_CREATED',
+      entityType: 'ReportExportJob',
+      entityId: job.id,
+      severity: AuditSeverity.INFO,
+      afterData: {
+        jobCode,
+        reportType: opts.reportType,
+        exportedFormat: opts.format,
+        status: ReportExportJobStatus.PENDING,
+        estimatedRows,
+        filters: appliedFilters,
+        requestedAt: snapshotAt.toISOString(),
+        expiresAt: expiresAt.toISOString(),
+      },
+    });
+
+    return {
+      isAsyncJob: true as const,
+      job,
+      truncated: false,
+    };
+  }
 
   const dataset = await loadReportExportDataset(opts.reportType, opts.filters, opts.user, prisma);
   const metadata: ExportMetadata = {
@@ -310,66 +412,6 @@ export async function generateExportFile(opts: {
       : buildSafeCsvBuffer({ columns: dataset.columns, rows: dataset.rows, metadata });
   const fileName = buildSafeFileName(opts.reportType, opts.format, snapshotAt);
   const contentType = getContentType(opts.format);
-
-  const shouldCreateJob = opts.mode === 'async' || dataset.rows.length > threshold;
-
-  if (shouldCreateJob && typeof prisma.reportExportJob?.create === 'function') {
-    const jobCode = `EXP-${snapshotAt.getUTCFullYear()}${String(snapshotAt.getUTCMonth() + 1).padStart(2, '0')}${String(snapshotAt.getUTCDate()).padStart(2, '0')}-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
-    const expiresAt = new Date(snapshotAt.getTime() + EXPORT_JOB_TTL_MS);
-    const compressed = zlib.gzipSync(buffer);
-
-    const job = await prisma.reportExportJob.create({
-      data: {
-        jobCode,
-        reportType: opts.reportType,
-        format: opts.format,
-        filters: appliedFilters,
-        status: ReportExportJobStatus.COMPLETED,
-        rowCount: dataset.rows.length,
-        fileName,
-        contentType,
-        payloadBytes: compressed,
-        requestedById: opts.user!.id,
-        completedAt: new Date(),
-        expiresAt,
-      },
-      select: {
-        id: true,
-        jobCode: true,
-        reportType: true,
-        format: true,
-        status: true,
-        rowCount: true,
-        fileName: true,
-        expiresAt: true,
-        createdAt: true,
-      },
-    });
-
-    await writeAuditLogSafe({
-      ...opts.auditCtx,
-      action: 'REPORT_EXPORT_JOB_CREATED',
-      entityType: 'ReportExportJob',
-      entityId: job.id,
-      severity: AuditSeverity.INFO,
-      afterData: {
-        jobCode,
-        reportType: opts.reportType,
-        exportedFormat: opts.format,
-        exportedRowCount: dataset.rows.length,
-        truncated: dataset.truncated,
-        filters: appliedFilters,
-        requestedAt: snapshotAt.toISOString(),
-        expiresAt: expiresAt.toISOString(),
-      },
-    });
-
-    return {
-      isAsyncJob: true as const,
-      job,
-      truncated: dataset.truncated,
-    };
-  }
 
   await writeAuditLogSafe({
     ...opts.auditCtx,

@@ -344,7 +344,8 @@ jobs:
               'NotificationRead_exactly_one_target_check',
               'MediaAsset_cleanup_valid_check',
               'IdempotencyRecord_state_valid_check',
-              'ReportExportJob_rowCount_nonneg_check'
+              'ReportExportJob_rowCount_nonneg_check',
+              'ReportExportJob_attempts_valid_check'
             ];
             elem TEXT;
             tbl_owner TEXT;
@@ -585,6 +586,14 @@ jobs:
                 AND indexname = 'IdempotencyRecord_state_leaseExpiresAt_idx'
             ) THEN
               RAISE EXCEPTION 'SCHEMA CHECK FAILED: missing index IdempotencyRecord_state_leaseExpiresAt_idx on public.IdempotencyRecord';
+            END IF;
+            -- 9c. Verify Prompt 10 reporting & async export worker indexes
+            IF NOT EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'Payment' AND indexname = 'Payment_paidAt_idx')
+               OR NOT EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'PaymentReversal' AND indexname = 'PaymentReversal_status_postedAt_idx')
+               OR NOT EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'Invoice' AND indexname = 'Invoice_workflowStatus_issuedAt_id_idx')
+               OR NOT EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'Ticket' AND indexname = 'Ticket_status_slaDueAt_roomId_idx')
+               OR NOT EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'ReportExportJob' AND indexname = 'ReportExportJob_status_nextRetryAt_leaseExpiresAt_idx') THEN
+              RAISE EXCEPTION 'SCHEMA CHECK FAILED: missing one or more Prompt 10 reporting/export worker indexes';
             END IF;
 
             -- 10. Isolated Test Cleanup Role Assertions

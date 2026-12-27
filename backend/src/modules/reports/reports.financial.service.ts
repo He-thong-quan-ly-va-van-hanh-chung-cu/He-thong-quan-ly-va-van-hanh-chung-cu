@@ -134,6 +134,21 @@ export async function getFinancialReport(
     ...(filters.category ? { category: filters.category } : {}),
   };
 
+  const hasRawSql = typeof prisma.$queryRaw === 'function';
+  const monthlyPaymentConds: Prisma.Sql[] = [Prisma.sql`i."workflowStatus" = 'ISSUED'`];
+  if (filters.roomId) monthlyPaymentConds.push(Prisma.sql`i."roomId" = ${filters.roomId}`);
+  if (filters.from) monthlyPaymentConds.push(Prisma.sql`p."paidAt" >= ${filters.from}`);
+  if (filters.to) monthlyPaymentConds.push(Prisma.sql`p."paidAt" <= ${filters.to}`);
+
+  const monthlyRevConds: Prisma.Sql[] = [
+    Prisma.sql`pr."status" = 'POSTED'`,
+    Prisma.sql`pr."postedAt" IS NOT NULL`,
+    Prisma.sql`i."workflowStatus" = 'ISSUED'`,
+  ];
+  if (filters.roomId) monthlyRevConds.push(Prisma.sql`i."roomId" = ${filters.roomId}`);
+  if (filters.from) monthlyRevConds.push(Prisma.sql`pr."postedAt" >= ${filters.from}`);
+  if (filters.to) monthlyRevConds.push(Prisma.sql`pr."postedAt" <= ${filters.to}`);
+
   const [
     invoiceAgg,
     excludedByWorkflow,
@@ -243,14 +258,35 @@ export async function getFinancialReport(
       },
       _sum: { amount: true },
     }),
-    prisma.payment.findMany({
-      where: paymentWhere,
-      select: { paidAt: true, amount: true },
-    }),
-    prisma.paymentReversal.findMany({
-      where: postedReversalWhere,
-      select: { postedAt: true, amount: true },
-    }),
+    hasRawSql
+      ? prisma.$queryRaw(Prisma.sql`
+          SELECT to_char(p."paidAt" AT TIME ZONE 'UTC', 'YYYY-MM') AS "month",
+                 COALESCE(SUM(p."amount"), 0)::numeric(18,2)::text AS "total"
+          FROM "Payment" p
+          INNER JOIN "Invoice" i ON i."id" = p."invoiceId"
+          WHERE ${Prisma.join(monthlyPaymentConds, ' AND ')}
+          GROUP BY 1
+          ORDER BY 1 ASC
+        `)
+      : prisma.payment.findMany({
+          where: paymentWhere,
+          select: { paidAt: true, amount: true },
+        }),
+    hasRawSql
+      ? prisma.$queryRaw(Prisma.sql`
+          SELECT to_char(pr."postedAt" AT TIME ZONE 'UTC', 'YYYY-MM') AS "month",
+                 COALESCE(SUM(pr."amount"), 0)::numeric(18,2)::text AS "total"
+          FROM "PaymentReversal" pr
+          INNER JOIN "Payment" p ON p."id" = pr."paymentId"
+          INNER JOIN "Invoice" i ON i."id" = p."invoiceId"
+          WHERE ${Prisma.join(monthlyRevConds, ' AND ')}
+          GROUP BY 1
+          ORDER BY 1 ASC
+        `)
+      : prisma.paymentReversal.findMany({
+          where: postedReversalWhere,
+          select: { postedAt: true, amount: true },
+        }),
   ]);
 
   const totalReceivable = toDec(invoiceAgg?._sum?.totalAmount);
@@ -368,11 +404,19 @@ export async function getFinancialReport(
     if (row.status === ExpenseVoucherStatus.PAID) e.paidExpense = e.paidExpense.plus(amt);
   }
   for (const p of monthlyPayments || []) {
+    if (p && typeof p.month === 'string') {
+      ensureMonth(p.month).paidCash = ensureMonth(p.month).paidCash.plus(toDec(p.total));
+      continue;
+    }
     const d = new Date(p.paidAt);
     const m = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
     ensureMonth(m).paidCash = ensureMonth(m).paidCash.plus(toDec(p.amount));
   }
   for (const r of monthlyReversals || []) {
+    if (r && typeof r.month === 'string') {
+      ensureMonth(r.month).reversedCash = ensureMonth(r.month).reversedCash.plus(toDec(r.total));
+      continue;
+    }
     if (!r.postedAt) continue;
     const d = new Date(r.postedAt);
     const m = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
@@ -482,6 +526,179 @@ export async function getDebtAgingReport(
   const canViewContact = Boolean(user && hasRequestPermission(user, 'residents.view_contact'));
   const cfg = await getOrCreateBuildingConfig(prisma).catch(() => ({ timezone: 'Asia/Ho_Chi_Minh' }));
   const timezone = (cfg as any)?.timezone || 'Asia/Ho_Chi_Minh';
+
+  // PostgreSQL-side CTE aggregation & real LIMIT/OFFSET pagination (no full table scan into Node RAM)
+  if (typeof prisma.$queryRaw === 'function') {
+    const roomFilterSql = filters.roomId ? Prisma.sql`AND i."roomId" = ${filters.roomId}` : Prisma.empty;
+    const orderBySql =
+      filters.sortBy === 'outstanding'
+        ? filters.sortOrder === 'asc'
+          ? Prisma.sql`ORDER BY c."outstanding" ASC, c."invoiceId" ASC`
+          : Prisma.sql`ORDER BY c."outstanding" DESC, c."invoiceId" DESC`
+        : filters.sortBy === 'overdueDays'
+          ? filters.sortOrder === 'asc'
+            ? Prisma.sql`ORDER BY c."overdueDays" ASC, c."invoiceId" ASC`
+            : Prisma.sql`ORDER BY c."overdueDays" DESC, c."invoiceId" DESC`
+          : Prisma.sql`ORDER BY c."overdueDays" DESC, c."invoiceId" DESC`;
+
+    const skip = (filters.page - 1) * filters.limit;
+    const cteBase = Prisma.sql`
+      WITH calc AS (
+        SELECT
+          i."id" AS "invoiceId",
+          i."roomId" AS "roomId",
+          i."month" AS "month",
+          i."invoiceKind"::text AS "invoiceKind",
+          i."totalAmount"::numeric(18,2) AS "totalAmount",
+          COALESCE(i."dueDate", (date_trunc('month', to_date(i."month" || '-01', 'YYYY-MM-DD')) + interval '1 month' - interval '1 second')) AS "dueDate",
+          COALESCE(pay."gross_paid", 0)::numeric(18,2) AS "grossPaid",
+          COALESCE(pay."reversed_paid", 0)::numeric(18,2) AS "reversedPaid",
+          (COALESCE(pay."gross_paid", 0) - COALESCE(pay."reversed_paid", 0))::numeric(18,2) AS "netPaid",
+          (i."totalAmount" - (COALESCE(pay."gross_paid", 0) - COALESCE(pay."reversed_paid", 0)))::numeric(18,2) AS "outstanding",
+          GREATEST(0, ((${cutoffDate}::timestamp AT TIME ZONE 'UTC')::date - (COALESCE(i."dueDate", (date_trunc('month', to_date(i."month" || '-01', 'YYYY-MM-DD')) + interval '1 month' - interval '1 second')) AT TIME ZONE 'UTC')::date))::int AS "overdueDays"
+        FROM "Invoice" i
+        LEFT JOIN LATERAL (
+          SELECT
+            COALESCE(SUM(p."amount"), 0)::numeric(18,2) AS "gross_paid",
+            COALESCE(SUM(COALESCE(rv."rev_sum", 0)), 0)::numeric(18,2) AS "reversed_paid"
+          FROM "Payment" p
+          LEFT JOIN LATERAL (
+            SELECT COALESCE(SUM(pr."amount"), 0)::numeric(18,2) AS "rev_sum"
+            FROM "PaymentReversal" pr
+            WHERE pr."paymentId" = p."id"
+              AND pr."status" = 'POSTED'
+              AND (
+                pr."postedAt" <= ${cutoffDate}
+                OR (pr."postedAt" IS NULL AND pr."updatedAt" <= ${cutoffDate})
+              )
+          ) rv ON true
+          WHERE p."invoiceId" = i."id"
+            AND p."paidAt" <= ${cutoffDate}
+        ) pay ON true
+        WHERE i."workflowStatus" = 'ISSUED'
+          AND (
+            i."issuedAt" <= ${cutoffDate}
+            OR (i."issuedAt" IS NULL AND i."createdAt" <= ${cutoffDate})
+          )
+          ${roomFilterSql}
+      )
+    `;
+
+    const [summaryRows, pageRows] = await Promise.all([
+      prisma.$queryRaw(Prisma.sql`
+        ${cteBase}
+        SELECT
+          COUNT(*) FILTER (WHERE "outstanding" > 0)::int AS "unpaidCount",
+          COALESCE(SUM("outstanding") FILTER (WHERE "outstanding" > 0), 0)::numeric(18,2)::text AS "totalOutstanding",
+          COALESCE(SUM(ABS("outstanding")) FILTER (WHERE "outstanding" < 0), 0)::numeric(18,2)::text AS "totalCredit",
+          COUNT(*) FILTER (WHERE "outstanding" > 0 AND "overdueDays" <= 0)::int AS "notDueCount",
+          COALESCE(SUM("outstanding") FILTER (WHERE "outstanding" > 0 AND "overdueDays" <= 0), 0)::numeric(18,2)::text AS "notDueAmount",
+          COUNT(*) FILTER (WHERE "outstanding" > 0 AND "overdueDays" BETWEEN 1 AND 30)::int AS "d1_30Count",
+          COALESCE(SUM("outstanding") FILTER (WHERE "outstanding" > 0 AND "overdueDays" BETWEEN 1 AND 30), 0)::numeric(18,2)::text AS "d1_30Amount",
+          COUNT(*) FILTER (WHERE "outstanding" > 0 AND "overdueDays" BETWEEN 31 AND 60)::int AS "d31_60Count",
+          COALESCE(SUM("outstanding") FILTER (WHERE "outstanding" > 0 AND "overdueDays" BETWEEN 31 AND 60), 0)::numeric(18,2)::text AS "d31_60Amount",
+          COUNT(*) FILTER (WHERE "outstanding" > 0 AND "overdueDays" BETWEEN 61 AND 90)::int AS "d61_90Count",
+          COALESCE(SUM("outstanding") FILTER (WHERE "outstanding" > 0 AND "overdueDays" BETWEEN 61 AND 90), 0)::numeric(18,2)::text AS "d61_90Amount",
+          COUNT(*) FILTER (WHERE "outstanding" > 0 AND "overdueDays" > 90)::int AS "over90Count",
+          COALESCE(SUM("outstanding") FILTER (WHERE "outstanding" > 0 AND "overdueDays" > 90), 0)::numeric(18,2)::text AS "over90Amount"
+        FROM calc
+      `),
+      prisma.$queryRaw(Prisma.sql`
+        ${cteBase}
+        SELECT
+          c."invoiceId",
+          c."roomId",
+          r."roomNumber",
+          c."month",
+          c."invoiceKind",
+          c."dueDate",
+          c."overdueDays",
+          c."totalAmount"::text AS "totalAmount",
+          c."grossPaid"::text AS "grossPaidAtCutoff",
+          c."reversedPaid"::text AS "reversedAtCutoff",
+          c."netPaid"::text AS "netPaidAtCutoff",
+          c."outstanding"::text AS "outstandingAtCutoff",
+          res."fullName" AS "residentFullName",
+          res."phone" AS "residentPhone",
+          res."email" AS "residentEmail"
+        FROM calc c
+        INNER JOIN "Room" r ON r."id" = c."roomId"
+        LEFT JOIN LATERAL (
+          SELECT u."fullName", u."phone", u."email"
+          FROM "User" u
+          WHERE u."roomId" = c."roomId"
+            AND u."role" = 'RESIDENT'
+            AND u."isActive" = true
+            AND u."isApproved" = true
+          ORDER BY u."id" ASC
+          LIMIT 1
+        ) res ON true
+        WHERE c."outstanding" > 0
+        ${orderBySql}
+        LIMIT ${filters.limit} OFFSET ${skip}
+      `),
+    ]);
+
+    const s = (summaryRows as any[])[0] || {};
+    const total = Number(s.unpaidCount || 0);
+    const items = (pageRows as any[]).map((row) => {
+      const days = Number(row.overdueDays || 0);
+      const bucket =
+        days <= 0 ? 'notDue' : days <= 30 ? 'd1_30' : days <= 60 ? 'd31_60' : days <= 90 ? 'd61_90' : 'over90';
+      return {
+        invoiceId: Number(row.invoiceId),
+        roomId: Number(row.roomId),
+        roomNumber: row.roomNumber || `Room #${row.roomId}`,
+        month: row.month,
+        invoiceKind: row.invoiceKind,
+        dueDate: new Date(row.dueDate).toISOString(),
+        overdueDays: days,
+        bucket,
+        totalAmount: toDec(row.totalAmount).toFixed(2),
+        grossPaidAtCutoff: toDec(row.grossPaidAtCutoff).toFixed(2),
+        reversedAtCutoff: toDec(row.reversedAtCutoff).toFixed(2),
+        netPaidAtCutoff: toDec(row.netPaidAtCutoff).toFixed(2),
+        outstandingAtCutoff: toDec(row.outstandingAtCutoff).toFixed(2),
+        resident: row.residentFullName
+          ? {
+              fullName: row.residentFullName,
+              ...(canViewContact ? { phone: row.residentPhone, email: row.residentEmail } : {}),
+            }
+          : null,
+      };
+    });
+
+    return {
+      reportType: 'debt-aging',
+      cutoffDate: cutoffDate.toISOString(),
+      snapshotAt: snapshotAt.toISOString(),
+      timezone,
+      appliedFilters: serializeAppliedFilters(filters),
+      definitions: {
+        scope: 'Chỉ tính hóa đơn workflowStatus=ISSUED phát hành <= cutoffDate; loại bỏ DRAFT, PENDING_APPROVAL, VOIDED.',
+        netPaidAtCutoff: 'SUM(Payment <= cutoffDate) - SUM(PaymentReversal POSTED <= cutoffDate).',
+      },
+      summary: {
+        unpaidInvoiceCount: total,
+        totalOutstanding: toDec(s.totalOutstanding).toFixed(2),
+        totalCreditBalance: toDec(s.totalCredit).toFixed(2),
+      },
+      buckets: {
+        notDue: { label: 'Chưa đến hạn', count: Number(s.notDueCount || 0), amount: toDec(s.notDueAmount).toFixed(2) },
+        d1_30: { label: 'Quá hạn 1–30 ngày', count: Number(s.d1_30Count || 0), amount: toDec(s.d1_30Amount).toFixed(2) },
+        d31_60: { label: 'Quá hạn 31–60 ngày', count: Number(s.d31_60Count || 0), amount: toDec(s.d31_60Amount).toFixed(2) },
+        d61_90: { label: 'Quá hạn 61–90 ngày', count: Number(s.d61_90Count || 0), amount: toDec(s.d61_90Amount).toFixed(2) },
+        over90: { label: 'Quá hạn trên 90 ngày', count: Number(s.over90Count || 0), amount: toDec(s.over90Amount).toFixed(2) },
+      },
+      items,
+      pagination: {
+        page: filters.page,
+        limit: filters.limit,
+        total,
+        totalPages: Math.ceil(total / filters.limit) || 1,
+      },
+    };
+  }
 
   const issuedWhere: Prisma.InvoiceWhereInput = {
     workflowStatus: InvoiceWorkflowStatus.ISSUED,

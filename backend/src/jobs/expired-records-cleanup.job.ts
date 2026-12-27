@@ -9,6 +9,7 @@ import crypto from 'crypto';
 import prisma from '../database/prisma';
 import {
   cleanupExpiredIdempotencyRecords,
+  cleanupExpiredReportExportJobs,
   cleanupExpiredUserSessions,
 } from '../common/services/expired-records-cleanup.service';
 
@@ -49,7 +50,7 @@ export async function runExpiredRecordsCleanupJob(options: {
     requestId,
   };
   const client = options.prismaClient ?? prisma;
-  const [idempotency, sessions] = await Promise.all([
+  const [idempotency, sessions, reportExportJobs] = await Promise.all([
     cleanupExpiredIdempotencyRecords({
       dryRun,
       limit: options.limit,
@@ -64,8 +65,14 @@ export async function runExpiredRecordsCleanupJob(options: {
       prismaClient: client,
       auditCtx,
     }),
+    cleanupExpiredReportExportJobs({
+      dryRun,
+      limit: options.limit,
+      prismaClient: client,
+      auditCtx,
+    }),
   ]);
-  return { dryRun, idempotency, sessions };
+  return { dryRun, idempotency, sessions, reportExportJobs };
 }
 
 async function main() {

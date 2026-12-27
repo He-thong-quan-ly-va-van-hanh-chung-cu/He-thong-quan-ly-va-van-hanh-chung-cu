@@ -38,6 +38,7 @@
     "job:contract-reminders": "ts-node --files src/jobs/contract-expiry-reminders.job.ts",
     "job:media-cleanup": "ts-node --files src/jobs/media-cleanup.job.ts",
     "job:expired-records-cleanup": "ts-node --files src/jobs/expired-records-cleanup.job.ts",
+    "job:export-worker": "ts-node --files src/jobs/report-export-worker.job.ts",
     "test:jobs": "ts-node --files src/jobs/scheduled-jobs.test.ts",
     "test:expired-cleanup": "ts-node --files src/common/services/expired-records-cleanup.test.ts",
     "test:error-handler": "ts-node src/common/middleware/error-handler.test.ts",

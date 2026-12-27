@@ -750,6 +750,7 @@ model Ticket {
   @@index([residentId])
   @@index([technicianId])
   @@index([roomId, category])
+  @@index([status, slaDueAt, roomId])
 }
 
 // ==========================================
@@ -801,6 +802,7 @@ model Invoice {
   @@index([month, status])
   @@index([invoiceKind, workflowStatus])
   @@index([roomId, month])
+  @@index([workflowStatus, issuedAt, id])
 }
 
 // ==========================================
@@ -824,6 +826,7 @@ model Payment {
 
   @@index([invoiceId])
   @@index([recordedById])
+  @@index([paidAt])
 }
 
 // ==========================================
@@ -1008,25 +1011,33 @@ model IdempotencyRecord {
 // 9b. JOB XUẤT BÁO CÁO BẤT ĐỒNG BỘ CÓ KIỂM SOÁT (PROMPT 9/10)
 // ==========================================
 model ReportExportJob {
-  id            Int                   @id @default(autoincrement())
-  jobCode       String                @unique
-  reportType    String
-  format        String
-  filters       Json
-  status        ReportExportJobStatus @default(PENDING)
-  rowCount      Int                   @default(0)
-  fileName      String?
-  contentType   String?
-  payloadBytes  Bytes?
-  errorMessage  String?
-  requestedById Int
-  requestedBy   User                  @relation("RequestedReportExportJobs", fields: [requestedById], references: [id], onDelete: Restrict)
-  createdAt     DateTime              @default(now())
-  completedAt   DateTime?
-  expiresAt     DateTime
+  id             Int                   @id @default(autoincrement())
+  jobCode        String                @unique
+  reportType     String
+  format         String
+  filters        Json
+  status         ReportExportJobStatus @default(PENDING)
+  rowCount       Int                   @default(0)
+  fileName       String?
+  contentType    String?
+  payloadBytes   Bytes?
+  errorMessage   String?
+  leaseOwnerId   String?
+  leaseExpiresAt DateTime?
+  attemptCount   Int                   @default(0)
+  maxAttempts    Int                   @default(3)
+  startedAt      DateTime?
+  nextRetryAt    DateTime?
+  snapshotAt     DateTime              @default(now())
+  requestedById  Int
+  requestedBy    User                  @relation("RequestedReportExportJobs", fields: [requestedById], references: [id], onDelete: Restrict)
+  createdAt      DateTime              @default(now())
+  completedAt    DateTime?
+  expiresAt      DateTime
 
   @@index([requestedById, createdAt])
   @@index([status, expiresAt])
+  @@index([status, nextRetryAt, leaseExpiresAt])
 }
 
 // ==========================================
@@ -1429,6 +1440,7 @@ model PaymentReversal {
 
   @@index([paymentId, status])
   @@index([status, createdAt])
+  @@index([status, postedAt])
 }
 
 // ==========================================

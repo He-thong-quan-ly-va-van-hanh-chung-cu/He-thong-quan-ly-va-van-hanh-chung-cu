@@ -45,6 +45,7 @@ import { executeWithIdempotency } from '../../common/utils/idempotency';
 import { cleanupExpiredIdempotencyRecords } from '../../common/services/expired-records-cleanup.service';
 import { buildSafeCsvBuffer } from './export-csv';
 import { extractZipEntries } from './export-xlsx';
+import { processNextReportExportJob } from './reports.export.worker';
 import { createTestSessionToken, ResourceTracker } from '../../test/integration-setup';
 
 export interface IntegrationTestResult {
@@ -609,7 +610,7 @@ export async function runPrompt09IntegrationTests(
       'REPORT_EXPORTED AuditLog recorded without raw export payload'
     );
 
-    // Async ReportExportJob creation + download RBAC + permission revoke + expiry
+    // Async ReportExportJob: real PENDING -> worker claim (SKIP LOCKED) -> COMPLETED -> download RBAC/revoke/expiry
     const asyncExp = await callApi({
       method: 'POST',
       path: '/reports/export',
@@ -627,7 +628,26 @@ export async function runPrompt09IntegrationTests(
       createdExportJobIds.push(jobId);
       tracker.trackReportExportJob(jobId);
     }
-    assert(asyncExp.statusCode === 202 && Boolean(jobCode), 'Async export returns 202 with jobCode');
+    const pendingRow = jobId ? await prisma.reportExportJob.findUnique({ where: { id: jobId } }) : null;
+    assert(
+      asyncExp.statusCode === 202 &&
+        Boolean(jobCode) &&
+        pendingRow?.status === ReportExportJobStatus.PENDING &&
+        pendingRow?.payloadBytes === null,
+      'Async export returns 202 and enqueues PENDING job with null payloadBytes'
+    );
+
+    // Run two concurrent workers: EXACTLY ONE claims and processes the job via SKIP LOCKED
+    const [w1, w2] = await Promise.all([
+      processNextReportExportJob({ prismaClient: prisma, workerId: `${RUN}_w1` }),
+      processNextReportExportJob({ prismaClient: prisma, workerId: `${RUN}_w2` }),
+    ]);
+    const claimedWorkers = [w1, w2].filter((w) => w.claimed && w.jobId === jobId);
+    assert(
+      claimedWorkers.length === 1 && claimedWorkers[0].finalStatus === ReportExportJobStatus.COMPLETED,
+      'Dual concurrent export workers process PENDING job EXACTLY once (SKIP LOCKED -> COMPLETED)',
+      JSON.stringify({ w1, w2 })
+    );
 
     const dlOwner = await callApi({
       method: 'GET',
@@ -933,12 +953,20 @@ export async function runPrompt09IntegrationTests(
       },
     });
 
-    const markAllRes = await callApi({
-      method: 'POST',
-      path: '/notifications/read-all',
-      token: residentBulk.token,
-      body: { before: cutoff.toISOString() },
-    });
+    const [markAllRes, markAllRes2] = await Promise.all([
+      callApi({
+        method: 'POST',
+        path: '/notifications/read-all',
+        token: residentBulk.token,
+        body: { before: cutoff.toISOString() },
+      }),
+      callApi({
+        method: 'POST',
+        path: '/notifications/read-all',
+        token: residentBulk.token,
+        body: { before: cutoff.toISOString() },
+      }),
+    ]);
     const readCountForBulkRoom = await prisma.notificationRead.count({
       where: {
         userId: residentBulk.user.id,
@@ -956,12 +984,13 @@ export async function runPrompt09IntegrationTests(
     });
     assert(
       markAllRes.statusCode === 200 &&
-        markAllRes.body?.data?.markedCount >= bulkCount &&
+        markAllRes2.statusCode === 200 &&
+        (Number(markAllRes.body?.data?.markedCount || 0) + Number(markAllRes2.body?.data?.markedCount || 0)) >= bulkCount &&
         readCountForBulkRoom === bulkCount &&
         !postCutoffRead &&
         unreadCountForBulkRoom === 1,
-      `Unbounded mark-all marks all ${bulkCount} <= cutoff notifications read and leaves post-cutoff unread`,
-      `marked=${markAllRes.body?.data?.markedCount}, readCountForBulkRoom=${readCountForBulkRoom}, unreadBulk=${unreadCountForBulkRoom}`
+      `Concurrent dual mark-all marks all ${bulkCount} <= cutoff notifications read without duplicates and leaves post-cutoff unread`,
+      `m1=${markAllRes.body?.data?.markedCount}, m2=${markAllRes2.body?.data?.markedCount}, readCountForBulkRoom=${readCountForBulkRoom}, unreadBulk=${unreadCountForBulkRoom}`
     );
 
     // =====================================================================

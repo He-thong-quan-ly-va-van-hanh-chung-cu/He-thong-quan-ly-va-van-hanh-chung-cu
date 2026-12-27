@@ -57,6 +57,18 @@ export async function getTicketsReport(
 
   const skip = (filters.page - 1) * filters.limit;
 
+  const hasRawSql = typeof prisma.$queryRaw === 'function';
+  const ticketSqlConds: Prisma.Sql[] = [Prisma.sql`t."status" <> 'CANCELLED'`];
+  if (filters.from) ticketSqlConds.push(Prisma.sql`t."createdAt" >= ${filters.from}`);
+  if (filters.to) ticketSqlConds.push(Prisma.sql`t."createdAt" <= ${filters.to}`);
+  if (filters.roomId) ticketSqlConds.push(Prisma.sql`t."roomId" = ${filters.roomId}`);
+  if (filters.category) ticketSqlConds.push(Prisma.sql`t."category" = ${filters.category}`);
+  if (filters.priority) ticketSqlConds.push(Prisma.sql`t."priority"::text = ${filters.priority}`);
+  if (filters.staffId) ticketSqlConds.push(Prisma.sql`t."technicianId" = ${filters.staffId}`);
+  if (filters.status && Object.values(TicketStatus).includes(filters.status as TicketStatus)) {
+    ticketSqlConds.push(Prisma.sql`t."status"::text = ${filters.status}`);
+  }
+
   const [
     totalCreated,
     byStatus,
@@ -64,7 +76,7 @@ export async function getTicketsReport(
     byPriority,
     byType,
     reopenedDistinct,
-    slaCandidates,
+    slaAggOrCandidates,
     pageItems,
   ] = await Promise.all([
     prisma.ticket.count({ where: ticketWhere }),
@@ -81,17 +93,51 @@ export async function getTicketsReport(
       select: { ticketId: true },
       distinct: ['ticketId'],
     }),
-    prisma.ticket.findMany({
-      where: { ...ticketWhere, status: { not: TicketStatus.CANCELLED } },
-      select: {
-        id: true,
-        status: true,
-        slaDueAt: true,
-        firstResponseAt: true,
-        completedAt: true,
-        createdAt: true,
-      },
-    }),
+    hasRawSql
+      ? prisma.$queryRaw(Prisma.sql`
+          SELECT
+            COUNT(*) FILTER (
+              WHERE t."slaDueAt" IS NOT NULL
+                AND (t."status" NOT IN ('COMPLETED', 'CLOSED') OR t."completedAt" IS NOT NULL)
+            )::int AS "slaEvaluatedCount",
+            COUNT(*) FILTER (
+              WHERE t."slaDueAt" IS NOT NULL
+                AND (
+                  (t."status" IN ('COMPLETED', 'CLOSED') AND t."completedAt" IS NOT NULL AND t."completedAt" <= t."slaDueAt")
+                  OR (t."status" NOT IN ('COMPLETED', 'CLOSED') AND ${filters.cutoffDate} <= t."slaDueAt")
+                )
+            )::int AS "slaMetCount",
+            COUNT(*) FILTER (
+              WHERE t."slaDueAt" IS NOT NULL
+                AND (
+                  (t."status" IN ('COMPLETED', 'CLOSED') AND t."completedAt" IS NOT NULL AND t."completedAt" > t."slaDueAt")
+                  OR (t."status" NOT IN ('COMPLETED', 'CLOSED') AND ${filters.cutoffDate} > t."slaDueAt")
+                )
+            )::int AS "slaBreachedCount",
+            COUNT(*) FILTER (
+              WHERE t."slaDueAt" IS NULL
+                OR (t."status" IN ('COMPLETED', 'CLOSED') AND t."completedAt" IS NULL)
+            )::int AS "slaSkippedNoTimestampCount",
+            AVG(EXTRACT(EPOCH FROM (t."firstResponseAt" - t."createdAt")) / 3600.0) FILTER (
+              WHERE t."firstResponseAt" IS NOT NULL AND t."firstResponseAt" >= t."createdAt"
+            )::double precision AS "avgResponseHours",
+            AVG(EXTRACT(EPOCH FROM (t."completedAt" - t."createdAt")) / 3600.0) FILTER (
+              WHERE t."status" IN ('COMPLETED', 'CLOSED') AND t."completedAt" IS NOT NULL AND t."completedAt" >= t."createdAt"
+            )::double precision AS "avgResolutionHours"
+          FROM "Ticket" t
+          WHERE ${Prisma.join(ticketSqlConds, ' AND ')}
+        `)
+      : prisma.ticket.findMany({
+          where: { ...ticketWhere, status: { not: TicketStatus.CANCELLED } },
+          select: {
+            id: true,
+            status: true,
+            slaDueAt: true,
+            firstResponseAt: true,
+            completedAt: true,
+            createdAt: true,
+          },
+        }),
     prisma.ticket.findMany({
       where: ticketWhere,
       skip,
@@ -128,54 +174,75 @@ export async function getTicketsReport(
     else openCount += c;
   }
 
-  // SLA evaluation STRICTLY from non-null timestamps
+  // SLA evaluation STRICTLY from non-null timestamps (PostgreSQL-aggregated when $queryRaw available)
   let slaEvaluatedCount = 0;
   let slaMetCount = 0;
   let slaBreachedCount = 0;
   let slaSkippedNoTimestampCount = 0;
-  let responseMsSum = 0;
-  let responseSampleCount = 0;
-  let resolutionMsSum = 0;
-  let resolutionSampleCount = 0;
-  const nowMs = filters.cutoffDate.getTime();
+  let avgResponseHours: number | null = null;
+  let avgResolutionHours: number | null = null;
 
-  for (const t of slaCandidates || []) {
-    const createdMs = new Date(t.createdAt).getTime();
-    if (t.firstResponseAt) {
-      const diff = new Date(t.firstResponseAt).getTime() - createdMs;
-      if (diff >= 0) {
-        responseMsSum += diff;
-        responseSampleCount += 1;
-      }
-    }
-    if ((t.status === TicketStatus.COMPLETED || t.status === TicketStatus.CLOSED) && t.completedAt) {
-      const diff = new Date(t.completedAt).getTime() - createdMs;
-      if (diff >= 0) {
-        resolutionMsSum += diff;
-        resolutionSampleCount += 1;
-      }
-    }
+  if (hasRawSql && Array.isArray(slaAggOrCandidates)) {
+    const r = (slaAggOrCandidates as any[])[0] || {};
+    slaEvaluatedCount = Number(r.slaEvaluatedCount || 0);
+    slaMetCount = Number(r.slaMetCount || 0);
+    slaBreachedCount = Number(r.slaBreachedCount || 0);
+    slaSkippedNoTimestampCount = Number(r.slaSkippedNoTimestampCount || 0);
+    avgResponseHours =
+      r.avgResponseHours !== null && r.avgResponseHours !== undefined && Number.isFinite(Number(r.avgResponseHours))
+        ? Math.round(Number(r.avgResponseHours) * 100) / 100
+        : null;
+    avgResolutionHours =
+      r.avgResolutionHours !== null && r.avgResolutionHours !== undefined && Number.isFinite(Number(r.avgResolutionHours))
+        ? Math.round(Number(r.avgResolutionHours) * 100) / 100
+        : null;
+  } else {
+    let responseMsSum = 0;
+    let responseSampleCount = 0;
+    let resolutionMsSum = 0;
+    let resolutionSampleCount = 0;
+    const nowMs = filters.cutoffDate.getTime();
 
-    if (!t.slaDueAt) {
-      slaSkippedNoTimestampCount += 1;
-      continue;
-    }
-    const dueMs = new Date(t.slaDueAt).getTime();
-    if (t.status === TicketStatus.COMPLETED || t.status === TicketStatus.CLOSED) {
-      if (!t.completedAt) {
+    for (const t of (slaAggOrCandidates as any[]) || []) {
+      const createdMs = new Date(t.createdAt).getTime();
+      if (t.firstResponseAt) {
+        const diff = new Date(t.firstResponseAt).getTime() - createdMs;
+        if (diff >= 0) {
+          responseMsSum += diff;
+          responseSampleCount += 1;
+        }
+      }
+      if ((t.status === TicketStatus.COMPLETED || t.status === TicketStatus.CLOSED) && t.completedAt) {
+        const diff = new Date(t.completedAt).getTime() - createdMs;
+        if (diff >= 0) {
+          resolutionMsSum += diff;
+          resolutionSampleCount += 1;
+        }
+      }
+
+      if (!t.slaDueAt) {
         slaSkippedNoTimestampCount += 1;
         continue;
       }
-      slaEvaluatedCount += 1;
-      if (new Date(t.completedAt).getTime() <= dueMs) slaMetCount += 1;
-      else slaBreachedCount += 1;
-    } else if (nowMs > dueMs) {
-      slaEvaluatedCount += 1;
-      slaBreachedCount += 1;
-    } else {
-      slaEvaluatedCount += 1;
-      slaMetCount += 1;
+      const dueMs = new Date(t.slaDueAt).getTime();
+      if (t.status === TicketStatus.COMPLETED || t.status === TicketStatus.CLOSED) {
+        if (!t.completedAt) {
+          slaSkippedNoTimestampCount += 1;
+          continue;
+        }
+        slaEvaluatedCount += 1;
+        if (new Date(t.completedAt).getTime() <= dueMs) slaMetCount += 1;
+        else slaBreachedCount += 1;
+      } else if (nowMs > dueMs) {
+        slaEvaluatedCount += 1;
+        slaBreachedCount += 1;
+      } else {
+        slaEvaluatedCount += 1;
+        slaMetCount += 1;
+      }
     }
+    avgResponseHours = roundHours(responseMsSum, responseSampleCount);
+    avgResolutionHours = roundHours(resolutionMsSum, resolutionSampleCount);
   }
 
   const slaCompliancePercent =
@@ -201,8 +268,8 @@ export async function getTicketsReport(
       slaBreachedCount,
       slaSkippedNoTimestampCount,
       slaCompliancePercent,
-      avgResponseHours: roundHours(responseMsSum, responseSampleCount),
-      avgResolutionHours: roundHours(resolutionMsSum, resolutionSampleCount),
+      avgResponseHours,
+      avgResolutionHours,
     },
     byCategory: (byCategory || []).map((r: any) => ({ category: r.category, count: r._count?.id || 0 })),
     byPriority: (byPriority || []).map((r: any) => ({ priority: r.priority, count: r._count?.id || 0 })),

@@ -160,6 +160,16 @@ async function main() {
 
     totalPassed += p9Result.passed;
     totalFailed += p9Result.failed;
+
+    // BƯỚC 2Q: DYNAMIC IMPORT VÀ CHẠY REPORTING PERF & EXPLAIN ANALYZE (PROMPT 10/10)
+    console.log('📦 BƯỚC 2Q: Nạp và chạy kiểm thử hiệu năng Báo cáo (5k Invoices / 10k Payments / 5k Tickets + EXPLAIN)...');
+    const { runReportsPerfIntegrationTests } = await import(
+      '../modules/reports/reports.perf.integration.test'
+    );
+    const perfResult = await runReportsPerfIntegrationTests(prisma, tracker);
+
+    totalPassed += perfResult.passed;
+    totalFailed += perfResult.failed;
   } catch (testError: any) {
     console.error('❌ Ngoại lệ nghiêm trọng trong quá trình chạy test:', testError);
     totalFailed++;

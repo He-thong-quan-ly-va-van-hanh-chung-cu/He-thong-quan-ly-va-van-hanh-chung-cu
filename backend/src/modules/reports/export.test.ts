@@ -171,7 +171,53 @@ async function run() {
     (prisma.auditLog as any).create = origAuditCreate;
   }
 
-  // 6. Unauthorized export HTTP 403
+  // 6. Real async export creates PENDING job ONLY (zero sync dataset load)
+  {
+    const createdJobs: any[] = [];
+    const asyncAudits: any[] = [];
+    const origAuditCreate2 = (prisma.auditLog as any).create;
+    (prisma.auditLog as any).create = async ({ data }: any) => {
+      asyncAudits.push(data);
+      return { id: 2, ...data };
+    };
+    let datasetLoaded = false;
+    const mockAsyncPrisma: any = {
+      invoice: {
+        count: async () => { datasetLoaded = true; return 5000; },
+        aggregate: async () => { datasetLoaded = true; return { _count: { id: 0 }, _sum: {} }; },
+      },
+      reportExportJob: {
+        create: async ({ data }: any) => {
+          const row = { id: 99, createdAt: new Date(), ...data };
+          createdJobs.push(row);
+          return row;
+        },
+      },
+    };
+    try {
+      const out = await generateExportFile({
+        reportType: 'financial',
+        format: 'xlsx',
+        filters: validateReportFilters({ period: '2026-12' }).data,
+        user: { id: 10, role: Role.BQT, permissions: ['reports.financial.view', 'reports.financial.export'] } as any,
+        auditCtx: { actorUserId: 10, actorRole: Role.BQT, requestId: 'req-async-1' },
+        prismaClient: mockAsyncPrisma,
+        mode: 'async',
+      });
+      assert(
+        out.isAsyncJob &&
+          out.job.status === 'PENDING' &&
+          createdJobs[0].payloadBytes === null &&
+          datasetLoaded === false &&
+          asyncAudits[0]?.action === 'REPORT_EXPORT_JOB_CREATED',
+        'Async export enqueues PENDING job without loading dataset or building payload synchronously'
+      );
+    } finally {
+      (prisma.auditLog as any).create = origAuditCreate2;
+    }
+  }
+
+  // 7. Unauthorized export HTTP 403
   const origUserFindUnique = (prisma.user as any).findUnique;
   (prisma.user as any).findUnique = async ({ where }: any) => ({
     id: where.id,
