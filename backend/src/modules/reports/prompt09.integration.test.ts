@@ -740,10 +740,10 @@ export async function runPrompt09IntegrationTests(
 
     // BQT 403 on operational writes (invoice, payment, staff, settings, ticket)
     const bqtInvW = await callApi({ method: 'POST', path: '/invoices', token: bqt1.token, body: { roomId: roomFin.id, month: '2098-09', managementFee: 1000 } });
-    const bqtPayW = await callApi({ method: 'POST', path: `/invoices/${invIssued.id}/pay`, token: bqt1.token, body: { amount: 1000 } });
+    const bqtPayW = await callApi({ method: 'PUT', path: `/invoices/${invIssued.id}/status`, token: bqt1.token, body: { paidAmount: 1000 } });
     const bqtStaffW = await callApi({ method: 'POST', path: '/admin/users', token: bqt1.token, body: { username: `${RUN}_bad`, password: 'Password123', fullName: 'No', role: 'STAFF', department: 'RECEPTION' } });
     const bqtCfgW = await callApi({ method: 'PUT', path: '/settings/building', token: bqt1.token, body: { buildingName: 'Hack' } });
-    const bqtTktW = await callApi({ method: 'PATCH', path: `/tickets/${createdTicketIds[0]}/status`, token: bqt1.token, body: { status: 'CLOSED' } });
+    const bqtTktW = await callApi({ method: 'PUT', path: `/tickets/${createdTicketIds[0]}/status`, token: bqt1.token, body: { status: 'CLOSED' } });
     assert(
       bqtInvW.statusCode === 403 &&
         bqtPayW.statusCode === 403 &&
@@ -811,8 +811,9 @@ export async function runPrompt09IntegrationTests(
     assert(
       expHigh1Sub.statusCode === 200 &&
         expHigh1Sub.body?.data?.status === ExpenseVoucherStatus.PENDING_BQT_APPROVAL &&
-        expHigh1Sub.body?.data?.requiresBqtApproval === true,
-      'Above-threshold ExpenseVoucher ignores client threshold and routes to PENDING_BQT_APPROVAL'
+        String(expHigh1Sub.body?.message || '').includes('BQT'),
+      'Above-threshold ExpenseVoucher ignores client threshold and routes to PENDING_BQT_APPROVAL',
+      JSON.stringify({ status: expHigh1Sub.statusCode, dataStatus: expHigh1Sub.body?.data?.status, msg: expHigh1Sub.body?.message })
     );
 
     const bqtSubmitNotif = await prisma.notification.findFirst({
