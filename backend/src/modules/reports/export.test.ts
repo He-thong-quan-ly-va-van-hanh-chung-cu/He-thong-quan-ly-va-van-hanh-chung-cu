@@ -12,7 +12,7 @@ import { getJwtSecret } from '../../common/middleware/auth';
 import { buildSafeCsvBuffer, neutralizeCsvFormula } from './export-csv';
 import { buildSafeXlsxBuffer, extractZipEntries } from './export-xlsx';
 import { generateExportFile, hasExportPermission } from './reports.export.service';
-import { validateReportFilters } from './reports.validator';
+import { serializeAppliedFilters, validateReportFilters } from './reports.validator';
 
 const app = express();
 app.use(express.json());
@@ -217,7 +217,15 @@ async function run() {
     }
   }
 
-  // 7. Unauthorized export HTTP 403
+  // 7. Serialized applied filters containing explicit nulls round-trip cleanly
+  const roundTrip = validateReportFilters(serializeAppliedFilters(validateReportFilters({}).data));
+  assert(
+    roundTrip.isValid === true && roundTrip.errors.length === 0,
+    'validateReportFilters ignores explicit null values from serializeAppliedFilters',
+    roundTrip.errors.join('; ')
+  );
+
+  // 8. Unauthorized export HTTP 403
   const origUserFindUnique = (prisma.user as any).findUnique;
   (prisma.user as any).findUnique = async ({ where }: any) => ({
     id: where.id,

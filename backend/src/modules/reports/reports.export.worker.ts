@@ -254,7 +254,11 @@ export async function processNextReportExportJob(
       return await failJob(new Error('PERMISSION_REVOKED: Quyền xuất báo cáo đã bị thu hồi.'), true);
     }
 
-    const parsed = validateReportFilters(job.filters || {});
+    const rawFilters = job.filters && typeof job.filters === 'object' && !Array.isArray(job.filters) ? job.filters : {};
+    const sanitizedFilters = Object.fromEntries(
+      Object.entries(rawFilters).filter(([, v]) => v !== null && v !== undefined)
+    );
+    const parsed = validateReportFilters(sanitizedFilters);
     if (!parsed.isValid) {
       return await failJob(new Error(`INVALID_FILTERS: ${parsed.errors.join(' ')}`), true);
     }

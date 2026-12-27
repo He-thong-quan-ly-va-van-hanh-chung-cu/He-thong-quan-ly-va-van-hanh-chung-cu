@@ -114,19 +114,19 @@ export function validateReportFilters(
   if (toRes.error) errors.push(toRes.error);
   else to = toRes.value;
 
-  if (q.period !== undefined && q.period !== '') {
+  if (q.period !== undefined && q.period !== null && q.period !== '') {
     const p = String(q.period).trim();
     if (!PERIOD_RE.test(p)) errors.push('Tham số period phải theo định dạng YYYY-MM.');
     else period = p;
   }
 
-  if (q.month !== undefined && q.month !== '') {
+  if (q.month !== undefined && q.month !== null && q.month !== '') {
     const m = String(q.month).trim();
     if (!PERIOD_RE.test(m)) errors.push('Tham số month phải theo định dạng YYYY-MM.');
     else month = m;
   }
 
-  if (q.year !== undefined && q.year !== '') {
+  if (q.year !== undefined && q.year !== null && q.year !== '') {
     const yStr = String(q.year).trim();
     if (!/^\d{4}$/.test(yStr)) errors.push('Tham số year phải gồm 4 chữ số.');
     else {
@@ -136,7 +136,7 @@ export function validateReportFilters(
     }
   }
 
-  if (q.quarter !== undefined && q.quarter !== '') {
+  if (q.quarter !== undefined && q.quarter !== null && q.quarter !== '') {
     const qStr = String(q.quarter).trim();
     if (!/^[1-4]$/.test(qStr)) errors.push('Tham số quarter phải là 1, 2, 3 hoặc 4.');
     else quarter = Number(qStr);
@@ -170,7 +170,7 @@ export function validateReportFilters(
   const cutoffDate = cutoffRes.value ?? defaultCutoff;
 
   let department: StaffDepartment | null = null;
-  if (q.department !== undefined && q.department !== '') {
+  if (q.department !== undefined && q.department !== null && q.department !== '') {
     const d = String(q.department).trim().toUpperCase();
     if (!VALID_DEPARTMENTS.has(d)) errors.push(`Bộ phận [${d}] không hợp lệ.`);
     else department = d as StaffDepartment;
@@ -186,56 +186,56 @@ export function validateReportFilters(
   if (vendorRes.error) errors.push(vendorRes.error);
 
   let category: string | null = null;
-  if (q.category !== undefined && q.category !== '') {
+  if (q.category !== undefined && q.category !== null && q.category !== '') {
     const c = String(q.category).trim();
     if (c.length > 80) errors.push('Tham số category tối đa 80 ký tự.');
     else category = c;
   }
 
   let status: string | null = null;
-  if (q.status !== undefined && q.status !== '') {
+  if (q.status !== undefined && q.status !== null && q.status !== '') {
     const s = String(q.status).trim().toUpperCase();
     if (!/^[A-Z0-9_]{1,40}$/.test(s)) errors.push('Tham số status không hợp lệ.');
     else status = s;
   }
 
   let priority: TicketPriority | null = null;
-  if (q.priority !== undefined && q.priority !== '') {
+  if (q.priority !== undefined && q.priority !== null && q.priority !== '') {
     const p = String(q.priority).trim().toUpperCase();
     if (!VALID_PRIORITIES.has(p)) errors.push(`Mức ưu tiên [${p}] không hợp lệ.`);
     else priority = p as TicketPriority;
   }
 
   let basis: ReportBasis = 'both';
-  if (q.basis !== undefined && q.basis !== '') {
+  if (q.basis !== undefined && q.basis !== null && q.basis !== '') {
     const b = String(q.basis).trim().toLowerCase();
     if (b === 'accrual' || b === 'cash' || b === 'both') basis = b;
     else errors.push('Tham số basis phải là accrual, cash hoặc both.');
   }
 
   let page = 1;
-  if (q.page !== undefined && q.page !== '') {
+  if (q.page !== undefined && q.page !== null && q.page !== '') {
     const pRes = parsePositiveIntStrict(q.page, 'page');
     if (pRes.error) errors.push(pRes.error);
     else if (pRes.value) page = pRes.value;
   }
 
   let limit = 20;
-  if (q.limit !== undefined && q.limit !== '') {
+  if (q.limit !== undefined && q.limit !== null && q.limit !== '') {
     const lRes = parsePositiveIntStrict(q.limit, 'limit');
     if (lRes.error) errors.push(lRes.error);
     else if (lRes.value) limit = Math.min(100, lRes.value);
   }
 
   let sortBy: string | null = null;
-  if (q.sortBy !== undefined && q.sortBy !== '') {
+  if (q.sortBy !== undefined && q.sortBy !== null && q.sortBy !== '') {
     const sb = String(q.sortBy).trim();
     if (!/^[A-Za-z0-9_]{1,40}$/.test(sb)) errors.push('Tham số sortBy không hợp lệ.');
     else sortBy = sb;
   }
 
   let sortOrder: 'asc' | 'desc' = 'desc';
-  if (q.sortOrder !== undefined && q.sortOrder !== '') {
+  if (q.sortOrder !== undefined && q.sortOrder !== null && q.sortOrder !== '') {
     const so = String(q.sortOrder).trim().toLowerCase();
     if (so === 'asc' || so === 'desc') sortOrder = so;
     else errors.push('Tham số sortOrder phải là asc hoặc desc.');
