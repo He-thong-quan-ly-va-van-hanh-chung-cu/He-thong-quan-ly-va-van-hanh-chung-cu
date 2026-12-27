@@ -41,63 +41,143 @@ async function runCloudinaryLiveSmokeTest() {
 
   console.log('  ℹ️  [STATUS] Cấu hình hợp lệ. Đang khởi tạo kết nối thực tế tới Cloudinary CDN...');
 
-  let uploadedPublicId: string | null = null;
+  let uploadedImagePublicId: string | null = null;
+  let uploadedRawPublicId: string | null = null;
   const timestamp = Date.now();
-  const livePublicId = `test_smoke_asset_${timestamp}`;
+  const liveImagePublicId = `test_smoke_img_${timestamp}`;
+  const liveRawPublicId = `test_smoke_doc_${timestamp}.pdf`;
 
   try {
-    // 2. Tạo chữ ký upload thực tế từ Cloudinary SDK
+    // 2. Tạo chữ ký upload thực tế từ Cloudinary SDK (image + raw)
     const sigData = await createUploadSignature(
-      { id: 99, role: Role.ADMIN },
+      { id: 99, role: Role.ADMIN, permissions: ['media.upload_announcements', 'media.upload_documents'] },
       { purpose: 'announcements', resourceType: 'image' }
     );
     check(
       typeof sigData.signature === 'string' && sigData.signature.length > 0,
-      '[LIVE] Cấp chữ ký upload thành công từ Cloudinary SDK'
+      '[LIVE] Cấp chữ ký upload thành công từ Cloudinary SDK (image)'
     );
 
-    // 3. Upload asset thử nghiệm 1x1 PNG không chứa dữ liệu cá nhân
+    const rawSigData = await createUploadSignature(
+      { id: 99, role: Role.ADMIN, permissions: ['media.upload_announcements', 'media.upload_documents'] },
+      { purpose: 'documents', resourceType: 'raw' }
+    );
+    check(
+      typeof rawSigData.signature === 'string' && rawSigData.signature.length > 0,
+      '[LIVE] Cấp chữ ký upload thành công từ Cloudinary SDK (raw PDF)'
+    );
+
+    // 3. Upload asset ảnh thử nghiệm 1x1 PNG authenticated trong apartment/test
     const testBase64Png =
       'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
-    const uploadRes = await cloudinary.uploader.upload(testBase64Png, {
+    const imgUploadRes = await cloudinary.uploader.upload(testBase64Png, {
       folder: 'apartment/test',
-      public_id: livePublicId,
+      public_id: liveImagePublicId,
       overwrite: true,
       resource_type: 'image',
+      type: 'authenticated',
     });
-
-    uploadedPublicId = uploadRes.public_id;
+    uploadedImagePublicId = imgUploadRes.public_id;
 
     check(
-      uploadRes && uploadRes.public_id.includes(livePublicId),
-      '[LIVE] Upload thực tế asset thử nghiệm lên Cloudinary CDN thành công'
+      imgUploadRes && imgUploadRes.public_id.includes(liveImagePublicId),
+      '[LIVE] Upload thực tế ảnh 1x1 PNG (authenticated) lên Cloudinary CDN thành công'
     );
-    check(uploadRes.format === 'png', '[LIVE] Định dạng asset thực tế là PNG');
-    check(uploadRes.bytes > 0, `[LIVE] Dung lượng asset thực tế: ${uploadRes.bytes} bytes`);
+    check(imgUploadRes.format === 'png' && imgUploadRes.bytes > 0, `[LIVE] Định dạng PNG, dung lượng: ${imgUploadRes.bytes} bytes`);
 
-    // 4. Xác minh metadata qua Cloudinary Admin API
-    const adminRes = await cloudinary.api.resource(uploadedPublicId, { resource_type: 'image' });
+    const imgAdminRes = await cloudinary.api.resource(uploadedImagePublicId, {
+      resource_type: 'image',
+      type: 'authenticated',
+    });
+    check(imgAdminRes.resource_type === 'image' && imgAdminRes.type === 'authenticated', '[LIVE] Admin API xác nhận ảnh authenticated');
+
+    // 4. Kiểm tra signed delivery URL hợp lệ (200) vs hết hạn (bị từ chối)
+    const nowSec = Math.floor(Date.now() / 1000);
+    const validSignedUrl = cloudinary.utils.private_download_url(uploadedImagePublicId, 'png', {
+      resource_type: 'image',
+      type: 'authenticated',
+      expires_at: nowSec + 120,
+    });
+    const validFetch = await fetch(validSignedUrl);
+    check(validFetch.status === 200, `[LIVE] Signed URL còn hạn truy cập thành công (HTTP ${validFetch.status})`);
+
+    const expiredSignedUrl = cloudinary.utils.private_download_url(uploadedImagePublicId, 'png', {
+      resource_type: 'image',
+      type: 'authenticated',
+      expires_at: nowSec - 60,
+    });
+    const expiredFetch = await fetch(expiredSignedUrl);
     check(
-      adminRes && adminRes.public_id === uploadedPublicId,
-      '[LIVE] Xác minh metadata thành công qua Cloudinary Admin API'
+      [400, 401, 403, 404].includes(expiredFetch.status),
+      `[LIVE] Signed URL hết hạn bị Cloudinary từ chối (HTTP ${expiredFetch.status})`
     );
+
+    // 5. Upload tài liệu PDF raw tối thiểu (authenticated) trong apartment/test
+    const minimalPdf = Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n', 'utf8');
+    const rawUploadRes: any = await new Promise((resolve, reject) => {
+      const stream = cloudinary.uploader.upload_stream(
+        {
+          folder: 'apartment/test',
+          public_id: liveRawPublicId,
+          overwrite: true,
+          resource_type: 'raw',
+          type: 'authenticated',
+        },
+        (err, result) => {
+          if (err) reject(err);
+          else resolve(result);
+        }
+      );
+      stream.end(minimalPdf);
+    });
+    uploadedRawPublicId = rawUploadRes.public_id;
     check(
-      adminRes.secure_url && adminRes.secure_url.startsWith('https://res.cloudinary.com'),
-      '[LIVE] URL trả về là HTTPS Cloudinary CDN an toàn'
+      rawUploadRes && rawUploadRes.resource_type === 'raw' && rawUploadRes.bytes > 0,
+      `[LIVE] Upload thực tế raw PDF (authenticated) thành công (${rawUploadRes.bytes} bytes)`
     );
-    check(adminRes.type === 'upload', '[LIVE] Delivery type của announcements đúng chuẩn public upload');
+
+    const rawAdminRes = await cloudinary.api.resource(uploadedRawPublicId!, {
+      resource_type: 'raw',
+      type: 'authenticated',
+    });
+    check(rawAdminRes.resource_type === 'raw' && rawAdminRes.type === 'authenticated', '[LIVE] Admin API xác nhận raw PDF authenticated');
   } finally {
-    // 5. Luôn luôn dọn dẹp asset thử nghiệm trong finally (kể cả khi test thất bại)
-    if (uploadedPublicId) {
+    // 6. Luôn luôn dọn dẹp mọi asset thử nghiệm & kiểm chứng destroy idempotent ('not found')
+    if (uploadedImagePublicId) {
       try {
-        const destroyRes = await cloudinary.uploader.destroy(uploadedPublicId, {
+        const d1 = await cloudinary.uploader.destroy(uploadedImagePublicId, {
           resource_type: 'image',
+          type: 'authenticated',
           invalidate: true,
         });
-        check(destroyRes.result === 'ok', '[LIVE] Dọn dẹp (destroy) asset thử nghiệm khỏi Cloudinary CDN hoàn tất (result: ok)');
+        check(d1.result === 'ok', '[LIVE] Destroy ảnh thử nghiệm thành công (result: ok)');
+        const d2 = await cloudinary.uploader.destroy(uploadedImagePublicId, {
+          resource_type: 'image',
+          type: 'authenticated',
+          invalidate: true,
+        });
+        check(d2.result === 'not found', '[LIVE] Destroy lặp lại ảnh đã xóa trả về idempotent (not found)');
       } catch (err: any) {
-        console.error('  ❌ [ERROR] Lỗi dọn dẹp asset thử nghiệm:', err.message || err);
+        console.error('  ❌ [ERROR] Lỗi dọn dẹp ảnh thử nghiệm:', err.message || err);
+      }
+    }
+    if (uploadedRawPublicId) {
+      try {
+        const dr1 = await cloudinary.uploader.destroy(uploadedRawPublicId, {
+          resource_type: 'raw',
+          type: 'authenticated',
+          invalidate: true,
+        });
+        check(dr1.result === 'ok', '[LIVE] Destroy raw PDF thử nghiệm thành công (result: ok)');
+        const dr2 = await cloudinary.uploader.destroy(uploadedRawPublicId, {
+          resource_type: 'raw',
+          type: 'authenticated',
+          invalidate: true,
+        });
+        check(dr2.result === 'not found', '[LIVE] Destroy lặp lại raw PDF đã xóa trả về idempotent (not found)');
+      } catch (err: any) {
+        console.error('  ❌ [ERROR] Lỗi dọn dẹp raw PDF thử nghiệm:', err.message || err);
       }
     }
   }
