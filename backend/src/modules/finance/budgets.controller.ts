@@ -22,8 +22,8 @@ import { invoicesRateLimiter } from '../../common/middleware/rate-limit';
 import { sanitizeForLog } from '../../common/middleware/error-handler';
 import { parsePositiveInt } from '../../common/utils/validation';
 import { buildAuditContextFromRequest, writeAuditLog } from '../audit/audit.service';
+import { approveBudget } from './budget-approval.service';
 import {
-  assertMakerChecker,
   isValidPeriod,
   MAX_DECIMAL_12_2,
   parseStrictDecimal,
@@ -282,62 +282,20 @@ router.post('/:id/submit', requirePermissions('budgets.manage'), async (req: Req
   }
 });
 
-// POST /api/finance/budgets/:id/approve (Maker-Checker)
+// POST /api/finance/budgets/:id/approve (Maker-Checker + Committed Expense Consistency + Shared Scope Lock)
 router.post('/:id/approve', requirePermissions('budgets.approve'), async (req: Request, res: Response) => {
   try {
     const id = parsePositiveInt(req.params.id);
     if (!id) return res.status(400).json({ success: false, data: null, message: 'Mã ngân sách không hợp lệ.' });
 
     const auditCtx = buildAuditContextFromRequest(req);
-    const updated = await prisma.$transaction(async (tx) => {
-      if (typeof (tx as any).$queryRaw === 'function') {
-        await tx.$queryRaw`SELECT id FROM "Budget" WHERE id = ${id} FOR UPDATE`;
-      }
-      const existing = await tx.budget.findUnique({ where: { id } });
-      if (!existing) throw new Error('NOT_FOUND: Không tìm thấy ngân sách.');
-      if (existing.status !== BudgetStatus.PENDING_APPROVAL) {
-        throw new Error(`INVALID_STATE: Chỉ ngân sách PENDING_APPROVAL mới được duyệt (Hiện tại: ${existing.status}).`);
-      }
-
-      await assertMakerChecker({
-        createdById: existing.createdById,
-        approverUser: req.user!,
-        entityLabel: `ngân sách #${id}`,
-        dbClient: tx,
-      });
-
-      const approvedAmount = req.body?.approvedAmount !== undefined && req.body?.approvedAmount !== null && req.body?.approvedAmount !== ''
-        ? (() => {
-            const parsed = parseStrictDecimal(req.body.approvedAmount, 2);
-            if (!parsed || parsed.lte(0) || parsed.gt(MAX_DECIMAL_12_2)) {
-              throw new Error('BAD_INPUT: Số tiền phê duyệt ngân sách phải > 0.');
-            }
-            return roundVndHalfUp(parsed);
-          })()
-        : existing.allocatedAmount;
-
-      const row = await tx.budget.update({
-        where: { id },
-        data: {
-          status: BudgetStatus.APPROVED,
-          approvedAmount,
-          approvedById: req.user!.id,
-          approvedAt: new Date(),
-        },
-      });
-      await writeAuditLog(
-        {
-          ...auditCtx,
-          action: 'BUDGET_APPROVED',
-          entityType: 'Budget',
-          entityId: id,
-          severity: AuditSeverity.WARNING,
-          beforeData: { status: existing.status, approvedAmount: existing.approvedAmount.toFixed(2) },
-          afterData: { status: row.status, approvedAmount: row.approvedAmount.toFixed(2), approvedById: row.approvedById },
-        },
-        tx
-      );
-      return row;
+    const updated = await approveBudget({
+      id,
+      user: req.user!,
+      approvedAmountRaw: req.body?.approvedAmount,
+      allowOverBudget: req.body?.allowOverBudget === true,
+      overBudgetReason: req.body?.overBudgetReason,
+      auditCtx,
     });
 
     return res.json({ success: true, data: updated, message: 'Phê duyệt ngân sách thành công.' });
@@ -346,7 +304,10 @@ router.post('/:id/approve', requirePermissions('budgets.approve'), async (req: R
     if (msg.startsWith('NOT_FOUND:')) return res.status(404).json({ success: false, data: null, message: msg.slice(10).trim() });
     if (msg.startsWith('BAD_INPUT:')) return res.status(400).json({ success: false, data: null, message: msg.slice(10).trim() });
     if (msg.startsWith('MAKER_CHECKER_VIOLATION:')) return res.status(403).json({ success: false, data: null, message: msg.slice(24).trim() });
+    if (msg.startsWith('BUDGET_OVERRIDE_FORBIDDEN:')) return res.status(403).json({ success: false, data: null, message: msg.slice(26).trim() });
     if (msg.startsWith('INVALID_STATE:')) return res.status(409).json({ success: false, data: null, message: msg.slice(14).trim() });
+    if (msg.startsWith('BUDGET_EXCEEDED:')) return res.status(409).json({ success: false, data: null, message: msg.slice(16).trim() });
+    if (msg.startsWith('SCOPE_CHANGED:')) return res.status(409).json({ success: false, data: null, message: msg.slice(14).trim() });
     console.error('[Approve Budget Error]:', sanitizeForLog(msg));
     return res.status(500).json({ success: false, data: null, message: 'Lỗi máy chủ khi phê duyệt ngân sách.' });
   }

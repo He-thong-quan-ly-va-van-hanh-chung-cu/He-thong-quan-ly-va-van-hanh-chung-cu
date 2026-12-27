@@ -9,7 +9,7 @@
 | **Auth, Sessions, RBAC (156 perms)** | `VERIFIED` | Unit + PG16 integration + Playwright E2E live revoke (`11/11`) |
 | **Redis Shared Store (`DEF-13`) & Fail Policy** | `VERIFIED` | `test:redis` **13/13 PASS** (incl. `failKey`/`lockKey`/`idxKey` cleanup) + `test:redis-policy` **13/13 PASS** (`fail-closed` returns 503 with zero fallback; honest admin reset `PENDING_RETRY`) |
 | **Reverse Proxy Client IP (`getClientIp`)** | `VERIFIED` | `test:client-ip` **14/14 PASS** (prefers Express `req.ip`, normalizes `::ffff:`, ignores spoofed `X-Forwarded-For` when untrusted, isolates clients behind proxy, synced with `AuditLog`) |
-| **Expense Over-Budget RBAC & Atomic Pay/Void** | `CI VERIFIED` | `test:bqt` **11/11 PASS** + Suite 18/18 PG16 (`budgets.approve` + reason, advisory lock across monthly/annual, concurrent `pay`/`void`/`approve`) |
+| **Expense/Budget Over-Budget RBAC, Scope Lock & Atomic Pay/Void** | `CI VERIFIED` | `test:bqt` **11/11**, `test:budget-approval` (shared `lockBudgetScopeTx` order, scope-drift `409`, committed check, `CRITICAL` `AuditLog`), Suite 18/18 PG16 (budget-vs-expense concurrency & 6-op deadlock stress) |
 | **Tickets (Type A/B Quotes) & Emergency SOS/Fire** | `VERIFIED` | Suite 10 PG16 + Playwright E2E `03-tickets-emergency` |
 | **Billing Core, Utility Meters, Maker-Checker & BQT** | `VERIFIED` | Suites 11, 16 PG16 + Playwright E2E `04-finance-bqt` |
 | **Apartments, Residents, Households, Vehicles, Docs** | `VERIFIED` | Suite 12 PG16 + Playwright E2E `02-resident-lifecycle` (household move-out occupancy sync) |

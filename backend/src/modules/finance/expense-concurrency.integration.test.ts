@@ -403,6 +403,253 @@ export async function runExpenseConcurrencyIntegrationTests(
     const voidedV = await mkVoucher({ suffix: 'VD', period: '2029-08', category: `CAT_PV_${RUN}`, amount: '1000000.00', status: ExpenseVoucherStatus.VOIDED });
     const payVoided = await callApi('POST', `/finance/expenses/${voidedV.id}/pay`, makerTok, { referenceNumber: 'REF-BAD' });
     assert(payVoided.status === 409, 'VOIDED voucher rejects PAY (409)');
+
+    // ------------------------------------------------------------------
+    // 6. BUDGET APPROVAL CONSISTENCY, OVERRIDE RBAC, AUDIT & CONCURRENCY
+    // ------------------------------------------------------------------
+    const mkBudget = async (opts: {
+      fiscalYear: number;
+      period: string;
+      category: string;
+      allocatedAmount: string;
+      status?: BudgetStatus;
+      approvedAmount?: string;
+    }) => {
+      const status = opts.status ?? BudgetStatus.PENDING_APPROVAL;
+      const row = await prisma.budget.create({
+        data: {
+          fiscalYear: opts.fiscalYear,
+          period: opts.period,
+          category: opts.category,
+          allocatedAmount: new Prisma.Decimal(opts.allocatedAmount),
+          approvedAmount: new Prisma.Decimal(
+            opts.approvedAmount ?? (status === BudgetStatus.APPROVED ? opts.allocatedAmount : '0.00')
+          ),
+          status,
+          createdById: maker.id,
+          ...(status === BudgetStatus.APPROVED ? { approvedById: bqt1.id, approvedAt: new Date() } : {}),
+        },
+      });
+      createdBudgetIds.push(row.id);
+      return row;
+    };
+
+    // 6.1 Budget 100M, committed 70M (APPROVED 40M + PAID 30M) -> 200 APPROVED
+    const bCat1 = `CAT_BA_OK_${RUN}`;
+    await mkVoucher({ suffix: 'BA1A', period: '2029-09', category: bCat1, amount: '40000000.00', status: ExpenseVoucherStatus.APPROVED });
+    await mkVoucher({ suffix: 'BA1P', period: '2029-09', category: bCat1, amount: '30000000.00', status: ExpenseVoucherStatus.PAID });
+    const b1 = await mkBudget({ fiscalYear: 2029, period: '2029-09', category: bCat1, allocatedAmount: '100000000.00' });
+    const b1Res = await callApi('POST', `/finance/budgets/${b1.id}/approve`, bqt1Tok, {});
+    const b1Db = await prisma.budget.findUnique({ where: { id: b1.id } });
+    assert(
+      b1Res.status === 200 && b1Db?.status === BudgetStatus.APPROVED,
+      'Budget approve (100M, committed 70M): succeeds with HTTP 200 and DB APPROVED',
+      `status=${b1Res.status} db=${b1Db?.status}`
+    );
+
+    // 6.2 Budget 100M, committed 120M (APPROVED 70M + PAID 50M), no override (with spoofed client values) -> 409
+    const bCat2 = `CAT_BA_EX_${RUN}`;
+    await mkVoucher({ suffix: 'BA2A', period: '2029-09', category: bCat2, amount: '70000000.00', status: ExpenseVoucherStatus.APPROVED });
+    await mkVoucher({ suffix: 'BA2P', period: '2029-09', category: bCat2, amount: '50000000.00', status: ExpenseVoucherStatus.PAID });
+    const b2 = await mkBudget({ fiscalYear: 2029, period: '2029-09', category: bCat2, allocatedAmount: '100000000.00' });
+    const b2Res = await callApi('POST', `/finance/budgets/${b2.id}/approve`, bqt1Tok, {
+      committedAmount: 0,
+      overBudgetAmount: 0,
+    });
+    const b2Db = await prisma.budget.findUnique({ where: { id: b2.id } });
+    assert(
+      b2Res.status === 409 && b2Db?.status === BudgetStatus.PENDING_APPROVAL,
+      'Budget approve (100M, committed 120M, no override): HTTP 409, ignores client spoofed totals, stays PENDING_APPROVAL',
+      `status=${b2Res.status} db=${b2Db?.status}`
+    );
+
+    // 6.3 Over-budget without budgets.approve -> 403
+    const b3Res = await callApi('POST', `/finance/budgets/${b2.id}/approve`, noBgTok, {
+      allowOverBudget: true,
+      overBudgetReason: 'Valid reason without permission',
+    });
+    const b3Db = await prisma.budget.findUnique({ where: { id: b2.id } });
+    assert(
+      b3Res.status === 403 && b3Db?.status === BudgetStatus.PENDING_APPROVAL,
+      'Budget approve over-budget without budgets.approve: HTTP 403 and stays PENDING_APPROVAL',
+      `status=${b3Res.status} db=${b3Db?.status}`
+    );
+
+    // 6.4 Over-budget with budgets.approve but missing/short reason -> 400
+    const b4Empty = await callApi('POST', `/finance/budgets/${b2.id}/approve`, bqt1Tok, {
+      allowOverBudget: true,
+      overBudgetReason: '   ',
+    });
+    const b4Short = await callApi('POST', `/finance/budgets/${b2.id}/approve`, bqt1Tok, {
+      allowOverBudget: true,
+      overBudgetReason: '1234',
+    });
+    const b4Db = await prisma.budget.findUnique({ where: { id: b2.id } });
+    assert(
+      b4Empty.status === 400 && b4Short.status === 400 && b4Db?.status === BudgetStatus.PENDING_APPROVAL,
+      'Budget approve over-budget with missing/short reason: HTTP 400 and stays PENDING_APPROVAL',
+      `empty=${b4Empty.status} short=${b4Short.status} db=${b4Db?.status}`
+    );
+
+    // 6.5 Over-budget with budgets.approve + valid reason + spoofed client values -> 200 + complete CRITICAL AuditLog
+    const b5Reason = 'Dieu chinh ngan sach do su co may bom khan cap';
+    const b5Res = await callApi('POST', `/finance/budgets/${b2.id}/approve`, bqt1Tok, {
+      allowOverBudget: true,
+      overBudgetReason: b5Reason,
+      committedAmount: 1,
+      overBudgetAmount: 0,
+    });
+    const b5Db = await prisma.budget.findUnique({ where: { id: b2.id } });
+    const b5Log = await prisma.auditLog.findFirst({
+      where: { entityType: 'Budget', entityId: String(b2.id), action: 'BUDGET_APPROVED' },
+      orderBy: { id: 'desc' },
+    });
+    const b5After = (b5Log?.afterData || {}) as Record<string, any>;
+    assert(
+      b5Res.status === 200 &&
+        b5Db?.status === BudgetStatus.APPROVED &&
+        b5Log?.severity === 'CRITICAL' &&
+        b5Log?.reason === b5Reason &&
+        b5After.budgetId === b2.id &&
+        b5After.fiscalYear === 2029 &&
+        b5After.period === '2029-09' &&
+        b5After.category === bCat2 &&
+        b5After.approvedAmount === '100000000.00' &&
+        b5After.committedAmount === '120000000.00' &&
+        b5After.overBudgetAmount === '20000000.00' &&
+        b5After.overBudgetOverride === true &&
+        b5After.overBudgetApprovedById === bqt1.id &&
+        b5After.overBudgetReason === b5Reason,
+      'Budget approve over-budget override: HTTP 200 + CRITICAL AuditLog with exact server Decimal totals',
+      `status=${b5Res.status} sev=${b5Log?.severity} after=${JSON.stringify(b5After)}`
+    );
+
+    // 6.6 Monthly budget isolation (2029-09 only, ignores 90M in 2029-10)
+    const bCat6 = `CAT_BA_MON_${RUN}`;
+    await mkVoucher({ suffix: 'BA6A', period: '2029-09', category: bCat6, amount: '50000000.00', status: ExpenseVoucherStatus.APPROVED });
+    await mkVoucher({ suffix: 'BA6B', period: '2029-10', category: bCat6, amount: '90000000.00', status: ExpenseVoucherStatus.PAID });
+    const b6 = await mkBudget({ fiscalYear: 2029, period: '2029-09', category: bCat6, allocatedAmount: '100000000.00' });
+    const b6Res = await callApi('POST', `/finance/budgets/${b6.id}/approve`, bqt1Tok, {});
+    assert(b6Res.status === 200, 'Monthly budget counts only matching YYYY-MM (ignores other months)', `got ${b6Res.status}`);
+
+    // 6.7 Annual budget sums all months of fiscalYear and excludes next year
+    const bCat7 = `CAT_BA_ANN_${RUN}`;
+    await mkVoucher({ suffix: 'BA7A', period: '2030-01', category: bCat7, amount: '60000000.00', status: ExpenseVoucherStatus.APPROVED });
+    await mkVoucher({ suffix: 'BA7B', period: '2030-02', category: bCat7, amount: '60000000.00', status: ExpenseVoucherStatus.PAID });
+    await mkVoucher({ suffix: 'BA7N', period: '2031-01', category: bCat7, amount: '80000000.00', status: ExpenseVoucherStatus.PAID });
+    const b7 = await mkBudget({ fiscalYear: 2030, period: 'ANNUAL', category: bCat7, allocatedAmount: '100000000.00' });
+    const b7Blocked = await callApi('POST', `/finance/budgets/${b7.id}/approve`, bqt1Tok, {});
+    const b7Ok = await callApi('POST', `/finance/budgets/${b7.id}/approve`, bqt1Tok, { approvedAmount: '130000000.00' });
+    assert(
+      b7Blocked.status === 409 && b7Ok.status === 200,
+      'Annual budget sums all months of fiscalYear (120M > 100M -> 409) and excludes next year (120M <= 130M -> 200)',
+      `blocked=${b7Blocked.status} ok=${b7Ok.status}`
+    );
+
+    // 6.8 Non-committed statuses excluded (DRAFT, PENDING_APPROVAL, PENDING_BQT_APPROVAL, REJECTED, VOIDED)
+    const bCat8 = `CAT_BA_EXST_${RUN}`;
+    await mkVoucher({ suffix: 'BA8OK', period: '2030-03', category: bCat8, amount: '50000000.00', status: ExpenseVoucherStatus.APPROVED });
+    await mkVoucher({ suffix: 'BA8DR', period: '2030-03', category: bCat8, amount: '40000000.00', status: ExpenseVoucherStatus.DRAFT });
+    await mkVoucher({ suffix: 'BA8PA', period: '2030-03', category: bCat8, amount: '40000000.00', status: ExpenseVoucherStatus.PENDING_APPROVAL });
+    await mkVoucher({ suffix: 'BA8PB', period: '2030-03', category: bCat8, amount: '40000000.00', status: ExpenseVoucherStatus.PENDING_BQT_APPROVAL });
+    await mkVoucher({ suffix: 'BA8RJ', period: '2030-03', category: bCat8, amount: '40000000.00', status: ExpenseVoucherStatus.REJECTED });
+    await mkVoucher({ suffix: 'BA8VD', period: '2030-03', category: bCat8, amount: '40000000.00', status: ExpenseVoucherStatus.VOIDED });
+    const b8 = await mkBudget({ fiscalYear: 2030, period: '2030-03', category: bCat8, allocatedAmount: '100000000.00' });
+    const b8Res = await callApi('POST', `/finance/budgets/${b8.id}/approve`, bqt1Tok, {});
+    assert(b8Res.status === 200, 'Budget approve excludes DRAFT/PENDING_APPROVAL/PENDING_BQT_APPROVAL/REJECTED/VOIDED vouchers', `got ${b8Res.status}`);
+
+    // 6.9 Monthly budget checked independently & keeps priority over Annual budget
+    const bCat9 = `CAT_BA_PRI_${RUN}`;
+    await mkBudget({ fiscalYear: 2030, period: 'ANNUAL', category: bCat9, allocatedAmount: '100000000.00', status: BudgetStatus.APPROVED });
+    await mkVoucher({ suffix: 'BA9M5', period: '2030-05', category: bCat9, amount: '20000000.00', status: ExpenseVoucherStatus.APPROVED });
+    const b9M5 = await mkBudget({ fiscalYear: 2030, period: '2030-05', category: bCat9, allocatedAmount: '10000000.00' });
+    const b9M6 = await mkBudget({ fiscalYear: 2030, period: '2030-06', category: bCat9, allocatedAmount: '10000000.00' });
+    const b9M5Res = await callApi('POST', `/finance/budgets/${b9M5.id}/approve`, bqt1Tok, {});
+    const b9M6Res = await callApi('POST', `/finance/budgets/${b9M6.id}/approve`, bqt1Tok, {});
+    const v9Exp = await mkVoucher({ suffix: 'BA9E6', period: '2030-06', category: bCat9, amount: '15000000.00', status: ExpenseVoucherStatus.PENDING_APPROVAL });
+    const v9ExpRes = await callApi('POST', `/finance/expenses/${v9Exp.id}/approve`, bqt2Tok, { allowOverBudget: false });
+    assert(
+      b9M5Res.status === 409 && b9M6Res.status === 200 && v9ExpRes.status === 409,
+      'Monthly budgets checked independently of Annual (2030-05 -> 409, 2030-06 -> 200) and keep priority over Annual (15M -> 409)',
+      `m5=${b9M5Res.status} m6=${b9M6Res.status} exp=${v9ExpRes.status}`
+    );
+
+    // 6.10 Concurrent Budget Approve (100M, no override) vs Expense Approve (120M, no override) across 3 scopes
+    let raceOk = true;
+    const raceDetails: string[] = [];
+    for (let i = 1; i <= 3; i++) {
+      const rCat = `CAT_BA_RACE_${i}_${RUN}`;
+      const rBudget = await mkBudget({ fiscalYear: 2030, period: '2030-07', category: rCat, allocatedAmount: '100000000.00' });
+      const rExp = await mkVoucher({ suffix: `BAR${i}`, period: '2030-07', category: rCat, amount: '120000000.00', status: ExpenseVoucherStatus.PENDING_APPROVAL });
+      const [rb, re] = await Promise.all([
+        callApi('POST', `/finance/budgets/${rBudget.id}/approve`, bqt1Tok, { allowOverBudget: false }),
+        callApi('POST', `/finance/expenses/${rExp.id}/approve`, bqt2Tok, { allowOverBudget: false }),
+      ]);
+      const rBudgetDb = await prisma.budget.findUnique({ where: { id: rBudget.id } });
+      const rExpDb = await prisma.expenseVoucher.findUnique({ where: { id: rExp.id } });
+      const rSumAgg = await prisma.expenseVoucher.aggregate({
+        where: { category: rCat, period: '2030-07', status: { in: [ExpenseVoucherStatus.APPROVED, ExpenseVoucherStatus.PAID] } },
+        _sum: { amount: true },
+      });
+      const rSum = new Prisma.Decimal(rSumAgg._sum.amount || 0);
+      const validBFirst =
+        rb.status === 200 && re.status === 409 && rBudgetDb?.status === BudgetStatus.APPROVED && rExpDb?.status === ExpenseVoucherStatus.PENDING_APPROVAL && rSum.equals(new Prisma.Decimal('0'));
+      const validEFirst =
+        re.status === 200 && rb.status === 409 && rBudgetDb?.status === BudgetStatus.PENDING_APPROVAL && rExpDb?.status === ExpenseVoucherStatus.APPROVED && rSum.equals(new Prisma.Decimal('120000000'));
+      if (!validBFirst && !validEFirst) {
+        raceOk = false;
+        raceDetails.push(`run${i}: rb=${rb.status} re=${re.status} b=${rBudgetDb?.status} e=${rExpDb?.status} sum=${rSum.toFixed(0)}`);
+      }
+    }
+    assert(
+      raceOk,
+      'Concurrent Budget Approve (100M) vs Expense Approve (120M) across 3 scopes: strictly serialized (never APPROVED budget with over-limit expense)',
+      raceDetails.join('; ')
+    );
+
+    // 6.11 Multi-transaction deadlock stress test on shared (fiscalYear, category) + neighbor months
+    const sCat = `CAT_BA_DL_${RUN}`;
+    const sBudMon = await mkBudget({ fiscalYear: 2030, period: '2030-04', category: sCat, allocatedAmount: '100000000.00' });
+    const sBudAnn = await mkBudget({ fiscalYear: 2030, period: 'ANNUAL', category: sCat, allocatedAmount: '100000000.00' });
+    const sExp3 = await mkVoucher({ suffix: 'DL3', period: '2030-03', category: sCat, amount: '60000000.00', status: ExpenseVoucherStatus.PENDING_APPROVAL });
+    const sExp4 = await mkVoucher({ suffix: 'DL4', period: '2030-04', category: sCat, amount: '60000000.00', status: ExpenseVoucherStatus.PENDING_APPROVAL });
+    const sExp5 = await mkVoucher({ suffix: 'DL5', period: '2030-05', category: sCat, amount: '60000000.00', status: ExpenseVoucherStatus.PENDING_APPROVAL });
+
+    const stressResults = await Promise.all([
+      callApi('POST', `/finance/budgets/${sBudMon.id}/approve`, bqt1Tok, { allowOverBudget: false }),
+      callApi('POST', `/finance/budgets/${sBudAnn.id}/approve`, bqt2Tok, { allowOverBudget: false }),
+      callApi('POST', `/finance/expenses/${sExp3.id}/approve`, bqt1Tok, { allowOverBudget: false }),
+      callApi('POST', `/finance/expenses/${sExp4.id}/approve`, bqt2Tok, { allowOverBudget: false }),
+      callApi('POST', `/finance/expenses/${sExp5.id}/approve`, bqt1Tok, { allowOverBudget: false }),
+      callApi('GET', `/finance/budgets?fiscalYear=2030`, bqt2Tok),
+    ]);
+    const has500 = stressResults.some((r) => r.status >= 500);
+    const sBudMonDb = await prisma.budget.findUnique({ where: { id: sBudMon.id } });
+    const sBudAnnDb = await prisma.budget.findUnique({ where: { id: sBudAnn.id } });
+    let stressInvariantOk = !has500;
+    if (sBudMonDb?.status === BudgetStatus.APPROVED) {
+      const mSum = await prisma.expenseVoucher.aggregate({
+        where: { category: sCat, period: '2030-04', status: { in: [ExpenseVoucherStatus.APPROVED, ExpenseVoucherStatus.PAID] } },
+        _sum: { amount: true },
+      });
+      if (new Prisma.Decimal(mSum._sum.amount || 0).gt(new Prisma.Decimal(sBudMonDb.approvedAmount))) {
+        stressInvariantOk = false;
+      }
+    }
+    if (sBudAnnDb?.status === BudgetStatus.APPROVED) {
+      const aSum = await prisma.expenseVoucher.aggregate({
+        where: { category: sCat, period: { startsWith: '2030-' }, status: { in: [ExpenseVoucherStatus.APPROVED, ExpenseVoucherStatus.PAID] } },
+        _sum: { amount: true },
+      });
+      if (new Prisma.Decimal(aSum._sum.amount || 0).gt(new Prisma.Decimal(sBudAnnDb.approvedAmount))) {
+        stressInvariantOk = false;
+      }
+    }
+    assert(
+      stressInvariantOk,
+      'Deadlock stress test (6 concurrent ops on shared fiscalYear+category): zero 500/deadlock and every APPROVED budget satisfies committed <= approvedAmount',
+      `statuses=${JSON.stringify(stressResults.map((r) => r.status))} mon=${sBudMonDb?.status} ann=${sBudAnnDb?.status}`
+    );
   } finally {
     await new Promise<void>((r) => server.close(() => r()));
     if (createdExpenseIds.length > 0) {
