@@ -51,6 +51,9 @@ import checklistsRoutes from './modules/checklists/checklists.controller';
 import visitorsRoutes from './modules/visitors/visitors.controller';
 import securityLogsRoutes from './modules/security-logs/security-logs.controller';
 
+// 9. Modules Reporting Center (Prompt 9/10)
+import reportsRoutes from './modules/reports/reports.controller';
+
 const rootRouter = Router();
 
 // Link toàn bộ API theo đúng quy ước:
@@ -91,5 +94,6 @@ rootRouter.use('/operations/shifts', shiftsRoutes);
 rootRouter.use('/operations/checklists', checklistsRoutes);
 rootRouter.use('/security/visitors', visitorsRoutes);
 rootRouter.use('/security/logs', securityLogsRoutes);
+rootRouter.use('/reports', reportsRoutes);
 
 export default rootRouter;

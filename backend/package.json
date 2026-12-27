@@ -31,6 +31,7 @@
     "test:checklists": "ts-node --files src/modules/checklists/checklists.test.ts",
     "test:visitors": "ts-node --files src/modules/visitors/visitors.test.ts",
     "test:security-logs": "ts-node --files src/modules/security-logs/security-logs.test.ts",
+    "test:reports": "ts-node --files src/modules/reports/reports.test.ts",
     "job:maintenance": "ts-node --files src/jobs/maintenance-due-runs.job.ts",
     "job:contract-reminders": "ts-node --files src/jobs/contract-expiry-reminders.job.ts",
     "job:media-cleanup": "ts-node --files src/jobs/media-cleanup.job.ts",
@@ -42,7 +43,7 @@
     "test:integration": "ts-node src/test/run-all-integration.ts",
     "test:dataset": "ts-node -T dataset/validation/reference-data.test.ts && ts-node -T dataset/validation/room-user-generator.test.ts && ts-node -T dataset/validation/invoice-payment-generator.test.ts && ts-node -T dataset/validation/ticket-generator.test.ts && ts-node -T dataset/validation/feedback-notification-generator.test.ts && ts-node -T dataset/validation/media-asset-generator.test.ts && ts-node -T dataset/validation/seed-orchestration.test.ts && ts-node -T dataset/validation/validation-suite.test.ts && ts-node -T dataset/validation/operations-generator.test.ts",
     "validate:dataset": "ts-node dataset/validation/validate.ts --mode=in-memory",
-    "test": "npm run test:tickets && npm run test:feedback && npm run test:invoices && npm run test:auth && npm run test:users && npm run test:rooms && npm run test:notifications && npm run test:notification-audience && npm run test:media && npm run test:rbac && npm run test:emergency && npm run test:finance && npm run test:apartments-lifecycle && npm run test:assets && npm run test:maintenance && npm run test:inventory && npm run test:vendors-contracts && npm run test:shifts && npm run test:checklists && npm run test:visitors && npm run test:security-logs && npm run test:jobs && npm run test:expired-cleanup && npm run test:error-handler && npm run test:resource-tracker"
+    "test": "npm run test:tickets && npm run test:feedback && npm run test:invoices && npm run test:auth && npm run test:users && npm run test:rooms && npm run test:notifications && npm run test:notification-audience && npm run test:media && npm run test:rbac && npm run test:emergency && npm run test:finance && npm run test:apartments-lifecycle && npm run test:assets && npm run test:maintenance && npm run test:inventory && npm run test:vendors-contracts && npm run test:shifts && npm run test:checklists && npm run test:visitors && npm run test:security-logs && npm run test:reports && npm run test:jobs && npm run test:expired-cleanup && npm run test:error-handler && npm run test:resource-tracker"
   },
   "dependencies": {
     "@prisma/client": "^5.14.0",

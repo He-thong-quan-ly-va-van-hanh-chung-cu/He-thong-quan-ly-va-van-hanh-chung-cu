@@ -111,6 +111,8 @@ export const ALLOWED_NOTIFICATION_PATH_PREFIXES = [
   '/contracts',
   '/operations',
   '/security',
+  '/reports',
+  '/bqt',
   '/technician',
   '/admin',
   '/resident',
