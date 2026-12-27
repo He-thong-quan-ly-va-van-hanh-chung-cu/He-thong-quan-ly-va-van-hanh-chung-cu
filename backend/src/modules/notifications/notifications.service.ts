@@ -90,6 +90,45 @@ async function resolvePrincipalFromDb(
   return dbUser;
 }
 
+/**
+ * Ghi nhận bản ghi NotificationRead một cách nguyên tử & an toàn khi chạy đồng thời (dual-tab).
+ * Sử dụng createMany({ skipDuplicates: true }) -> INSERT ... ON CONFLICT DO NOTHING trên PostgreSQL
+ * để tránh lỗi P2002 mà Prisma upsert() có thể gặp khi update rỗng dưới concurrency.
+ */
+async function ensureNotificationReadRow(
+  prisma: PrismaClient,
+  target: { userId: number; notificationId: number } | { userId: number; activityKey: string }
+): Promise<{ readAt: Date }> {
+  const now = new Date();
+  await prisma.notificationRead.createMany({
+    data: [{ ...target, readAt: now }],
+    skipDuplicates: true,
+  });
+
+  const existing =
+    'notificationId' in target
+      ? await prisma.notificationRead.findUnique({
+          where: {
+            userId_notificationId: {
+              userId: target.userId,
+              notificationId: target.notificationId,
+            },
+          },
+          select: { readAt: true },
+        })
+      : await prisma.notificationRead.findUnique({
+          where: {
+            userId_activityKey: {
+              userId: target.userId,
+              activityKey: target.activityKey,
+            },
+          },
+          select: { readAt: true },
+        });
+
+  return { readAt: existing?.readAt ?? now };
+}
+
 export class NotificationService {
   /**
    * Tạo thông báo mới theo targetScope chuẩn hóa và phát sự kiện realtime
@@ -429,20 +468,9 @@ export class NotificationService {
       throw error;
     }
 
-    const now = new Date();
-    const readRow = await prisma.notificationRead.upsert({
-      where: {
-        userId_notificationId: {
-          userId: user.id,
-          notificationId,
-        },
-      },
-      update: {},
-      create: {
-        userId: user.id,
-        notificationId,
-        readAt: now,
-      },
+    const readRow = await ensureNotificationReadRow(prisma, {
+      userId: user.id,
+      notificationId,
     });
 
     emitNotificationReadSync({
@@ -544,20 +572,9 @@ export class NotificationService {
       throw error;
     }
 
-    const now = new Date();
-    const readRow = await prisma.notificationRead.upsert({
-      where: {
-        userId_activityKey: {
-          userId: user.id,
-          activityKey,
-        },
-      },
-      update: {},
-      create: {
-        userId: user.id,
-        activityKey,
-        readAt: now,
-      },
+    const readRow = await ensureNotificationReadRow(prisma, {
+      userId: user.id,
+      activityKey,
     });
 
     emitNotificationReadSync({

@@ -17,6 +17,7 @@ import crypto from 'crypto';
 import express from 'express';
 import { io as ioClient, Socket as ClientSocket } from 'socket.io-client';
 import {
+  DocumentCategory,
   MediaCleanupStatus,
   NotificationTargetScope,
   Role,
@@ -449,7 +450,7 @@ export async function runPrompt08IntegrationTests(
     const docRow = await prisma.buildingDocument.create({
       data: {
         title: `P8 Doc ${RUN}`,
-        category: 'REGULATION',
+        category: DocumentCategory.REGULATIONS,
         version: 1,
         mediaAssetId: docMedia.id,
         createdById: ops.user.id,
