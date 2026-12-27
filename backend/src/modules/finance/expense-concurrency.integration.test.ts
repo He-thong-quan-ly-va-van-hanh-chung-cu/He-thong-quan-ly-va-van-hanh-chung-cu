@@ -637,8 +637,15 @@ export async function runExpenseConcurrencyIntegrationTests(
       }
     }
     if (sBudAnnDb?.status === BudgetStatus.APPROVED) {
+      // Under the existing monthly-overrides-annual priority rule:
+      // - If 2030-04 has its own APPROVED monthly budget, 2030-04 is governed by sBudMon while 2030-03 & 2030-05 are governed by ANNUAL (so sExp3 + sExp5 <= 100M).
+      // - If 2030-04 does NOT have an APPROVED monthly budget, all 2030-* months are governed by ANNUAL (so total 2030-* <= 100M).
+      const annualGovernedWhere =
+        sBudMonDb?.status === BudgetStatus.APPROVED
+          ? { category: sCat, period: { in: ['2030-03', '2030-05'] }, status: { in: [ExpenseVoucherStatus.APPROVED, ExpenseVoucherStatus.PAID] } }
+          : { category: sCat, period: { startsWith: '2030-' }, status: { in: [ExpenseVoucherStatus.APPROVED, ExpenseVoucherStatus.PAID] } };
       const aSum = await prisma.expenseVoucher.aggregate({
-        where: { category: sCat, period: { startsWith: '2030-' }, status: { in: [ExpenseVoucherStatus.APPROVED, ExpenseVoucherStatus.PAID] } },
+        where: annualGovernedWhere,
         _sum: { amount: true },
       });
       if (new Prisma.Decimal(aSum._sum.amount || 0).gt(new Prisma.Decimal(sBudAnnDb.approvedAmount))) {
@@ -647,7 +654,7 @@ export async function runExpenseConcurrencyIntegrationTests(
     }
     assert(
       stressInvariantOk,
-      'Deadlock stress test (6 concurrent ops on shared fiscalYear+category): zero 500/deadlock and every APPROVED budget satisfies committed <= approvedAmount',
+      'Deadlock stress test (6 concurrent ops on shared fiscalYear+category): zero 500/deadlock and every APPROVED budget satisfies its governed-scope limit',
       `statuses=${JSON.stringify(stressResults.map((r) => r.status))} mon=${sBudMonDb?.status} ann=${sBudAnnDb?.status}`
     );
   } finally {
