@@ -1,83 +1,66 @@
-# HƯỚNG DẪN VẬN HÀNH SCHEDULED JOBS (PROMPT 6/7)
+# HƯỚNG DẪN VẬN HÀNH SCHEDULED JOBS (PROMPT 6/7/8)
 
-> **Lưu ý trung thực:** Các CLI job dưới đây đã có đầy đủ mã nguồn, cơ chế idempotency ở PostgreSQL và kiểm thử tự động. **Hệ thống KHÔNG tự động cài cron/systemd trên máy chủ production** và **KHÔNG dùng `setInterval` trong tiến trình Express** làm scheduler chính. Người vận hành cần cấu hình bộ lập lịch ngoài (external scheduler) khi triển khai thực tế.
+> **Lưu ý trung thực:** Các CLI job dưới đây đã có đầy đủ mã nguồn, cơ chế idempotency / lease claim ở PostgreSQL và kiểm thử tự động. **Hệ thống KHÔNG tự động cài cron/systemd trên máy chủ production** và **KHÔNG dùng `setInterval` trong tiến trình Express** làm scheduler chính. Người vận hành cần cấu hình bộ lập lịch ngoài (external scheduler) khi triển khai thực tế.
 
 ---
 
 ## 1. Danh mục CLI Jobs
 
-| Job | npm script (trong `backend/`) | Service tái sử dụng | Tần suất khuyến nghị | Audit Attribution |
-| :--- | :--- | :--- | :--- | :--- |
-| Sinh đợt bảo trì định kỳ (`PM Run` + `WorkOrder`) | `npm run job:maintenance` | `generateDueRunsForPlans()` | Mỗi **15 phút** (`*/15 * * * *`) | `actorUserId = null`, `userAgent = system-job/maintenance-due-runs`, `requestId = job:maintenance-due-runs:<uuid>` |
-| Cảnh báo hết hạn hợp đồng (60/30 ngày & `EXPIRED`) | `npm run job:contract-reminders` | `dispatchContractExpiryReminders()` | Hàng ngày lúc **07:00 Asia/Ho_Chi_Minh** (`0 0 * * *` UTC) | `actorUserId = null`, `userAgent = system-job/contract-expiry-reminders`, `requestId = job:contract-expiry-reminders:<uuid>` |
+| Job | npm script (trong `backend/`) | Service tái sử dụng | Tần suất khuyến nghị | Destructive Gate | Audit Attribution |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| Sinh đợt bảo trì định kỳ (`PM Run` + `WorkOrder`) | `npm run job:maintenance` | `generateDueRunsForPlans()` | Mỗi **15 phút** (`*/15 * * * *`) | Không xóa | `actorUserId = null`, `system-job/maintenance-due-runs` |
+| Cảnh báo hết hạn hợp đồng (60/30 ngày & `EXPIRED`) | `npm run job:contract-reminders` | `dispatchContractExpiryReminders()` | Hàng ngày **00:00 UTC** (`07:00 Asia/Ho_Chi_Minh`) | Không xóa | `actorUserId = null`, `system-job/contract-expiry-reminders` |
+| Đối soát & dọn MediaAsset mồ côi | `npm run job:media-cleanup` | `reconcileOrphanedMediaAssets()` | Hàng ngày **02:30 UTC** (`30 2 * * *`) | **Dry-run mặc định.** Xóa thật bắt buộc `--apply` **VÀ** `ALLOW_MEDIA_CLEANUP_DELETE=true` | `actorUserId = null`, `system-job/media-cleanup` |
+| Dọn `IdempotencyRecord` & `UserSession` hết hạn | `npm run job:expired-records-cleanup` | `cleanupExpiredIdempotencyRecords()`, `cleanupExpiredUserSessions()` | Hàng ngày **03:00 UTC** (`0 3 * * *`) | **Dry-run mặc định.** Xóa thật bắt buộc `--apply` **VÀ** `ALLOW_EXPIRED_RECORDS_CLEANUP=true` | `actorUserId = null`, `system-job/expired-records-cleanup` |
 
-- Cả hai job đều hỗ trợ chạy song song nhiều worker mà **không sinh trùng** nhờ khóa `SELECT ... FOR UPDATE` + ràng buộc duy nhất PostgreSQL (`PreventiveMaintenanceRun(planId, scheduledFor)` và `ContractExpiryReminder(contractId, reminderType)`).
-- Có thể chạy thủ công lại bất cứ lúc nào để catch-up hoặc retry.
-- Tham số tùy chọn: `--as-of=<ISO-8601>` (cả hai job), `--plan-id=<id>` (riêng `job:maintenance`).
-- Output là **JSON 1 dòng** trên `stdout` (khi thành công, exit code `0`) hoặc `stderr` (khi thất bại, exit code `1`). Tuyệt đối **không log `DATABASE_URL`, mật khẩu, token hoặc secret**.
-- Các API trigger thủ công (`POST /api/maintenance/runs/generate`, `POST /api/contracts/expiry-alerts/dispatch`) vẫn giữ nguyên dành cho nhân sự có quyền.
+- Toàn bộ job xuất **JSON 1 dòng** trên `stdout` (exit code `0`) hoặc `stderr` (exit code `1`). Tuyệt đối **không log `DATABASE_URL`, mật khẩu, token hoặc Cloudinary API secret**.
+- **Không dùng `test_cleanup_user`** cho bất kỳ job production nào.
 
 ---
 
-## 2. Cấu hình External Scheduler
+## 2. Chạy Dry-Run và Apply an toàn (Prompt 8)
 
-### 2.1. Linux Cron (`crontab -e`)
+### 2.1. Media Orphan Cleanup (`job:media-cleanup`)
+- **Dry-run (mặc định — KHÔNG xóa dữ liệu hay file Cloudinary):**
+  ```bash
+  cd backend && npm run job:media-cleanup -- --ttl-hours 24 --limit 100
+  ```
+  Báo cáo gồm: `scannedCount`, `eligibleCount`, `protectedCount`, `claimedCount`, `deletedCloudinaryCount`, `deletedDbCount`, `skippedCount`, `failedCount`, `skipReasons`, `purposeDistribution`.
+- **Apply thật (bắt buộc cả 2 điều kiện):**
+  ```bash
+  cd backend && ALLOW_MEDIA_CLEANUP_DELETE=true npm run job:media-cleanup -- --apply --ttl-hours 24 --limit 100
+  ```
+- **Bảo vệ bắt buộc:** Không bao giờ xóa `purpose = 'announcements'`, asset chưa đủ TTL, asset còn được bất kỳ FK nào (`ticketId`, `assetId`, `UtilityReading.photoMediaAssetId`, `BuildingDocument.mediaAssetId`, `ChecklistRunItem.evidenceMediaAssetId`, `SecurityLog.mediaAssetId`) hoặc chuỗi URL (`Ticket.mediaUrl`, `Ticket.completedMediaUrl`, `BuildingConfig.logoUrl`) tham chiếu.
+- **Retry & phục hồi lỗi Cloudinary:** Nếu `cloudinary.uploader.destroy()` lỗi mạng/5xx, job **KHÔNG** đổi `isConfirmed=false` mà chuyển bản ghi sang `cleanupStatus = 'DELETE_FAILED'`, tăng `cleanupAttempts` và đặt `cleanupRetryAfter` (backoff mũ 5m → 24h). Kết quả `'not found'` từ Cloudinary được xem là idempotent success.
+
+### 2.2. Expired `IdempotencyRecord` & `UserSession` Cleanup (`job:expired-records-cleanup`)
+- **Dry-run (mặc định):**
+  ```bash
+  cd backend && npm run job:expired-records-cleanup -- --retention-days 30 --grace-minutes 15 --limit 500
+  ```
+- **Apply thật (bắt buộc cả 2 điều kiện):**
+  ```bash
+  cd backend && ALLOW_EXPIRED_RECORDS_CLEANUP=true npm run job:expired-records-cleanup -- --apply --retention-days 30 --grace-minutes 15 --limit 500
+  ```
+- **Bảo vệ bắt buộc:** Không bao giờ xóa `AuditLog`, `User`, `IdempotencyRecord` chưa hết hạn hoặc `IN_PROGRESS` còn trong grace period (mặc định 15 phút), hay `UserSession` còn hiệu lực / vừa revoked chưa đủ retention (mặc định 30 ngày).
+
+---
+
+## 3. Cấu hình External Scheduler (Linux Cron / Systemd)
 
 ```cron
-# Đường dẫn mẫu — thay bằng thư mục deploy thực tế và nạp env an toàn
 */15 * * * * cd /srv/apartment/backend && /usr/bin/npm run job:maintenance >> /var/log/apartment-job-maintenance.log 2>&1
 0 0 * * * cd /srv/apartment/backend && /usr/bin/npm run job:contract-reminders >> /var/log/apartment-job-contracts.log 2>&1
+30 2 * * * cd /srv/apartment/backend && /usr/bin/npm run job:media-cleanup >> /var/log/apartment-job-media-cleanup.log 2>&1
+0 3 * * * cd /srv/apartment/backend && /usr/bin/npm run job:expired-records-cleanup >> /var/log/apartment-job-expired-cleanup.log 2>&1
 ```
 
-### 2.2. Systemd Service & Timer (khuyến nghị trên Linux server)
-
-`/etc/systemd/system/apartment-maintenance-job.service`:
-```ini
-[Unit]
-Description=Apartment Preventive Maintenance Due Runs Job
-After=network.target postgresql.service
-
-[Service]
-Type=oneshot
-User=apartment
-WorkingDirectory=/srv/apartment/backend
-EnvironmentFile=/etc/apartment/backend.env
-ExecStart=/usr/bin/npm run job:maintenance
-TimeoutStartSec=120
-```
-
-`/etc/systemd/system/apartment-maintenance-job.timer`:
-```ini
-[Unit]
-Description=Run Apartment Maintenance Job every 15 minutes
-
-[Timer]
-OnCalendar=*:0/15
-Persistent=true
-
-[Install]
-WantedBy=timers.target
-```
-
-Tương tự tạo `apartment-contract-reminders-job.{service,timer}` với `OnCalendar=*-*-* 00:00:00 UTC` (tức `07:00` sáng `Asia/Ho_Chi_Minh`).
-
-Kích hoạt:
-```bash
-sudo systemctl daemon-reload
-sudo systemctl enable --now apartment-maintenance-job.timer apartment-contract-reminders-job.timer
-```
-
-### 2.3. Docker / Kubernetes CronJob
-
-- **Kubernetes CronJob:** dùng cùng image backend đã build, `command: ["node", "dist/jobs/maintenance-due-runs.job.js"]` với `concurrencyPolicy: Forbid` (hoặc an toàn cả khi `Allow` nhờ idempotency DB).
-- **Docker host / compose sidecar:** chạy định kỳ `docker exec <backend-container> node dist/jobs/contract-expiry-reminders.job.js` qua host cron/systemd timer.
+*(Đổi sang `--apply` kèm biến môi trường destructive gate trong `EnvironmentFile=/etc/apartment/backend.env` sau khi đã kiểm tra log dry-run đạt chuẩn.)*
 
 ---
 
-## 3. Giám sát, kiểm tra lỗi và Retry
+## 4. Giám sát, Retry và Xử lý sự cố
 
-- **Xem log:**
-  - Cron: `tail -n 100 /var/log/apartment-job-maintenance.log`
-  - Systemd: `journalctl -u apartment-maintenance-job.service -n 50 --no-pager`
-- **Phát hiện lỗi:** Kiểm tra dòng JSON có `"status":"FAILED"` hoặc exit code khác `0` (`systemctl --failed` hoặc cảnh báo monitoring từ stdout/stderr).
-- **Retry an toàn:** Do mọi thao tác tạo Run/WorkOrder/Reminder đều idempotent trong transaction PostgreSQL, chỉ cần chạy lại lệnh `npm run job:maintenance` hoặc `npm run job:contract-reminders` sau khi khắc phục nguyên nhân gốc (mất kết nối DB, cấu hình sai).
+- Xem log: `tail -n 100 /var/log/apartment-job-*.log` hoặc `journalctl -u apartment-*-job.service -n 50 --no-pager`.
+- Nếu `job:media-cleanup` có `failedCount > 0`, kiểm tra `MediaAsset.cleanupLastError` và trạng thái kết nối Cloudinary; chạy lại job sau khi `cleanupRetryAfter` đến hạn (an toàn khi chạy song song nhiều worker nhờ claim token).
+- Nếu cần xác minh số file mồ côi trước khi bật `--apply`, chạy dry-run và đối chiếu `purposeDistribution` + `protectedCount` + `candidates`.

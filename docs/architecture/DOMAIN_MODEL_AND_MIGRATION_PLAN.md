@@ -1,6 +1,6 @@
 # KIẾN TRÚC DỮ LIỆU MIỀN & KẾ HOẠCH MIGRATION (DOMAIN MODEL & MIGRATION PLAN)
 
-> **Trạng thái hiện tại:** Đã hoàn tất **Prompt 2/10–6/10** và triển khai **Prompt 7/10** — Migration #6 `20261230000000_operations_shifts_checklists_visitors_security` (**50 bảng**, **49 sequences**, **55 CHECK constraints**, **150 mã quyền**).
+> **Trạng thái hiện tại:** Đã hoàn tất **Prompt 2/10–7/10** và triển khai **Prompt 8/10** — Migration #7 `20261231000000_notification_read_media_hardening` (**52 bảng**, **51 sequences**, **59 CHECK constraints**, **150 mã quyền**, index `Feedback_repliedById_idx`).
 > **Database:** PostgreSQL 16 + Prisma ORM `5.14.0` (`backend/src/database/schema.prisma`)
 > **Mục tiêu:** Thiết kế toàn bộ Domain Model cho 1 tòa chung cư quy mô vừa, đảm bảo toàn vẹn khóa ngoại, precision tài chính `Decimal(12,2)`, khả năng truy vết `AuditLog` và migration không mất dữ liệu.
 
@@ -27,6 +27,14 @@
 8. `MediaAsset_bytes_positive_check` (`bytes > 0`)
 9. `MediaAsset_resourceType_check` (`resourceType IN ('image', 'video')`)
 10. `MediaAsset_deliveryType_check` (`deliveryType IN ('upload', 'authenticated', 'private')`)
+
+### 1.4. Cập nhật sau Migration #7 (`20261231000000_notification_read_media_hardening` — Prompt 8/10)
+- **Quy mô thực tế:** **52 bảng**, **51 sequences**, **59 PostgreSQL `CHECK` constraints** (đồng bộ 100% với `.github/workflows/ci.yml` Step 11).
+- **4 enum mới:** `NotificationTargetScope` (`BUILDING`, `ROOM`, `DEPARTMENT`, `ROLE`, `USER`, `MULTI`, `UNRESOLVED_LEGACY`), `NotificationAudienceType` (`ROLE`, `DEPARTMENT`, `ROOM`, `USER`), `NotificationPriority` (`LOW`, `NORMAL`, `HIGH`, `URGENT`), `MediaCleanupStatus` (`AVAILABLE`, `CLAIMED`, `DELETE_FAILED`, `PURGED`).
+- **2 bảng mới (additive, zero-data-loss):** `NotificationAudience` (`@@unique([notificationId, audienceKey])`), `NotificationRead` (`@@unique([userId, notificationId])`, `@@unique([userId, activityKey])`).
+- **Mở rộng `Notification` & `MediaAsset`:** `Notification.{targetScope, targetDepartment, targetRole, targetUserId, priority, entityType, entityId, targetPath}` kèm SQL backfill cho `'TECHNICIAN'` → `DEPARTMENT:TECHNICAL`, `'INTERNAL_CONTRACTS'` → `MULTI` (4 rows `NotificationAudience`), `roomNumber` → `targetRoomId`, và unresolved → `UNRESOLVED_LEGACY` (fail-closed); `MediaAsset.{cleanupStatus, cleanupClaimedAt, cleanupClaimToken, cleanupAttempts, cleanupRetryAfter, cleanupLastError}`.
+- **5 index mới:** `Feedback_repliedById_idx`, `UtilityReading_photoMediaAssetId_idx`, `SecurityLog_mediaAssetId_idx`, `IdempotencyRecord_state_expiresAt_idx`, `UserSession_revokedAt_idx`.
+- **4 CHECK constraints mới (nâng tổng 55 → 59):** `Notification_targetScope_valid_check`, `NotificationAudience_valid_check`, `NotificationRead_exactly_one_target_check`, `MediaAsset_cleanup_valid_check`.
 
 ### 1.3. Cập nhật sau Migration #2 (`20261226140000_unified_tickets_quotes_emergency` — Prompt 3/10)
 - **Quy mô thực tế hiện tại:** **21 bảng**, **20 sequences**, **20 PostgreSQL `CHECK` constraints** (đồng bộ 100% với `.github/workflows/ci.yml` Step 11).

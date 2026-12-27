@@ -658,7 +658,7 @@ export function validateDatasetBeforeWrite(dataset: EntireDataset): void {
         throw new Error(`[Pre-write Validation Failed] Notification #${n.id} authorId ${n.authorId} không phải ADMIN hoặc nhân sự BQL (RECEPTION/OPERATIONS).`);
       }
     }
-    if (n.targetRoom !== null && n.targetRoom !== 'TECHNICIAN' && !roomNumbers.has(n.targetRoom)) {
+    if (n.targetRoom !== null && !roomNumbers.has(n.targetRoom)) {
       throw new Error(`[Pre-write Validation Failed] Notification #${n.id} targetRoom '${n.targetRoom}' không tồn tại trong danh sách Room.`);
     }
   }
@@ -928,7 +928,7 @@ export async function executeSeed(options: SeedOrchestrationOptions = {}): Promi
         for (const n of dataset.notifications) {
           const mappedAuthorId = n.authorId ? userIdMap.get(n.authorId) ?? null : null;
           const mappedTargetRoomId =
-            n.targetRoom === 'TECHNICIAN'
+            n.targetScope === 'DEPARTMENT' || n.targetScope === 'BUILDING'
               ? null
               : n.targetRoomId
                 ? roomIdMap.get(n.targetRoomId) ?? null
@@ -940,8 +940,16 @@ export async function executeSeed(options: SeedOrchestrationOptions = {}): Promi
             data: {
               title: n.title,
               content: n.content,
-              targetRoom: n.targetRoom,
+              targetScope: n.targetScope,
+              targetRoom: n.targetScope === 'ROOM' ? n.targetRoom : null,
               targetRoomId: mappedTargetRoomId,
+              targetDepartment: n.targetDepartment ?? null,
+              targetRole: n.targetRole ?? null,
+              targetUserId: n.targetUserId ?? null,
+              priority: n.priority ?? 'NORMAL',
+              entityType: n.entityType ?? 'Notification',
+              entityId: n.entityId ?? null,
+              targetPath: n.targetPath ?? null,
               authorId: mappedAuthorId,
               createdAt: n.createdAt,
             },

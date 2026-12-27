@@ -1,7 +1,14 @@
 # TÀI LIỆU KỸ THUẬT & API CONTRACT: CLOUDINARY MEDIA UPLOAD
 **Phân hệ:** Tải lên & Quản lý Tệp Đa phương tiện (Media Upload)
-**Công nghệ:** Node.js, Express, TypeScript, Cloudinary v2 SDK, HMAC-SHA256 Intent Tokens
-**Trạng thái tích hợp:** Backend hoàn thiện; Web Portal đã tích hợp đầy đủ luồng Direct Signed Upload cho cả Cư dân (`tickets` trong `CreateTicketTab`) và Kỹ thuật viên (`materials` trong `TechnicianTasksPage`); việc nghiệm thu upload Cloudinary thật phụ thuộc cấu hình `CLOUDINARY_*` trên máy chủ.
+**Công nghệ:** Node.js, Express, TypeScript, Cloudinary v2 SDK, HMAC-SHA256 Intent Tokens (v2 domain-separated)
+**Trạng thái tích hợp (Prompt 8/10):** Đã chuẩn hóa ma trận `MEDIA_PURPOSE_POLICIES` cho cả **8 purpose** (`tickets`, `materials`, `announcements`, `utility_readings`, `documents`, `assets`, `checklists`, `security_logs`).
+
+> **Cập nhật bảo mật & vận hành Prompt 8/10:**
+> - **Upload constraints:** Chữ ký Cloudinary kèm `allowed_formats`; từ chối `ticketId` trên các purpose khác `tickets`/`materials`; `raw` chỉ cho phép `documents` (`pdf`, ≤ 10 MB). *(Lưu ý: Cloudinary upload preset/API không đặt giới hạn dung lượng theo từng preset nên giới hạn bytes được kiểm tra phía client và xác minh bắt buộc qua Cloudinary Admin API ở `/api/media/confirm`; file vi phạm bị hủy ngay bằng `destroy`.)*
+> - **Xác minh `/api/media/confirm`:** Intent token chứa `cloudName` và dùng khóa tách miền `media-upload-intent:v2` (`timingSafeEqual`); kiểm tra chéo `cloudName`, `public_id`, `resource_type`, `type`, `secure_url`, dung lượng và suy luận `format=pdf` cho `raw` khi Cloudinary trả `format` rỗng.
+> - **Kiểm soát truy cập `/api/media/access/:publicId(*)`:** Chặn asset `!isConfirmed` hoặc `cleanupStatus !== 'AVAILABLE'`; trả `503` nếu thiếu `CLOUDINARY_*`; gắn `Cache-Control: private, no-store, max-age=0` cho tài sản `authenticated`/`private`; `media.view_all` **không** được vượt rào `security_logs.view_sensitive`; `checklists` chặn truy cập chéo bộ phận (IDOR).
+> - **Dọn mồ côi an toàn (`job:media-cleanup`):** Xem [docs/operations/SCHEDULED_JOBS.md](operations/SCHEDULED_JOBS.md) (mặc định dry-run, 6 FK + string URL refs, bảo vệ `announcements`, state `DELETE_FAILED` retryable không flip `isConfirmed=false`).
+> - *Lưu ý kiểm chứng:* Khi môi trường chưa cung cấp credentials Cloudinary thật, các bước xác minh Admin API được kiểm thử bằng mock trong unit/integration suites; nghiệm thu live cần `CLOUDINARY_*` thực tế.
 
 ---
 

@@ -1,6 +1,6 @@
 # MA TRẬN KIỂM THỬ NGHIỆM THU (ACCEPTANCE TEST MATRIX)
 
-> **Trạng thái hiện tại:** Đã hoàn tất **Prompt 2/10–6/10** (CI `52012603161` 4/4 GREEN, **609 PASS | 0 FAIL**) và đã triển khai **Prompt 7/10** (**50** bảng, **49** sequences, **55** CHECKs, **150** mã quyền, **40** mục menu, **23** backend unit suites, **14** PG 16 integration suites, **16** web test suites, **9** dataset suites; PG 16 Suite 13/13 & Suite 14/14 xác minh qua GitHub Actions CI).
+> **Trạng thái hiện tại:** Đã hoàn tất **Prompt 2/10–7/10** (CI `52015879124` 4/4 GREEN, **632 PASS | 0 FAIL**) và đã triển khai **Prompt 8/10** (**52** bảng, **51** sequences, **59** CHECKs, `Feedback_repliedById_idx`, **150** mã quyền, **40** mục menu, **25** backend unit suites, **15** PG 16 integration suites, **17** web test suites, **9** dataset suites; Suite 15/15 PG 16 xác minh qua GitHub Actions CI).
 > **Mục tiêu:** Đảm bảo mọi chức năng trong lộ trình Prompts 2–10 được kiểm chứng đầy đủ bằng automated tests ở tầng Unit, PostgreSQL 16 Integration (`test_app_user`), Security/RBAC, Business Workflow, Dataset, Frontend và E2E trước khi phát hành.
 
 ---
@@ -9,10 +9,10 @@
 
 | Tầng kiểm thử | Công cụ / Môi trường | Mục tiêu | Kết quả đã xác minh sau Prompt 3/10 |
 | :--- | :--- | :--- | :--- |
-| **1. Backend Unit Tests** | `ts-node`, Node assert | Logic thuần, validator, state machine, Decimal, RBAC resolver, scheduled jobs | **23 suites — PASS (0 FAIL)** |
-| **2. Backend Integration Tests** | PostgreSQL 16 Docker cô lập + role ít quyền `test_app_user` + cleanup cô lập `test_cleanup_user` + Socket.IO thật | Transaction, `FOR UPDATE`, CHECK constraints, migration, API ACL, append-only `AuditLog`/`StockTransaction`/`SecurityLog` | **14 suites (chờ xác minh CI PG 16)** |
-| **3. Dataset Validation & Tests** | `test:dataset` & `validate:dataset` | Dữ liệu sinh nhất quán, không PII, khớp schema & business rules | **9 test suites (incl. P6+P7 ops) + 8 legacy checks — PASS** |
-| **4. Web Unit & Contract Tests** | `node:test`, `node:assert/strict` | Helpers, auth vault, demo lockdown, pagination, media upload, single-socket, Emergency/Quote UI, Lifecycle/Documents, Assets/PM/Inventory/Vendors/Contracts, Shifts/Checklists/Visitors/SecurityLogs | **16 suites — PASS (0 FAIL)** + `tsc` & `vite build` PASS |
+| **1. Backend Unit Tests** | `ts-node`, Node assert | Logic thuần, validator, state machine, Decimal, RBAC resolver, audience policy, cleanup services, scheduled jobs | **25 suites — PASS (0 FAIL)** |
+| **2. Backend Integration Tests** | PostgreSQL 16 Docker cô lập + role ít quyền `test_app_user` + cleanup cô lập `test_cleanup_user` + Socket.IO thật | Transaction, `FOR UPDATE`, CHECK constraints, migration, API ACL, append-only `AuditLog`/`StockTransaction`/`SecurityLog`, `NotificationRead`, cleanup concurrency | **15 suites (chờ xác minh CI PG 16)** |
+| **3. Dataset Validation & Tests** | `test:dataset` & `validate:dataset` | Dữ liệu sinh nhất quán, không PII, không magic string legacy, khớp schema & business rules | **9 test suites (incl. P6+P7 ops) + 8 legacy checks — PASS** |
+| **4. Web Unit & Contract Tests** | `node:test`, `node:assert/strict` | Helpers, auth vault, demo lockdown, pagination, media upload, single-socket, Emergency/Quote UI, Lifecycle/Documents, Assets/PM/Inventory/Vendors/Contracts, Shifts/Checklists/Visitors/SecurityLogs, Notification Center server read state & raw PDF viewer | **17 suites — PASS (0 FAIL)** + `tsc` & `vite build` PASS |
 | **5. Web Component / DOM Tests** *(mới — từ Prompt 2)* | Vitest + React Testing Library *(bổ sung sau)* | Render form, modal, RBAC menu, validation UX | Chưa có |
 | **6. E2E Scenarios** *(mới — hoàn thiện Prompt 10)* | Playwright | Luồng xuyên suốt cả 8 actor trên trình duyệt thật (desktop & mobile viewport) | Chưa có |
 | **7. Security / Migration Gates** | CI Step 9b, Step 11, secret scan, `npm audit` | Drift schema, ACL ít quyền, không lộ secret, zero-data-loss migration | Đang hoạt động trong `.github/workflows/ci.yml` |
@@ -100,9 +100,14 @@
 - **`SEC-01`:** Brute-force login / lockout không khóa chéo do attacker spam username; `reset-password` xóa lockout.
 - **`SEC-02`:** Rate limit áp dụng trên `/api/media/confirm`, `/api/media/access/*`, `/api/invoices*`, `/api/rooms`, `/api/residents`.
 - **`SEC-03`:** Xuất CSV trung hòa các giá trị bắt đầu bằng `=`, `+`, `-`, `@` (chống CSV Formula Injection).
-- **`NTF-01`:** Trạng thái đã đọc lưu trên `NotificationRead` đồng bộ chính xác giữa 2 phiên trình duyệt khác nhau.
-- **`NTF-02`:** Mỗi tab trình duyệt chỉ mở **1** kết nối Socket.IO duy nhất.
-- **`MED-01`:** Job `reconcileOrphanedMediaAssets()` dọn đúng asset xác nhận nhưng không gắn sau TTL và không chạm asset đã gắn `Ticket`.
+- **`NTF-01`:** Trạng thái đã đọc lưu trên `NotificationRead` đồng bộ chính xác giữa 2 phiên trình duyệt khác nhau (Suite 15 `P8-READ-1..5`).
+- **`NTF-02`:** Mỗi tab trình duyệt chỉ mở **1** kết nối Socket.IO duy nhất (`P3-RT-01`, `P8-WEB-1`).
+- **`MED-01`:** Job `reconcileOrphanedMediaAssets()` dọn đúng asset xác nhận nhưng không gắn sau TTL trên cả 7 purpose hỗ trợ (bảo vệ `announcements`, 6 FK + string URL refs, retryable `DELETE_FAILED`, dry-run mặc định + safety gate).
+- **Cập nhật Defect Register Prompt 8:**
+  - `DEF-06` (**ĐÃ XỬ LÝ**): Ký `allowed_formats`, xác minh metadata Cloudinary (`cloudName`, `public_id`, `resource_type`, `type`, raw PDF format inference), `Cache-Control: private, no-store`, CLI `job:media-cleanup` có retryable state machine & safety gate.
+  - `DEF-11` (**ĐÃ XỬ LÝ**): Xóa magic string `'TECHNICIAN'` / `'INTERNAL_CONTRACTS'` trên luồng mới; thống nhất `notification-audience.policy.ts` giữa REST, Activity, Socket.IO & Contract Reminders; lưu read state bền vững trên `NotificationRead`.
+  - `DEF-16` (**ĐÃ XỬ LÝ**): `activity.service.ts` dùng `targetRoomId` FK bất biến qua `buildNotificationAudienceWhere()`; đổi `roomNumber` giữ nguyên phạm vi nhận thông báo & activity của cư dân.
+  - `DEF-18` (**ĐÃ XỬ LÝ HOÀN TOÀN**): Phần advisory-lock key collision đã sửa từ **Prompt 3**; phần dọn định kỳ `IdempotencyRecord` (có grace period `IN_PROGRESS`) & `UserSession` (retention 30 ngày) hoàn tất ở **Prompt 8** qua `job:expired-records-cleanup`.
 
 ---
 

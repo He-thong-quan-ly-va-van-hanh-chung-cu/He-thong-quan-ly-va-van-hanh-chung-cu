@@ -214,3 +214,13 @@ Từ Prompt 7/10, `schema.prisma` có tổng cộng **50 bảng** (49 sequences,
 | `ChecklistRunItem` | `@@unique([checklistRunId, orderIndex])`, `ChecklistRunItem_valid_check` | 2 snapshot mục đều `PASS` |
 | `VisitorLog` | `visitorCode @unique`, `VisitorLog_valid_check` (không lưu CCCD/ảnh giấy tờ; `phone = null` ở dataset) | 1 lượt `CHECKED_OUT`, phòng chưa archive |
 | `SecurityLog` | `logNumber @unique`, `SecurityLog_valid_check` (append-only; `REVOKE UPDATE, DELETE, TRUNCATE`) | 2 bản ghi (`1 PATROL_CHECKPOINT`, `1 SHIFT_HANDOVER`) |
+
+---
+
+## 13. CẬP NHẬT PROMPT 8/10 (NOTIFICATION TARGET SCOPE, READ STATE & MEDIA CLEANUP)
+Từ Prompt 8/10, `schema.prisma` có tổng cộng **52 bảng** (51 sequences, 59 CHECK constraints, bổ sung `Feedback_repliedById_idx`, `UtilityReading_photoMediaAssetId_idx`, `SecurityLog_mediaAssetId_idx`, `IdempotencyRecord_state_expiresAt_idx`, `UserSession_revokedAt_idx`):
+
+- **`Notification`**: Bổ sung `targetScope` (`BUILDING`, `ROOM`, `DEPARTMENT`, `ROLE`, `USER`, `MULTI`, `UNRESOLVED_LEGACY`), `targetDepartment`, `targetRole`, `targetUserId`, `priority` (`LOW`, `NORMAL`, `HIGH`, `URGENT`), `entityType`, `entityId`, `targetPath`. Dataset (`notification.generator.ts`) **không còn ghi magic string `'TECHNICIAN'`** vào `targetRoom` (dùng `targetScope = 'DEPARTMENT'`, `targetDepartment = 'TECHNICAL'`, `targetRoom = null`).
+- **`NotificationAudience`**: Chuẩn hóa đa đối tượng nhận (`@@unique([notificationId, audienceKey])`, thay thế `'INTERNAL_CONTRACTS'`).
+- **`NotificationRead`**: Trạng thái đã đọc bền vững theo user trên PostgreSQL (`NotificationRead_exactly_one_target_check`, `@@unique([userId, notificationId])`, `@@unique([userId, activityKey])`).
+- **`MediaAsset`**: Bổ sung `assetId` và 6 trường vòng đời dọn mồ côi (`cleanupStatus`, `cleanupClaimedAt`, `cleanupClaimToken`, `cleanupAttempts`, `cleanupRetryAfter`, `cleanupLastError`); Dataset giữ nguyên **Zero-Asset Policy (`0` record)**.

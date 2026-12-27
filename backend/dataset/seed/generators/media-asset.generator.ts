@@ -101,8 +101,15 @@ export interface GeneratedMediaAsset {
   duration: number | null;
   uploaderId: number;
   ticketId: number | null;
+  assetId: number | null;
   isConfirmed: boolean;
   confirmedAt: Date | null;
+  cleanupStatus: 'AVAILABLE' | 'CLAIMED' | 'DELETE_FAILED' | 'PURGED';
+  cleanupClaimedAt: Date | null;
+  cleanupClaimToken: string | null;
+  cleanupAttempts: number;
+  cleanupRetryAfter: Date | null;
+  cleanupLastError: string | null;
   createdAt: Date;
   updatedAt: Date;
 }

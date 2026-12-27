@@ -11,6 +11,11 @@ Tài liệu này cung cấp quy trình chuẩn để một nhà phát triển m�
 - **Docker & Docker Compose**: Docker Desktop (Windows/macOS) hoặc Docker Engine (Linux) đang hoạt động.
 - **Git**: Để quản lý mã nguồn.
 
+> **Cập nhật Prompt 8/10 (Migration #7 — 52 bảng, 51 sequences, 59 CHECK constraints):**
+> - **Unit tests (25 suites):** `npm test` (bổ sung `npm run test:notification-audience`, `npm run test:expired-cleanup`).
+> - **Integration tests (15 suites PG16):** Bổ sung Suite 15/15 (`prompt08.integration.test.ts` — unified audience isolation, `NotificationRead` concurrency/cutoff/legacy import, Socket.IO cross-browser `notification:read` sync, `Feedback_repliedById_idx`, recoverable orphan cleanup & dual workers, expired `IdempotencyRecord`/`UserSession` cleanup).
+> - **CLI Scheduled Jobs (mặc định dry-run):** `npm run job:media-cleanup` (apply yêu cầu `--apply` + `ALLOW_MEDIA_CLEANUP_DELETE=true`), `npm run job:expired-records-cleanup` (apply yêu cầu `--apply` + `ALLOW_EXPIRED_RECORDS_CLEANUP=true`). Xem [docs/operations/SCHEDULED_JOBS.md](../docs/operations/SCHEDULED_JOBS.md).
+
 ---
 
 ## 2. Cài đặt Dependencies & Sinh Prisma Client

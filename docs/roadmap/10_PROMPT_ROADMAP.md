@@ -96,13 +96,9 @@ flowchart LR
   - UI `/operations/checklists`, `/operations/shifts`, `/security/visitors`, `/security/patrols` và nâng cấp Dashboard `SECURITY` / `OPERATIONS` / `RECEPTION`.
 - **Definition of Done:** Check-in/out khách, xác minh biển số xe, tuần tra & bàn giao ca, checklist khu vực chung chạy end-to-end theo đúng RBAC.
 
-### Prompt 8 — Server-Side Notification Center, Single Realtime Provider & Media Hardening
+### Prompt 8 — Server-Side Notification Center, Single Realtime Provider & Media Hardening *(ĐÃ TRIỂN KHAI — CHỜ CI PG 16)*
 - **Phụ thuộc:** Prompt 2, Prompt 3.
-- **Phạm vi (DB Migration #7):**
-  - Nâng cấp `Notification` (`targetScope`, `targetDepartment`, `priority`, `entityType`, `entityId`, `targetPath`) thay thế magic string `'TECHNICIAN'`; thêm `NotificationRead` lưu trạng thái đã đọc trên PostgreSQL; thêm index `Feedback.repliedById`.
-  - Sửa dứt điểm `DEF-11`, `DEF-16`: thống nhất quy tắc nhận thông báo cho `TECHNICAL`, dùng `targetRoomId` trong activity feed, **tái sử dụng `RealtimeProvider` (`web/src/utils/realtimeClient.ts` + `web/src/contexts/RealtimeContext.tsx`) đã xây dựng từ Prompt 3** để đồng bộ thêm thông báo (`NotificationRead`) — **tuyệt đối không tạo Socket.IO client thứ hai**.
-  - Sửa dứt điểm `DEF-06` & `DEF-18`: cấu hình upload constraints, lên lịch `reconcileOrphanedMediaAssets()` + dọn `IdempotencyRecord` và `UserSession` hết hạn định kỳ.
-- **Definition of Done:** Đọc thông báo đồng bộ giữa 2 trình duyệt khác nhau; chỉ 1 Socket.IO connection mỗi tab; orphan cleanup job có unit/integration tests.
+- **Trạng thái:** Đã triển khai Migration #7 `20261231000000_notification_read_media_hardening` (**52 bảng**, **51 sequences**, **59 CHECK constraints**, index `Feedback_repliedById_idx`), unified `notification-audience.policy.ts` (xóa magic string `TECHNICIAN`/`INTERNAL_CONTRACTS` trên REST, Activity, Socket.IO & Contract Reminders), `NotificationAudience`, `NotificationRead` (PostgreSQL read state, cross-browser sync qua singleton `RealtimeClient`, one-time legacy `localStorage` import), `activity.service.ts` dùng `targetRoomId` FK bất biến, gia cố Cloudinary (`MEDIA_PURPOSE_POLICIES`, `allowed_formats`, xác minh `cloudName`/`public_id`/`resource_type`/`type`/raw PDF, `Cache-Control: private, no-store`, chặn `media.view_all` bypass sensitive `SecurityLog`, chặn checklist cross-dept IDOR), recoverable orphan `media-cleanup.service.ts` (6 FK + string URL checks, `AVAILABLE`/`DELETE_FAILED`/stale `CLAIMED`, không flip `isConfirmed=false`, bảo vệ `announcements`, dry-run mặc định + safety gate), `expired-records-cleanup.service.ts` (`IdempotencyRecord` grace + `UserSession` 30d retention), CLI jobs `job:media-cleanup` & `job:expired-records-cleanup`, Suite 15/15 PG16, 17 web suites, 25 backend unit suites, 9 dataset suites.
 
 ### Prompt 9 — Reporting, Export, BQT Oversight, Unified Design System & PWA
 - **Phụ thuộc:** Prompt 4, Prompt 7, Prompt 8.

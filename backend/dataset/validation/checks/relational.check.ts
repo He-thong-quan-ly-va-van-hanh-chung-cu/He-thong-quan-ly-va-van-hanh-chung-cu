@@ -359,12 +359,14 @@ export function validateRelationalIntegrity(snapshot: DatasetSnapshot): CheckRes
       }
     }
 
-    if (n.targetRoom !== null && n.targetRoom !== 'TECHNICIAN') {
-      if (!roomNumberSet.has(n.targetRoom)) {
-        errors.push(
-          `Thông báo #${n.id} có targetRoom '${n.targetRoom}' không tồn tại trong danh sách số phòng căn hộ.`
-        );
-      }
+    if (n.targetRoom === 'TECHNICIAN' || n.targetRoom === 'INTERNAL_CONTRACTS') {
+      errors.push(
+        `Thông báo #${n.id} sử dụng magic string legacy '${n.targetRoom}' trong targetRoom.`
+      );
+    } else if (n.targetRoom !== null && !roomNumberSet.has(n.targetRoom)) {
+      errors.push(
+        `Thông báo #${n.id} có targetRoom '${n.targetRoom}' không tồn tại trong danh sách số phòng căn hộ.`
+      );
     }
   }
 

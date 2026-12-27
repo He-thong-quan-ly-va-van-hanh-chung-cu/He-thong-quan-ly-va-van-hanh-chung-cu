@@ -1,6 +1,6 @@
 # MA TRẬN PHÂN QUYỀN & MÔ HÌNH TỔ CHỨC (ROLE & PERMISSION MATRIX)
 
-> **Trạng thái hiện tại:** Đã hoàn tất **Prompt 2/10–6/10** và triển khai **Prompt 7/10** — tổng cộng **150 mã quyền** chuẩn hóa trong `Permission` (bổ sung **25 mã quyền Prompt 7**: `shifts.{view,manage,assign,check_in,check_out,handover,override_attendance}`, `checklists.{view,manage_templates,execute,review,reopen}`, `visitors.{view,register,approve,check_in,check_out,deny,view_contact,verify_vehicle}`, `security_logs.{view,create,review,resolve,view_sensitive}`). Không wildcard, không cấp quyền Prompt 7 cho `RESIDENT`, ẩn SĐT khách khi thiếu `visitors.view_contact`, ẩn nhật ký/minh chứng nhạy cảm khi thiếu `security_logs.view_sensitive`.
+> **Trạng thái hiện tại:** Đã hoàn tất **Prompt 2/10–7/10** và triển khai **Prompt 8/10** — giữ nguyên **150 mã quyền** ít đặc quyền (không wildcard, không thêm quyền mặc định vượt mức), bổ sung **unified `notification-audience.policy.ts`** dùng chung cho REST, Activity, Socket.IO và Contract Reminders (`BUILDING`, `ROOM`, `DEPARTMENT`, `ROLE`, `USER`, `MULTI`, `UNRESOLVED_LEGACY` fail-closed), server-side `NotificationRead` kiểm tra audience theo DB principal, và gia cố `media.view_all` không bypass `security_logs.view_sensitive`.
 > **Mục tiêu:** Chuyển đổi an toàn từ mô hình Role thô (`ADMIN`, `BQL`, `TECHNICIAN`, `RESIDENT`) sang mô hình **Tổ chức Ban quản lý đa bộ phận + Permission-based RBAC**, thực thi nghiêm ngặt ở Backend.
 
 ---

@@ -2,7 +2,7 @@
 
 > **Phiên bản baseline mã nguồn:** `e1a47a41a2e047310fd292256913807c53ee5841` (nhánh `main` / `Hiếu`, sau PR #37, #38, #39)
 > **Loại hệ thống:** Hệ thống quản lý và vận hành **một tòa nhà chung cư quy mô vừa** (Single-Building Operational Web Platform).
-> **Trạng thái tài liệu:** Đã hoàn tất **Prompt 1/10–6/10** và triển khai **Prompt 7/10** (**50 bảng** PostgreSQL, **49 sequences**, **55 CHECK constraints**, **150 mã quyền**, **40 mục menu**, **23** backend unit suites, **14** PG 16 integration suites, **16** web suites, **9** dataset suites).
+> **Trạng thái tài liệu:** Đã hoàn tất **Prompt 1/10–7/10** và triển khai **Prompt 8/10** (**52 bảng** PostgreSQL, **51 sequences**, **59 CHECK constraints**, **150 mã quyền**, **40 mục menu**, **25** backend unit suites, **15** PG 16 integration suites, **17** web suites, **9** dataset suites).
 > **Mục tiêu chất lượng nội bộ:** Hướng tới 9.5/10 theo tiêu chí kỹ thuật nội bộ (không phải điểm đánh giá chính thức bên ngoài).
 
 ---

@@ -140,6 +140,16 @@ async function main() {
 
     totalPassed += opsP7Result.passed;
     totalFailed += opsP7Result.failed;
+
+    // BƯỚC 2O: DYNAMIC IMPORT VÀ CHẠY NOTIFICATION CENTER, REALTIME READ SYNC, MEDIA & CLEANUP (PROMPT 8/10)
+    console.log('📦 BƯỚC 2O: Nạp và chạy phân hệ Prompt 8 (NotificationRead, Audience, Cleanup & Indexes)...');
+    const { runPrompt08IntegrationTests } = await import(
+      '../modules/notifications/prompt08.integration.test'
+    );
+    const p8Result = await runPrompt08IntegrationTests(prisma, tracker);
+
+    totalPassed += p8Result.passed;
+    totalFailed += p8Result.failed;
   } catch (testError: any) {
     console.error('❌ Ngoại lệ nghiêm trọng trong quá trình chạy test:', testError);
     totalFailed++;

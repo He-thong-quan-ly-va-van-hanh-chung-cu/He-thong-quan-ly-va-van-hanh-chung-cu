@@ -281,8 +281,8 @@ jobs:
             extra_seqs INT;
             inbound_members INT;
             outbound_members INT;
-            expected_tables TEXT[] := ARRAY['AccountingPeriod', 'Asset', 'AuditLog', 'Budget', 'BuildingConfig', 'BuildingDocument', 'ChecklistRun', 'ChecklistRunItem', 'ChecklistTemplate', 'ChecklistTemplateItem', 'Contract', 'ContractExpiryReminder', 'DepartmentPermission', 'EmergencyAlert', 'ExpenseVoucher', 'FeeTariff', 'Feedback', 'HouseholdMember', 'IdempotencyRecord', 'InventoryItem', 'Invoice', 'InvoiceAdjustment', 'InvoiceLineItem', 'MediaAsset', 'Notification', 'Payment', 'PaymentReversal', 'Permission', 'PreventiveMaintenancePlan', 'PreventiveMaintenanceRun', 'RolePermission', 'Room', 'SecurityLog', 'ShiftAssignment', 'ShiftSchedule', 'StaffProfile', 'StockTransaction', 'Ticket', 'TicketHistory', 'TicketQuote', 'TicketQuoteLine', 'User', 'UserPermissionOverride', 'UserSession', 'UtilityMeter', 'UtilityReading', 'Vehicle', 'Vendor', 'VisitorLog', 'WorkOrder'];
-            expected_seqs TEXT[] := ARRAY['AccountingPeriod_id_seq', 'Asset_id_seq', 'AuditLog_id_seq', 'Budget_id_seq', 'BuildingDocument_id_seq', 'ChecklistRunItem_id_seq', 'ChecklistRun_id_seq', 'ChecklistTemplateItem_id_seq', 'ChecklistTemplate_id_seq', 'ContractExpiryReminder_id_seq', 'Contract_id_seq', 'DepartmentPermission_id_seq', 'EmergencyAlert_id_seq', 'ExpenseVoucher_id_seq', 'FeeTariff_id_seq', 'Feedback_id_seq', 'HouseholdMember_id_seq', 'IdempotencyRecord_id_seq', 'InventoryItem_id_seq', 'InvoiceAdjustment_id_seq', 'InvoiceLineItem_id_seq', 'Invoice_id_seq', 'MediaAsset_id_seq', 'Notification_id_seq', 'PaymentReversal_id_seq', 'Payment_id_seq', 'Permission_id_seq', 'PreventiveMaintenancePlan_id_seq', 'PreventiveMaintenanceRun_id_seq', 'RolePermission_id_seq', 'Room_id_seq', 'SecurityLog_id_seq', 'ShiftAssignment_id_seq', 'ShiftSchedule_id_seq', 'StaffProfile_id_seq', 'StockTransaction_id_seq', 'TicketHistory_id_seq', 'TicketQuoteLine_id_seq', 'TicketQuote_id_seq', 'Ticket_id_seq', 'UserPermissionOverride_id_seq', 'UserSession_id_seq', 'User_id_seq', 'UtilityMeter_id_seq', 'UtilityReading_id_seq', 'Vehicle_id_seq', 'Vendor_id_seq', 'VisitorLog_id_seq', 'WorkOrder_id_seq'];
+            expected_tables TEXT[] := ARRAY['AccountingPeriod', 'Asset', 'AuditLog', 'Budget', 'BuildingConfig', 'BuildingDocument', 'ChecklistRun', 'ChecklistRunItem', 'ChecklistTemplate', 'ChecklistTemplateItem', 'Contract', 'ContractExpiryReminder', 'DepartmentPermission', 'EmergencyAlert', 'ExpenseVoucher', 'FeeTariff', 'Feedback', 'HouseholdMember', 'IdempotencyRecord', 'InventoryItem', 'Invoice', 'InvoiceAdjustment', 'InvoiceLineItem', 'MediaAsset', 'Notification', 'NotificationAudience', 'NotificationRead', 'Payment', 'PaymentReversal', 'Permission', 'PreventiveMaintenancePlan', 'PreventiveMaintenanceRun', 'RolePermission', 'Room', 'SecurityLog', 'ShiftAssignment', 'ShiftSchedule', 'StaffProfile', 'StockTransaction', 'Ticket', 'TicketHistory', 'TicketQuote', 'TicketQuoteLine', 'User', 'UserPermissionOverride', 'UserSession', 'UtilityMeter', 'UtilityReading', 'Vehicle', 'Vendor', 'VisitorLog', 'WorkOrder'];
+            expected_seqs TEXT[] := ARRAY['AccountingPeriod_id_seq', 'Asset_id_seq', 'AuditLog_id_seq', 'Budget_id_seq', 'BuildingDocument_id_seq', 'ChecklistRunItem_id_seq', 'ChecklistRun_id_seq', 'ChecklistTemplateItem_id_seq', 'ChecklistTemplate_id_seq', 'ContractExpiryReminder_id_seq', 'Contract_id_seq', 'DepartmentPermission_id_seq', 'EmergencyAlert_id_seq', 'ExpenseVoucher_id_seq', 'FeeTariff_id_seq', 'Feedback_id_seq', 'HouseholdMember_id_seq', 'IdempotencyRecord_id_seq', 'InventoryItem_id_seq', 'InvoiceAdjustment_id_seq', 'InvoiceLineItem_id_seq', 'Invoice_id_seq', 'MediaAsset_id_seq', 'NotificationAudience_id_seq', 'NotificationRead_id_seq', 'Notification_id_seq', 'PaymentReversal_id_seq', 'Payment_id_seq', 'Permission_id_seq', 'PreventiveMaintenancePlan_id_seq', 'PreventiveMaintenanceRun_id_seq', 'RolePermission_id_seq', 'Room_id_seq', 'SecurityLog_id_seq', 'ShiftAssignment_id_seq', 'ShiftSchedule_id_seq', 'StaffProfile_id_seq', 'StockTransaction_id_seq', 'TicketHistory_id_seq', 'TicketQuoteLine_id_seq', 'TicketQuote_id_seq', 'Ticket_id_seq', 'UserPermissionOverride_id_seq', 'UserSession_id_seq', 'User_id_seq', 'UtilityMeter_id_seq', 'UtilityReading_id_seq', 'Vehicle_id_seq', 'Vendor_id_seq', 'VisitorLog_id_seq', 'WorkOrder_id_seq'];
             expected_checks TEXT[] := ARRAY[
               'Room_area_positive_check',
               'Ticket_rating_range_check',
@@ -338,7 +338,11 @@ jobs:
               'ChecklistRun_valid_check',
               'ChecklistRunItem_valid_check',
               'VisitorLog_valid_check',
-              'SecurityLog_valid_check'
+              'SecurityLog_valid_check',
+              'Notification_targetScope_valid_check',
+              'NotificationAudience_valid_check',
+              'NotificationRead_exactly_one_target_check',
+              'MediaAsset_cleanup_valid_check'
             ];
             elem TEXT;
             tbl_owner TEXT;
@@ -435,8 +439,8 @@ jobs:
 
             -- 7. Application Tables catalog & privilege checks
             SELECT COUNT(*) INTO table_count FROM pg_tables WHERE schemaname = 'public' AND tablename = ANY(expected_tables);
-            IF table_count <> 50 THEN
-              RAISE EXCEPTION 'ACL CHECK FAILED: expected 50 application tables, found %', table_count;
+            IF table_count <> 52 THEN
+              RAISE EXCEPTION 'ACL CHECK FAILED: expected 52 application tables, found %', table_count;
             END IF;
 
             SELECT COUNT(*) INTO extra_tables
@@ -522,8 +526,8 @@ jobs:
 
             -- 8. Application Sequences catalog & privilege checks
             SELECT COUNT(*) INTO seq_count FROM pg_sequences WHERE schemaname = 'public' AND sequencename = ANY(expected_seqs);
-            IF seq_count <> 49 THEN
-              RAISE EXCEPTION 'ACL CHECK FAILED: expected 49 application sequences, found %', seq_count;
+            IF seq_count <> 51 THEN
+              RAISE EXCEPTION 'ACL CHECK FAILED: expected 51 application sequences, found %', seq_count;
             END IF;
 
             SELECT COUNT(*) INTO extra_seqs FROM pg_sequences WHERE schemaname = 'public' AND NOT (sequencename = ANY(expected_seqs));
@@ -561,6 +565,16 @@ jobs:
               AND c.conname = ANY(expected_checks);
             IF check_count <> array_length(expected_checks, 1) THEN
               RAISE EXCEPTION 'SCHEMA CHECK FAILED: expected % custom CHECK constraints in public schema, found %', array_length(expected_checks, 1), check_count;
+            END IF;
+
+            -- 9b. Verify Feedback_repliedById_idx exists (Prompt 8)
+            IF NOT EXISTS (
+              SELECT 1 FROM pg_indexes
+              WHERE schemaname = 'public'
+                AND tablename = 'Feedback'
+                AND indexname = 'Feedback_repliedById_idx'
+            ) THEN
+              RAISE EXCEPTION 'SCHEMA CHECK FAILED: missing index Feedback_repliedById_idx on public.Feedback';
             END IF;
 
             -- 10. Isolated Test Cleanup Role Assertions

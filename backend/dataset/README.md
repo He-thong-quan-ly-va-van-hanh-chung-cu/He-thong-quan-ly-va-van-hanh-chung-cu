@@ -3,7 +3,7 @@
 
 **Vị trí:** `backend/dataset/`
 **Công nghệ:** TypeScript, Prisma Client 5, Node.js 22.x / 24.x LTS (CI: Node 24), PostgreSQL 16, Bcryptjs
-**Trạng thái:** Đã triển khai & kiểm định (báo cáo In-Memory gần nhất lưu tại `reports/validation-report.json`, ngày `2026-11-16`)
+**Trạng thái:** Đã triển khai & kiểm định (Prompt 8/10: `notification.generator.ts` dùng `targetScope`/`targetDepartment`/`priority` chuẩn hóa, **loại bỏ hoàn toàn magic string `'TECHNICIAN'`**, `media-asset.generator.ts` bổ sung `assetId` & cleanup lifecycle fields; **9/9** dataset suites + **8/8** validation checks PASS).
 
 ---
 

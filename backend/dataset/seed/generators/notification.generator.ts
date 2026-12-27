@@ -6,13 +6,11 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
-import { Role, StaffDepartment } from '@prisma/client';
+import { NotificationPriority, NotificationTargetScope, Role, StaffDepartment } from '@prisma/client';
 import { DATASET_CONFIG } from '../../config/dataset.config';
 import { PRNG } from '../utils/random';
 import type { GeneratedRoom } from './room.generator';
 import type { GeneratedUser } from './user.generator';
-
-export const TECHNICIAN_NOTIFICATION_TARGET = 'TECHNICIAN';
 
 const TECHNICIAN_ANNOUNCEMENTS: ReferenceAnnouncementTemplate[] = [
   {
@@ -57,8 +55,16 @@ export interface GeneratedNotification {
   id: number;
   title: string;
   content: string;
+  targetScope: NotificationTargetScope;
   targetRoom: string | null;
   targetRoomId: number | null;
+  targetDepartment: StaffDepartment | null;
+  targetRole: Role | null;
+  targetUserId: number | null;
+  priority: NotificationPriority;
+  entityType: string | null;
+  entityId: string | null;
+  targetPath: string | null;
   authorId: number | null;
   createdAt: Date;
 }
@@ -172,35 +178,42 @@ export function generateNotifications(
     const notifId = i + 1;
 
     let authorId: number;
+    let targetScope: NotificationTargetScope = NotificationTargetScope.BUILDING;
     let targetRoom: string | null = null;
     let targetRoomId: number | null = null;
+    let targetDepartment: StaffDepartment | null = null;
+    let targetPath: string | null = '/notifications';
     let title: string;
     let content: string;
 
     if (i < techNotifCount) {
-      // Thông báo nội bộ từ BQL gửi riêng cho Ban Kỹ Thuật (BKT)
+      // Thông báo nội bộ từ BQL gửi riêng cho bộ phận Kỹ thuật (không dùng magic string TECHNICIAN)
       authorId = primaryBql.id;
-      targetRoom = TECHNICIAN_NOTIFICATION_TARGET;
+      targetScope = NotificationTargetScope.DEPARTMENT;
+      targetDepartment = StaffDepartment.TECHNICAL;
+      targetRoom = null;
       targetRoomId = null;
+      targetPath = '/technician/notifications';
       const techTpl = TECHNICIAN_ANNOUNCEMENTS[i % TECHNICIAN_ANNOUNCEMENTS.length];
       title = techTpl.title;
       content = techTpl.content;
     } else {
-      // 1. Người đăng thông báo: Thuộc BQL hoặc ADMIN (đa số BQL, có thể có Admin)
       const author = prng.pickOne(managers);
       authorId = author.id;
 
-      // 2. Quyết định phạm vi gửi: Thông báo chung toàn tòa (null) hoặc đích danh phòng (roomNumber + targetRoomId)
       const isRoomSpecific = prng.next() < roomSpecificRate;
 
       if (isRoomSpecific) {
-        // Lưu cả roomNumber (hiển thị) và targetRoomId (khóa ngoại bất biến)
         const targetRoomObj = prng.pickOne(rooms);
+        targetScope = NotificationTargetScope.ROOM;
         targetRoom = targetRoomObj.roomNumber;
         targetRoomId = targetRoomObj.id;
+        targetPath = '/resident/notifications';
       } else {
+        targetScope = NotificationTargetScope.BUILDING;
         targetRoom = null;
         targetRoomId = null;
+        targetPath = '/notifications';
       }
 
       // 3. Chọn nội dung thông báo từ reference data
@@ -227,8 +240,16 @@ export function generateNotifications(
       id: notifId,
       title,
       content,
+      targetScope,
       targetRoom,
       targetRoomId,
+      targetDepartment,
+      targetRole: null,
+      targetUserId: null,
+      priority: NotificationPriority.NORMAL,
+      entityType: 'Notification',
+      entityId: null,
+      targetPath,
       authorId,
       createdAt,
     });
