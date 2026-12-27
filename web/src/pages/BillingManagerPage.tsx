@@ -197,7 +197,7 @@ export const BillingManagerPage: React.FC = () => {
   const [adjBusy, setAdjBusy] = useState(false);
   const [adjError, setAdjError] = useState('');
 
-  // Void invoice modal (replaces window.prompt)
+  // Void invoice modal
   const [voidTargetInvoice, setVoidTargetInvoice] = useState<InvoiceItem | null>(null);
   const [voidReason, setVoidReason] = useState('');
   const [voidBusy, setVoidBusy] = useState(false);

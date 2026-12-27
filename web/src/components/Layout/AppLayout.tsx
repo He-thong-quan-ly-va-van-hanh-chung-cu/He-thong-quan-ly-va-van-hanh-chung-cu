@@ -2,6 +2,7 @@ import React, { Suspense, useEffect, useState } from 'react';
 import { Outlet, Navigate, Link, useLocation } from 'react-router-dom';
 import { Header } from './Header';
 import { Sidebar } from './Sidebar';
+import { OfflineBanner } from './OfflineBanner';
 import { useAuth } from '../../contexts/AuthContext';
 import { useRealtime } from '../../contexts/RealtimeContext';
 import { getActorTheme } from '../../constants/theme';
@@ -67,6 +68,7 @@ export const AppLayout: React.FC = () => {
             activeRole === 'RESIDENT' ? () => setIsResidentSettingsOpen(true) : undefined
           }
         />
+        <OfflineBanner />
         {activeRole !== 'RESIDENT' && activeEmergencies.length > 0 && (
           <div
             role="alert"
