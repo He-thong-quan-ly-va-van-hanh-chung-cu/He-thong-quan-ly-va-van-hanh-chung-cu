@@ -1,6 +1,6 @@
 # LỘ TRÌNH TRIỂN KHAI 10 PROMPT (10-PROMPT ROADMAP)
 
-> **Trạng thái hiện tại:** Đã hoàn tất **10/10 prompt** trên branch `Hiếu` (xem [`RELEASE_READINESS.md`](../quality/RELEASE_READINESS.md), [`SECURITY_AUDIT.md`](../security/SECURITY_AUDIT.md), [`BACKUP_RESTORE_RUNBOOK.md`](../operations/BACKUP_RESTORE_RUNBOOK.md), [`DEPLOYMENT_RUNBOOK.md`](../operations/DEPLOYMENT_RUNBOOK.md)). **Live SMTP:** `BLOCKED`/`CONFIGURED` do chưa cấp credentials thật. Không tạo Prompt 11.
+> **Trạng thái hiện tại:** Đã hoàn tất **10/10 prompt + gói bảo trì One-Pass Final Hardening** trên branch `Hiếu` (14 migrations incl. additive `WorkOrderStatus.FAILED`; xem [`RELEASE_READINESS.md`](../quality/RELEASE_READINESS.md), [`SECURITY_AUDIT.md`](../security/SECURITY_AUDIT.md), [`BACKUP_RESTORE_RUNBOOK.md`](../operations/BACKUP_RESTORE_RUNBOOK.md), [`DEPLOYMENT_RUNBOOK.md`](../operations/DEPLOYMENT_RUNBOOK.md)). **Live SMTP:** `BLOCKED`/`CONFIGURED` do chưa cấp credentials thật. Không tạo Prompt 11.
 > **Tổng số giai đoạn:** **10 prompt** tuần tự, phạm vi không trùng lặp, mỗi prompt có migration DB, API, UI, tests và kiểm tra GitHub Actions CI độc lập.
 
 ---

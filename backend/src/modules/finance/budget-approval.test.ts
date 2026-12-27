@@ -259,7 +259,7 @@ async function run() {
       prisma: monthly.db,
     });
     const mw = monthly.getLastAggregateWhere();
-    expect(mw.category === 'CLEANING' && mw.period === '2029-05', 'monthly scope filter exact');
+    expect(mw.category?.equals === 'CLEANING' && mw.category?.mode === 'insensitive' && mw.period === '2029-05', 'monthly scope filter exact');
     expect(
       Array.isArray(mw.status?.in) &&
         mw.status.in.length === 2 &&
@@ -279,13 +279,70 @@ async function run() {
       prisma: annual.db,
     });
     const aw = annual.getLastAggregateWhere();
-    expect(aw.category === 'CLEANING' && aw.period?.startsWith === '2029-', 'annual scope filter uses fiscalYear prefix');
+    expect(aw.category?.equals === 'CLEANING' && aw.category?.mode === 'insensitive' && aw.period?.startsWith === '2029-', 'annual scope filter uses fiscalYear prefix');
     expect(
       Array.isArray(aw.status?.in) &&
         aw.status.in.length === 2 &&
         aw.status.in.includes(ExpenseVoucherStatus.APPROVED) &&
         aw.status.in.includes(ExpenseVoucherStatus.PAID),
       'only APPROVED and PAID counted for annual'
+    );
+  });
+
+  await test('Annual budget excludes ONLY APPROVED monthly budgets (ignores DRAFT/PENDING/REJECTED) & normalizes category', async () => {
+    let lastWhere: any = null;
+    const db: any = {
+      $transaction: async (cb: any) => cb(db),
+      $queryRaw: async () => [{ locked: 1 }],
+      budget: {
+        findUnique: async ({ select }: any) =>
+          select
+            ? { id: 202, fiscalYear: 2029, period: 'ANNUAL', category: '  Maintenance  ' }
+            : {
+                id: 202,
+                fiscalYear: 2029,
+                period: 'ANNUAL',
+                category: '  Maintenance  ',
+                allocatedAmount: new Prisma.Decimal('100000000.00'),
+                approvedAmount: new Prisma.Decimal('0.00'),
+                status: BudgetStatus.PENDING_APPROVAL,
+                createdById: 10,
+              },
+        findMany: async ({ where }: any) => {
+          expect(where.status === BudgetStatus.APPROVED, 'monthly override lookup must filter status=APPROVED only');
+          expect(where.category?.equals === 'MAINTENANCE' && where.category?.mode === 'insensitive', 'normalized case-insensitive category');
+          return [{ period: '2029-04' }, { period: '2029-07' }];
+        },
+        update: async ({ data }: any) => ({
+          id: 202,
+          fiscalYear: 2029,
+          period: 'ANNUAL',
+          category: '  Maintenance  ',
+          ...data,
+        }),
+      },
+      expenseVoucher: {
+        aggregate: async ({ where }: any) => {
+          lastWhere = where;
+          return { _sum: { amount: new Prisma.Decimal('30000000.00') } };
+        },
+      },
+      auditLog: { create: async ({ data }: any) => ({ id: 1, ...data }) },
+    };
+
+    const out = await approveBudget({
+      id: 202,
+      user: { id: 20, role: Role.BQT, permissions: ['budgets.approve'] } as any,
+      auditCtx: { actorUserId: 20 },
+      prisma: db,
+    });
+    expect(out.status === BudgetStatus.APPROVED, 'annual budget approves cleanly');
+    expect(lastWhere.category?.equals === 'MAINTENANCE' && lastWhere.category?.mode === 'insensitive', 'aggregate normalizes category');
+    expect(
+      lastWhere.period?.startsWith === '2029-' &&
+        Array.isArray(lastWhere.period?.notIn) &&
+        lastWhere.period.notIn.join(',') === '2029-04,2029-07',
+      `expected notIn 2029-04,2029-07, got ${JSON.stringify(lastWhere.period)}`
     );
   });
 

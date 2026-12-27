@@ -11,6 +11,7 @@ import { sensitiveActionRateLimiter } from '../../common/middleware/rate-limit';
 import { buildAuditContextFromRequest, writeAuditLog } from '../audit/audit.service';
 import {
   getOrCreateBuildingConfig,
+  mergeApprovalThresholds,
   sanitizePublicBuildingConfig,
   validateBuildingConfigInput,
 } from './settings.service';
@@ -74,7 +75,6 @@ router.put(
       }
 
       const parsed = validation.parsed;
-      const before = await getOrCreateBuildingConfig();
       const changedSensitive =
         parsed.bankId !== undefined ||
         parsed.bankAccountNo !== undefined ||
@@ -85,6 +85,15 @@ router.put(
 
       const auditCtx = buildAuditContextFromRequest(req);
       const updated = await prisma.$transaction(async (tx) => {
+        if (typeof (tx as any).$queryRaw === 'function') {
+          await tx.$queryRaw`SELECT id FROM "BuildingConfig" WHERE id = 1 FOR UPDATE`;
+        }
+        const before = await getOrCreateBuildingConfig(tx);
+        const mergedThresholds =
+          parsed.approvalThresholds !== undefined
+            ? mergeApprovalThresholds(before.approvalThresholds, parsed.approvalThresholds)
+            : undefined;
+
         const nextConfig = await tx.buildingConfig.update({
           where: { id: 1 },
           data: {
@@ -103,8 +112,8 @@ router.put(
             ...(parsed.defaultSlaHours !== undefined
               ? { defaultSlaHours: parsed.defaultSlaHours === null ? Prisma.DbNull : (parsed.defaultSlaHours as Prisma.InputJsonValue) }
               : {}),
-            ...(parsed.approvalThresholds !== undefined
-              ? { approvalThresholds: parsed.approvalThresholds === null ? Prisma.DbNull : (parsed.approvalThresholds as Prisma.InputJsonValue) }
+            ...(mergedThresholds !== undefined
+              ? { approvalThresholds: mergedThresholds as Prisma.InputJsonValue }
               : {}),
             ...(parsed.allowPartialPayment !== undefined ? { allowPartialPayment: parsed.allowPartialPayment } : {}),
             ...(parsed.allowBillingNonOccupiedRooms !== undefined

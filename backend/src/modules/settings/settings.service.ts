@@ -6,6 +6,53 @@ import { Role } from '@prisma/client';
 import prisma from '../../database/prisma';
 import { userHasPermission } from '../rbac/rbac.service';
 
+export const NUMERIC_APPROVAL_THRESHOLD_KEYS = [
+  'expenseAdminMax',
+  'requireBqtAbove',
+  'invoiceBqtAbove',
+  'adjustmentBqtAbove',
+  'reversalBqtAbove',
+] as const;
+
+export const ALLOWED_APPROVAL_THRESHOLD_KEYS = new Set<string>([
+  ...NUMERIC_APPROVAL_THRESHOLD_KEYS,
+  'allowUnbudgetedExpenses',
+  'requireApprovedBudgetCategories',
+]);
+
+export const DEFAULT_APPROVAL_THRESHOLDS: Record<string, number> = {
+  expenseAdminMax: 5000000,
+  requireBqtAbove: 20000000,
+  invoiceBqtAbove: 20000000,
+  adjustmentBqtAbove: 5000000,
+  reversalBqtAbove: 5000000,
+};
+
+/**
+ * Gộp an toàn approvalThresholds hiện tại với bản vá từng phần:
+ *   - Các key bị bỏ qua trong patch được GIỮ NGUYÊN (không bao giờ bị xóa ngầm).
+ *   - Chỉ key mang giá trị null rõ ràng (sau khi validate confirmDisableThresholds=true) mới bị gỡ bỏ.
+ */
+export function mergeApprovalThresholds(
+  existing: unknown,
+  patch: Record<string, unknown>
+): Record<string, unknown> {
+  const base: Record<string, unknown> =
+    existing && typeof existing === 'object' && !Array.isArray(existing)
+      ? { ...(existing as Record<string, unknown>) }
+      : { ...DEFAULT_APPROVAL_THRESHOLDS };
+
+  for (const [k, v] of Object.entries(patch)) {
+    if (!ALLOWED_APPROVAL_THRESHOLD_KEYS.has(k)) continue;
+    if (v === null) {
+      delete base[k];
+    } else if (v !== undefined) {
+      base[k] = v;
+    }
+  }
+  return base;
+}
+
 export interface BuildingConfigValidationResult {
   isValid: boolean;
   errors: string[];
@@ -21,7 +68,7 @@ export interface BuildingConfigValidationResult {
     bankAccountNo?: string | null;
     bankAccountName?: string | null;
     defaultSlaHours?: Record<string, number> | null;
-    approvalThresholds?: Record<string, number> | null;
+    approvalThresholds?: Record<string, unknown>;
     allowPartialPayment?: boolean;
     allowBillingNonOccupiedRooms?: boolean;
   };
@@ -262,15 +309,65 @@ export function validateBuildingConfigInput(raw: any): BuildingConfigValidationR
   }
 
   if (raw.approvalThresholds !== undefined) {
-    if (raw.approvalThresholds === null) {
-      parsed.approvalThresholds = null;
-    } else if (typeof raw.approvalThresholds !== 'object' || Array.isArray(raw.approvalThresholds)) {
-      errors.push('Cấu hình ngưỡng phê duyệt không hợp lệ.');
+    if (
+      raw.approvalThresholds === null ||
+      typeof raw.approvalThresholds !== 'object' ||
+      Array.isArray(raw.approvalThresholds)
+    ) {
+      errors.push('approvalThresholds phải là JSON object hợp lệ (không chấp nhận null hoặc rỗng).');
     } else {
-      const cleanThresh: Record<string, number> = {};
-      for (const k of ['expenseAdminMax', 'requireBqtAbove', 'invoiceBqtAbove', 'adjustmentBqtAbove', 'reversalBqtAbove']) {
-        if (raw.approvalThresholds[k] !== undefined && raw.approvalThresholds[k] !== null && raw.approvalThresholds[k] !== '') {
-          const v = Number(raw.approvalThresholds[k]);
+      const providedKeys = Object.keys(raw.approvalThresholds);
+      if (providedKeys.length === 0) {
+        errors.push('approvalThresholds không được là object rỗng.');
+      }
+      const confirmDisable = raw.confirmDisableThresholds === true;
+      const cleanThresh: Record<string, unknown> = {};
+      for (const k of providedKeys) {
+        if (!ALLOWED_APPROVAL_THRESHOLD_KEYS.has(k)) {
+          errors.push(`Khóa approvalThresholds không hợp lệ: ${k}.`);
+          continue;
+        }
+        const val = raw.approvalThresholds[k];
+        if (k === 'allowUnbudgetedExpenses') {
+          if (typeof val !== 'boolean') {
+            errors.push('approvalThresholds.allowUnbudgetedExpenses phải là boolean.');
+          } else {
+            cleanThresh[k] = val;
+          }
+          continue;
+        }
+        if (k === 'requireApprovedBudgetCategories') {
+          if (val === null) {
+            if (!confirmDisable) {
+              errors.push('Xóa cấu hình requireApprovedBudgetCategories yêu cầu confirmDisableThresholds=true.');
+            } else {
+              cleanThresh[k] = null;
+            }
+          } else if (!Array.isArray(val) || val.length > 50) {
+            errors.push('requireApprovedBudgetCategories phải là mảng tối đa 50 danh mục.');
+          } else {
+            const normSet = new Set<string>();
+            for (const item of val) {
+              if (typeof item !== 'string' || !item.trim() || item.trim().length > 80) {
+                errors.push('Mỗi phần tử trong requireApprovedBudgetCategories phải là chuỗi 1–80 ký tự.');
+                break;
+              }
+              normSet.add(item.trim().replace(/\s+/g, ' ').toUpperCase());
+            }
+            cleanThresh[k] = Array.from(normSet);
+          }
+          continue;
+        }
+        if (val === null) {
+          if (!confirmDisable) {
+            errors.push(`Gỡ bỏ ngưỡng phê duyệt ${k} yêu cầu confirmDisableThresholds=true.`);
+          } else {
+            cleanThresh[k] = null;
+          }
+        } else if (val === undefined || val === '') {
+          errors.push(`Ngưỡng phê duyệt ${k} không được để chuỗi rỗng.`);
+        } else {
+          const v = Number(val);
           if (!Number.isFinite(v) || v < 0) {
             errors.push(`Ngưỡng phê duyệt ${k} phải >= 0.`);
           } else {
@@ -278,7 +375,9 @@ export function validateBuildingConfigInput(raw: any): BuildingConfigValidationR
           }
         }
       }
-      parsed.approvalThresholds = cleanThresh;
+      if (Object.keys(cleanThresh).length > 0) {
+        parsed.approvalThresholds = cleanThresh;
+      }
     }
   }
 

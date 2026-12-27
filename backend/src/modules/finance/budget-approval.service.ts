@@ -19,6 +19,11 @@ import { hasRequestPermission } from '../../common/middleware/auth';
 import { writeAuditLog } from '../audit/audit.service';
 import { lockBudgetScopeTx } from './expense-approval.service';
 import {
+  buildAnnualExpensePeriodFilter,
+  getApprovedMonthlyPeriodsForAnnualScope,
+  normalizeBudgetCategory,
+} from './budget-scope.util';
+import {
   assertMakerChecker,
   MAX_DECIMAL_12_2,
   parseStrictDecimal,
@@ -62,8 +67,9 @@ export async function approveBudget(input: ApproveBudgetInput) {
       throw new Error('NOT_FOUND: Không tìm thấy ngân sách.');
     }
 
-    // 2. Lấy advisory transaction lock dùng chung theo (fiscalYear + category)
-    await lockBudgetScopeTx(tx, initial.fiscalYear, initial.category);
+    // 2. Lấy advisory transaction lock dùng chung theo (fiscalYear + normalized category)
+    const initialCategoryKey = normalizeBudgetCategory(initial.category);
+    await lockBudgetScopeTx(tx, initial.fiscalYear, initialCategoryKey);
 
     // 3. Khóa dòng Budget bằng SELECT ... FOR UPDATE (sau advisory lock, đúng thứ tự với approveExpenseVoucher)
     if (typeof tx.$queryRaw === 'function') {
@@ -76,12 +82,11 @@ export async function approveBudget(input: ApproveBudgetInput) {
       throw new Error('NOT_FOUND: Không tìm thấy ngân sách.');
     }
 
-    const initialCatKey = String(initial.category || '').trim().toLowerCase();
-    const currentCatKey = String(existing.category || '').trim().toLowerCase();
+    const currentCategoryKey = normalizeBudgetCategory(existing.category);
     if (
       existing.fiscalYear !== initial.fiscalYear ||
       existing.period !== initial.period ||
-      currentCatKey !== initialCatKey
+      currentCategoryKey !== initialCategoryKey
     ) {
       throw new Error(
         'SCOPE_CHANGED: Thông tin kỳ hoặc danh mục ngân sách vừa thay đổi đồng thời. Vui lòng tải lại và thử lại.'
@@ -113,14 +118,21 @@ export async function approveBudget(input: ApproveBudgetInput) {
         : new Prisma.Decimal(existing.allocatedAmount).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
 
     // 5. Tính tổng chi phí đã cam kết (APPROVED + PAID) bằng PostgreSQL Decimal aggregate sau khi giữ khóa
-    const periodFilter: Prisma.StringFilter | string =
-      existing.period === 'ANNUAL'
-        ? { startsWith: `${existing.fiscalYear}-` }
-        : existing.period;
+    // Nếu là ANNUAL, loại trừ các tháng đã có ngân sách tháng APPROVED (không loại DRAFT/PENDING/REJECTED).
+    let periodFilter: Prisma.StringFilter | string = existing.period;
+    let excludedMonthlyPeriods: string[] = [];
+    if (existing.period === 'ANNUAL') {
+      excludedMonthlyPeriods = await getApprovedMonthlyPeriodsForAnnualScope(
+        tx,
+        existing.fiscalYear,
+        currentCategoryKey
+      );
+      periodFilter = buildAnnualExpensePeriodFilter(existing.fiscalYear, excludedMonthlyPeriods);
+    }
 
     const committedAgg = await tx.expenseVoucher.aggregate({
       where: {
-        category: existing.category,
+        category: { equals: currentCategoryKey, mode: 'insensitive' },
         period: periodFilter,
         status: { in: [ExpenseVoucherStatus.APPROVED, ExpenseVoucherStatus.PAID] },
       },
@@ -194,10 +206,12 @@ export async function approveBudget(input: ApproveBudgetInput) {
           fiscalYear: row.fiscalYear,
           period: row.period,
           category: row.category,
+          normalizedCategory: currentCategoryKey,
           status: row.status,
           approvedAmount: new Prisma.Decimal(row.approvedAmount).toFixed(2),
           committedAmount: committedAmount.toFixed(2),
           approvedById: row.approvedById,
+          ...(existing.period === 'ANNUAL' ? { excludedMonthlyPeriods } : {}),
           ...(overBudgetAudit ? overBudgetAudit : {}),
         },
       },

@@ -14,12 +14,14 @@ import {
 import {
   assertMakerChecker,
   assertPeriodOpen,
+  dateToPeriod,
   deriveInvoicePaymentStatus,
   isValidPeriod,
   parseStrictDecimal,
   roundVndHalfUp,
   summarizeInvoiceLineItems,
 } from './finance.policy';
+import { normalizeBudgetCategory, isCategoryBudgetRequired } from './budget-scope.util';
 import { verifyUtilityReadingMediaOwnership } from '../media/services/media-permission.service';
 
 let passCount = 0;
@@ -186,6 +188,22 @@ async function runTests() {
 
   // Quick check of unused enum import
   assert(Boolean(StaffDepartment.ACCOUNTING), 'StaffDepartment.ACCOUNTING enum available');
+
+  // 7. Timezone-aware dateToPeriod (Fix 8 — Asia/Ho_Chi_Minh default)
+  assert(dateToPeriod(new Date('2026-04-30T17:30:00.000Z')) === '2026-05', 'dateToPeriod: 00:30 ICT May 1 -> 2026-05');
+  assert(dateToPeriod(new Date('2026-04-30T23:59:00.000Z')) === '2026-05', 'dateToPeriod: 06:59 ICT May 1 -> 2026-05');
+  assert(dateToPeriod(new Date('2026-05-01T00:00:00.000Z')) === '2026-05', 'dateToPeriod: 07:00 ICT May 1 -> 2026-05');
+  assert(dateToPeriod(new Date('2026-05-31T16:59:59.000Z')) === '2026-05', 'dateToPeriod: 23:59:59 ICT May 31 -> 2026-05');
+  assert(dateToPeriod(new Date('2026-12-31T16:59:59.000Z')) === '2026-12', 'dateToPeriod: 23:59:59 ICT Dec 31 -> 2026-12');
+  assert(dateToPeriod(new Date('2026-12-31T17:30:00.000Z')) === '2027-01', 'dateToPeriod: 00:30 ICT Jan 1 -> 2027-01');
+  assert(dateToPeriod(new Date('2026-04-30T17:30:00.000Z'), 'UTC') === '2026-04', 'dateToPeriod: explicit UTC keeps 2026-04');
+
+  // 8. Category normalization & budget policy (Fix 6)
+  assert(normalizeBudgetCategory('  Maintenance  ') === 'MAINTENANCE', 'normalizeBudgetCategory trims & uppercases');
+  assert(normalizeBudgetCategory('utilities   power') === 'UTILITIES POWER', 'normalizeBudgetCategory collapses spaces');
+  assert(isCategoryBudgetRequired({ allowUnbudgetedExpenses: false }, 'ANYTHING') === true, 'allowUnbudgetedExpenses=false requires budget for all');
+  assert(isCategoryBudgetRequired({ requireApprovedBudgetCategories: ['maintenance'] }, 'MAINTENANCE') === true, 'requireApprovedBudgetCategories matches case-insensitively');
+  assert(isCategoryBudgetRequired({ requireApprovedBudgetCategories: ['SECURITY'] }, 'MAINTENANCE') === false, 'unlisted category not blocked when allowUnbudgetedExpenses unset');
 
   console.log(`\n======================================================`);
   console.log(`📊 TỔNG KẾT FINANCE UNIT TEST: ${passCount} ĐẠT | ${failCount} THẤT BẠI`);

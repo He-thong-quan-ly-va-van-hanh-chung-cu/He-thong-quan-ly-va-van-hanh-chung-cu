@@ -401,7 +401,7 @@ router.post('/:id/retire', requirePermissions('assets.retire'), async (req: Requ
         tx.workOrder.count({
           where: {
             assetId: id,
-            status: { in: [WorkOrderStatus.OPEN, WorkOrderStatus.ASSIGNED, WorkOrderStatus.IN_PROGRESS] },
+            status: { in: [WorkOrderStatus.OPEN, WorkOrderStatus.ASSIGNED, WorkOrderStatus.IN_PROGRESS, WorkOrderStatus.FAILED] },
           },
         }),
         tx.preventiveMaintenancePlan.count({

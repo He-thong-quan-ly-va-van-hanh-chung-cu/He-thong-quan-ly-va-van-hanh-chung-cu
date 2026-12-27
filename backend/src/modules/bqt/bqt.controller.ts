@@ -77,12 +77,15 @@ router.post(
       const id = parsePositiveInt(req.params.id);
       if (!id) return res.status(400).json({ success: false, data: null, message: 'Mã phiếu chi không hợp lệ.' });
       const allowOverBudget = req.body?.allowOverBudget === true;
+      const allowUnbudgeted = req.body?.allowUnbudgeted === true;
       const overBudgetReason =
         typeof req.body?.overBudgetReason === 'string'
           ? req.body.overBudgetReason
-          : typeof req.body?.reason === 'string'
-            ? req.body.reason
-            : null;
+          : typeof req.body?.unbudgetedReason === 'string'
+            ? req.body.unbudgetedReason
+            : typeof req.body?.reason === 'string'
+              ? req.body.reason
+              : null;
 
       const updated = await approveExpenseVoucher(
         id,
@@ -90,7 +93,8 @@ router.post(
         allowOverBudget,
         buildAuditContextFromRequest(req),
         prisma,
-        overBudgetReason
+        overBudgetReason,
+        allowUnbudgeted
       );
       return res.json({ success: true, data: updated, message: 'BQT đã phê duyệt phiếu chi thành công.' });
     } catch (err: any) {
@@ -104,7 +108,12 @@ router.post(
       ) {
         return res.status(403).json({ success: false, data: null, message: msg.split(':').slice(1).join(':').trim() });
       }
-      if (msg.startsWith('INVALID_STATE:') || msg.startsWith('PERIOD_LOCKED:') || msg.startsWith('BUDGET_EXCEEDED:')) {
+      if (
+        msg.startsWith('INVALID_STATE:') ||
+        msg.startsWith('PERIOD_LOCKED:') ||
+        msg.startsWith('BUDGET_EXCEEDED:') ||
+        msg.startsWith('BUDGET_REQUIRED:')
+      ) {
         return res.status(409).json({ success: false, data: null, message: msg.split(':').slice(1).join(':').trim() });
       }
       console.error('[BQT Approve Expense Error]:', sanitizeForLog(msg));

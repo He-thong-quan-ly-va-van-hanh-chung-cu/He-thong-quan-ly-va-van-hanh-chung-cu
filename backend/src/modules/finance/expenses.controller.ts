@@ -16,6 +16,7 @@ import {
 import prisma from '../../database/prisma';
 import {
   extractUser,
+  hasRequestPermission,
   requireAuth,
   requirePermissions,
 } from '../../common/middleware/auth';
@@ -26,11 +27,14 @@ import { buildAuditContextFromRequest, writeAuditLog } from '../audit/audit.serv
 import {
   assertPeriodOpen,
   dateToPeriod,
+  defaultDateForPeriod,
   isValidPeriod,
   MAX_DECIMAL_12_2,
   parseStrictDecimal,
+  resolveBuildingTimezone,
   roundVndHalfUp,
 } from './finance.policy';
+import { normalizeBudgetCategory } from './budget-scope.util';
 import {
   approveExpenseVoucher,
   lockExpenseRow,
@@ -65,7 +69,7 @@ router.get('/', requirePermissions('expenses.view'), async (req: Request, res: R
       where.status = req.query.status as ExpenseVoucherStatus;
     }
     if (typeof req.query.category === 'string' && req.query.category.trim()) {
-      where.category = req.query.category.trim();
+      where.category = { equals: normalizeBudgetCategory(req.query.category), mode: 'insensitive' };
     }
     if (req.query.vendorId) {
       const vid = parsePositiveInt(req.query.vendorId);
@@ -98,17 +102,78 @@ router.get('/', requirePermissions('expenses.view'), async (req: Request, res: R
 // POST /api/finance/expenses
 router.post('/', requirePermissions('expenses.create'), async (req: Request, res: Response) => {
   try {
-    const expenseDate = req.body?.expenseDate ? new Date(req.body.expenseDate) : new Date();
-    if (Number.isNaN(expenseDate.getTime())) {
-      return res.status(400).json({ success: false, data: null, message: 'Ngày chi (expenseDate) không hợp lệ.' });
+    const buildingTz = await resolveBuildingTimezone(prisma);
+    const hasExpenseDateInput = req.body?.expenseDate !== undefined && req.body?.expenseDate !== null && req.body?.expenseDate !== '';
+    const hasPeriodInput = typeof req.body?.period === 'string' && req.body.period.trim() !== '';
+
+    let expenseDate: Date;
+    let period: string;
+    if (hasExpenseDateInput) {
+      expenseDate = new Date(req.body.expenseDate);
+      if (Number.isNaN(expenseDate.getTime())) {
+        return res.status(400).json({ success: false, data: null, message: 'Ngày chi (expenseDate) không hợp lệ.' });
+      }
+      const derivedYear = Number(dateToPeriod(expenseDate, buildingTz).slice(0, 4));
+      if (derivedYear < 2000 || derivedYear > 2100) {
+        return res.status(400).json({ success: false, data: null, message: 'Năm phát sinh chi phí phải nằm trong khoảng 2000–2100.' });
+      }
+      period = hasPeriodInput ? req.body.period.trim() : dateToPeriod(expenseDate, buildingTz);
+    } else if (hasPeriodInput) {
+      period = req.body.period.trim();
+      if (!isValidPeriod(period)) {
+        return res.status(400).json({ success: false, data: null, message: 'Kỳ kế toán phải theo định dạng YYYY-MM.' });
+      }
+      const pYear = Number(period.slice(0, 4));
+      if (pYear < 2000 || pYear > 2100) {
+        return res.status(400).json({ success: false, data: null, message: 'Năm của kỳ kế toán phải nằm trong khoảng 2000–2100.' });
+      }
+      expenseDate = defaultDateForPeriod(period, buildingTz);
+    } else {
+      expenseDate = new Date();
+      period = dateToPeriod(expenseDate, buildingTz);
     }
-    const period = typeof req.body?.period === 'string' && req.body.period.trim()
-      ? req.body.period.trim()
-      : dateToPeriod(expenseDate);
+
     if (!isValidPeriod(period)) {
       return res.status(400).json({ success: false, data: null, message: 'Kỳ kế toán phải theo định dạng YYYY-MM.' });
     }
-    const category = typeof req.body?.category === 'string' ? req.body.category.trim() : '';
+    const targetPeriodYear = Number(period.slice(0, 4));
+    if (targetPeriodYear < 2000 || targetPeriodYear > 2100) {
+      return res.status(400).json({ success: false, data: null, message: 'Năm của kỳ kế toán phải nằm trong khoảng 2000–2100.' });
+    }
+
+    const derivedExpensePeriod = dateToPeriod(expenseDate, buildingTz);
+    const isCrossPeriod = hasExpenseDateInput && hasPeriodInput && period !== derivedExpensePeriod;
+    const allowCrossPeriodPosting = req.body?.allowCrossPeriodPosting === true;
+    const crossPeriodReason = typeof req.body?.crossPeriodReason === 'string' ? req.body.crossPeriodReason.trim() : '';
+
+    if (isCrossPeriod) {
+      if (!allowCrossPeriodPosting) {
+        return res.status(400).json({
+          success: false,
+          data: null,
+          message: `Kỳ hạch toán (${period}) không khớp kỳ phát sinh theo ngày chi (${derivedExpensePeriod}, múi giờ ${buildingTz}). Cần bật allowCrossPeriodPosting=true kèm quyền và lý do giải trình.`,
+        });
+      }
+      if (
+        !hasRequestPermission(req.user, 'finance.approve') &&
+        !hasRequestPermission(req.user, 'accounting_periods.reopen')
+      ) {
+        return res.status(403).json({
+          success: false,
+          data: null,
+          message: 'Bạn không có quyền hạch toán phiếu chi khác kỳ phát sinh (yêu cầu quyền finance.approve hoặc accounting_periods.reopen).',
+        });
+      }
+      if (crossPeriodReason.length < 5 || crossPeriodReason.length > 500) {
+        return res.status(400).json({
+          success: false,
+          data: null,
+          message: 'Hạch toán phiếu chi khác kỳ phát sinh bắt buộc nhập lý do giải trình (crossPeriodReason từ 5 đến 500 ký tự).',
+        });
+      }
+    }
+
+    const category = normalizeBudgetCategory(req.body?.category);
     const payeeName = typeof req.body?.payeeName === 'string' ? req.body.payeeName.trim().slice(0, 150) : null;
     const description = typeof req.body?.description === 'string' ? req.body.description.trim() : '';
     const rawAmount = parseStrictDecimal(req.body?.amount, 2);
@@ -144,6 +209,10 @@ router.post('/', requirePermissions('expenses.create'), async (req: Request, res
 
     const auditCtx = buildAuditContextFromRequest(req);
     const created = await prisma.$transaction(async (tx) => {
+      // Luôn kiểm tra cả kỳ phát sinh (expenseDate) lẫn kỳ hạch toán (period) — không được né kỳ LOCKED/CLOSED
+      if (derivedExpensePeriod !== period) {
+        await assertPeriodOpen(derivedExpensePeriod, tx);
+      }
       await assertPeriodOpen(period, tx);
       const voucherNumber = requestedVoucherNumber || generateVoucherNumber(period);
       const dup = await tx.expenseVoucher.findUnique({ where: { voucherNumber }, select: { id: true } });
@@ -209,16 +278,27 @@ router.post('/', requirePermissions('expenses.create'), async (req: Request, res
           action: 'EXPENSE_VOUCHER_CREATED',
           entityType: 'ExpenseVoucher',
           entityId: voucher.id,
-          severity: AuditSeverity.INFO,
+          severity: isCrossPeriod ? AuditSeverity.WARNING : AuditSeverity.INFO,
+          reason: isCrossPeriod ? crossPeriodReason : null,
           afterData: {
             id: voucher.id,
             voucherNumber,
+            expenseDate: expenseDate.toISOString(),
+            derivedExpensePeriod,
             period,
+            buildingTimezone: buildingTz,
             category,
             amount: amount.toFixed(2),
             status: voucher.status,
             vendorId: resolvedVendorId,
             contractId: resolvedContractId,
+            ...(isCrossPeriod
+              ? {
+                  crossPeriodPosting: true,
+                  crossPeriodReason,
+                  accountingPeriod: period,
+                }
+              : {}),
           },
         },
         tx
@@ -255,9 +335,72 @@ router.put('/:id', requirePermissions('expenses.create'), async (req: Request, r
         throw new Error(`INVALID_STATE: Chỉ được sửa phiếu chi ở trạng thái DRAFT (Hiện tại: ${existing.status}).`);
       }
 
+      const buildingTz = await resolveBuildingTimezone(tx);
       const data: Prisma.ExpenseVoucherUpdateInput = {};
+      let nextExpenseDate = existing.expenseDate;
+      let nextPeriod = existing.period;
+      let isCrossPeriodUpdate = false;
+      let crossPeriodReason = '';
+      let derivedNextPeriod = dateToPeriod(existing.expenseDate, buildingTz);
+
+      if (req.body?.expenseDate !== undefined || req.body?.period !== undefined) {
+        const hasNewDate = req.body?.expenseDate !== undefined && req.body?.expenseDate !== null && req.body?.expenseDate !== '';
+        const hasNewPeriod = typeof req.body?.period === 'string' && req.body.period.trim() !== '';
+
+        if (hasNewDate) {
+          const d = new Date(req.body.expenseDate);
+          if (Number.isNaN(d.getTime())) throw new Error('BAD_INPUT: Ngày chi (expenseDate) không hợp lệ.');
+          nextExpenseDate = d;
+        }
+        derivedNextPeriod = dateToPeriod(nextExpenseDate, buildingTz);
+        const derivedYear = Number(derivedNextPeriod.slice(0, 4));
+        if (derivedYear < 2000 || derivedYear > 2100) {
+          throw new Error('BAD_INPUT: Năm phát sinh chi phí phải nằm trong khoảng 2000–2100.');
+        }
+
+        if (hasNewPeriod) {
+          nextPeriod = req.body.period.trim();
+        } else if (hasNewDate) {
+          nextPeriod = derivedNextPeriod;
+        }
+        if (!isValidPeriod(nextPeriod)) throw new Error('BAD_INPUT: Kỳ kế toán phải theo định dạng YYYY-MM.');
+        const pYear = Number(nextPeriod.slice(0, 4));
+        if (pYear < 2000 || pYear > 2100) {
+          throw new Error('BAD_INPUT: Năm của kỳ kế toán phải nằm trong khoảng 2000–2100.');
+        }
+
+        if (derivedNextPeriod !== nextPeriod) {
+          await assertPeriodOpen(derivedNextPeriod, tx);
+        }
+        await assertPeriodOpen(nextPeriod, tx);
+
+        if (nextPeriod !== derivedNextPeriod) {
+          if (req.body?.allowCrossPeriodPosting !== true) {
+            throw new Error(
+              `BAD_INPUT: Kỳ hạch toán (${nextPeriod}) không khớp kỳ phát sinh theo ngày chi (${derivedNextPeriod}, múi giờ ${buildingTz}). Cần bật allowCrossPeriodPosting=true kèm quyền và lý do.`
+            );
+          }
+          if (
+            !hasRequestPermission(req.user, 'finance.approve') &&
+            !hasRequestPermission(req.user, 'accounting_periods.reopen')
+          ) {
+            throw new Error(
+              'CROSS_PERIOD_FORBIDDEN: Bạn không có quyền hạch toán phiếu chi khác kỳ phát sinh (yêu cầu quyền finance.approve hoặc accounting_periods.reopen).'
+            );
+          }
+          crossPeriodReason = typeof req.body?.crossPeriodReason === 'string' ? req.body.crossPeriodReason.trim() : '';
+          if (crossPeriodReason.length < 5 || crossPeriodReason.length > 500) {
+            throw new Error('BAD_INPUT: Hạch toán khác kỳ phát sinh bắt buộc nhập crossPeriodReason (5 đến 500 ký tự).');
+          }
+          isCrossPeriodUpdate = true;
+        }
+
+        if (hasNewDate) data.expenseDate = nextExpenseDate;
+        data.period = nextPeriod;
+      }
+
       if (req.body?.category !== undefined) {
-        const cat = String(req.body.category).trim();
+        const cat = normalizeBudgetCategory(req.body.category);
         if (!cat || cat.length > 80) throw new Error('BAD_INPUT: Danh mục chi không hợp lệ.');
         data.category = cat;
       }
@@ -290,9 +433,23 @@ router.put('/:id', requirePermissions('expenses.create'), async (req: Request, r
           action: 'EXPENSE_VOUCHER_UPDATED',
           entityType: 'ExpenseVoucher',
           entityId: id,
-          severity: AuditSeverity.INFO,
-          beforeData: { amount: existing.amount.toFixed(2), category: existing.category },
-          afterData: { amount: row.amount.toFixed(2), category: row.category },
+          severity: isCrossPeriodUpdate ? AuditSeverity.WARNING : AuditSeverity.INFO,
+          reason: isCrossPeriodUpdate ? crossPeriodReason : null,
+          beforeData: { amount: existing.amount.toFixed(2), category: existing.category, period: existing.period, expenseDate: existing.expenseDate.toISOString() },
+          afterData: {
+            amount: row.amount.toFixed(2),
+            category: row.category,
+            period: row.period,
+            expenseDate: row.expenseDate.toISOString(),
+            ...(isCrossPeriodUpdate
+              ? {
+                  crossPeriodPosting: true,
+                  derivedExpensePeriod: derivedNextPeriod,
+                  accountingPeriod: nextPeriod,
+                  crossPeriodReason,
+                }
+              : {}),
+          },
         },
         tx
       );
@@ -304,6 +461,7 @@ router.put('/:id', requirePermissions('expenses.create'), async (req: Request, r
     const msg = String(err?.message || '');
     if (msg.startsWith('NOT_FOUND:')) return res.status(404).json({ success: false, data: null, message: msg.slice(10).trim() });
     if (msg.startsWith('BAD_INPUT:')) return res.status(400).json({ success: false, data: null, message: msg.slice(10).trim() });
+    if (msg.startsWith('CROSS_PERIOD_FORBIDDEN:')) return res.status(403).json({ success: false, data: null, message: msg.slice(23).trim() });
     if (msg.startsWith('INVALID_STATE:') || msg.startsWith('PERIOD_LOCKED:')) {
       return res.status(409).json({ success: false, data: null, message: msg.split(':').slice(1).join(':').trim() });
     }
@@ -345,12 +503,15 @@ router.post('/:id/approve', requirePermissions('expenses.approve'), async (req: 
     const id = parsePositiveInt(req.params.id);
     if (!id) return res.status(400).json({ success: false, data: null, message: 'Mã phiếu chi không hợp lệ.' });
     const allowOverBudget = req.body?.allowOverBudget === true;
+    const allowUnbudgeted = req.body?.allowUnbudgeted === true;
     const overBudgetReason =
       typeof req.body?.overBudgetReason === 'string'
         ? req.body.overBudgetReason
-        : typeof req.body?.reason === 'string'
-          ? req.body.reason
-          : null;
+        : typeof req.body?.unbudgetedReason === 'string'
+          ? req.body.unbudgetedReason
+          : typeof req.body?.reason === 'string'
+            ? req.body.reason
+            : null;
 
     const auditCtx = buildAuditContextFromRequest(req);
     const updated = await approveExpenseVoucher(
@@ -359,7 +520,8 @@ router.post('/:id/approve', requirePermissions('expenses.approve'), async (req: 
       allowOverBudget,
       auditCtx,
       prisma,
-      overBudgetReason
+      overBudgetReason,
+      allowUnbudgeted
     );
 
     return res.json({ success: true, data: updated, message: 'Phê duyệt phiếu chi thành công.' });
@@ -374,7 +536,12 @@ router.post('/:id/approve', requirePermissions('expenses.approve'), async (req: 
     ) {
       return res.status(403).json({ success: false, data: null, message: msg.split(':').slice(1).join(':').trim() });
     }
-    if (msg.startsWith('INVALID_STATE:') || msg.startsWith('PERIOD_LOCKED:') || msg.startsWith('BUDGET_EXCEEDED:')) {
+    if (
+      msg.startsWith('INVALID_STATE:') ||
+      msg.startsWith('PERIOD_LOCKED:') ||
+      msg.startsWith('BUDGET_EXCEEDED:') ||
+      msg.startsWith('BUDGET_REQUIRED:')
+    ) {
       return res.status(409).json({ success: false, data: null, message: msg.split(':').slice(1).join(':').trim() });
     }
     console.error('[Approve Expense Error]:', sanitizeForLog(msg));

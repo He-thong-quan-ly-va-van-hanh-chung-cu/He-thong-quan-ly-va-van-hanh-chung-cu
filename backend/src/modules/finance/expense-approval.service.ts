@@ -22,6 +22,12 @@ import { writeAuditLog } from '../audit/audit.service';
 import { getOrCreateBuildingConfig } from '../settings/settings.service';
 import { NotificationService } from '../notifications/notifications.service';
 import { assertMakerChecker, assertPeriodOpen } from './finance.policy';
+import {
+  buildAnnualExpensePeriodFilter,
+  getApprovedMonthlyPeriodsForAnnualScope,
+  isCategoryBudgetRequired,
+  normalizeBudgetCategory,
+} from './budget-scope.util';
 
 export async function resolveServerExpenseBqtThreshold(tx: any): Promise<Prisma.Decimal | null> {
   const cfg = await getOrCreateBuildingConfig(tx);
@@ -45,7 +51,7 @@ export async function lockExpenseRow(tx: any, id: number): Promise<void> {
 // AND monthly budgets in the same category/year serialize cleanly without deadlock.
 export async function lockBudgetScopeTx(tx: any, fiscalYear: number, category: string): Promise<void> {
   if (typeof tx.$queryRaw === 'function') {
-    const scopeKey = `${fiscalYear}:${String(category || '').trim().toLowerCase()}`;
+    const scopeKey = `${fiscalYear}:${normalizeBudgetCategory(category).toLowerCase()}`;
     await tx.$queryRaw<Array<{ locked: number }>>`
       SELECT 1 AS locked
       FROM (
@@ -137,7 +143,8 @@ export async function approveExpenseVoucher(
   allowOverBudget: boolean,
   auditCtx: Record<string, any>,
   prisma: any = defaultPrisma,
-  overBudgetReason: string | null = null
+  overBudgetReason: string | null = null,
+  allowUnbudgeted: boolean = false
 ) {
   const updated = await prisma.$transaction(async (tx: any) => {
     await lockExpenseRow(tx, id);
@@ -170,17 +177,18 @@ export async function approveExpenseVoucher(
       dbClient: tx,
     });
 
-    // Khóa phạm vi ngân sách (fiscalYear + category) TRƯỚC khi đọc budget và aggregate số liệu
+    // Khóa phạm vi ngân sách (fiscalYear + normalized category) TRƯỚC khi đọc budget và aggregate số liệu
     const fiscalYear = Number(existing.period.slice(0, 4));
-    await lockBudgetScopeTx(tx, fiscalYear, existing.category);
+    const normalizedCategory = normalizeBudgetCategory(existing.category);
+    await lockBudgetScopeTx(tx, fiscalYear, normalizedCategory);
 
-    // Monthly budget ưu tiên; nếu không có mới dùng ANNUAL budget
+    // Monthly budget APPROVED ưu tiên; nếu không có mới dùng ANNUAL budget APPROVED
     const budget =
       (await tx.budget.findFirst({
         where: {
           fiscalYear,
           period: existing.period,
-          category: existing.category,
+          category: { equals: normalizedCategory, mode: 'insensitive' },
           status: BudgetStatus.APPROVED,
         },
       })) ||
@@ -188,7 +196,7 @@ export async function approveExpenseVoucher(
         where: {
           fiscalYear,
           period: 'ANNUAL',
-          category: existing.category,
+          category: { equals: normalizedCategory, mode: 'insensitive' },
           status: BudgetStatus.APPROVED,
         },
       }));
@@ -199,13 +207,25 @@ export async function approveExpenseVoucher(
 
     let budgetWarning: string | null = null;
     let overBudgetAudit: Record<string, unknown> | null = null;
+    let unbudgetedAudit: Record<string, unknown> | null = null;
     if (budget) {
+      let periodFilter: Prisma.StringFilter | string = existing.period;
+      let excludedMonthlyPeriods: string[] = [];
+      if (budget.period === 'ANNUAL') {
+        excludedMonthlyPeriods = await getApprovedMonthlyPeriodsForAnnualScope(
+          tx,
+          fiscalYear,
+          normalizedCategory
+        );
+        periodFilter = buildAnnualExpensePeriodFilter(fiscalYear, excludedMonthlyPeriods);
+      }
+
       const committedAgg = await tx.expenseVoucher.aggregate({
         where: {
           id: { not: id },
-          category: existing.category,
+          category: { equals: normalizedCategory, mode: 'insensitive' },
           status: { in: [ExpenseVoucherStatus.APPROVED, ExpenseVoucherStatus.PAID] },
-          period: budget.period === 'ANNUAL' ? { startsWith: `${fiscalYear}-` } : existing.period,
+          period: periodFilter,
         },
         _sum: { amount: true },
       });
@@ -213,7 +233,7 @@ export async function approveExpenseVoucher(
       const projected = used.plus(new Prisma.Decimal(existing.amount));
       const limit = new Prisma.Decimal(budget.approvedAmount);
       if (projected.gt(limit)) {
-        budgetWarning = `Vượt ngân sách hạng mục [${existing.category}] kỳ ${budget.period}: dự chi ${projected.toFixed(0)} / hạn mức ${limit.toFixed(0)} VND.`;
+        budgetWarning = `Vượt ngân sách hạng mục [${normalizedCategory}] kỳ ${budget.period}: dự chi ${projected.toFixed(0)} / hạn mức ${limit.toFixed(0)} VND.`;
         if (!allowOverBudget) {
           throw new Error(`BUDGET_EXCEEDED: ${budgetWarning}`);
         }
@@ -236,9 +256,46 @@ export async function approveExpenseVoucher(
           budgetId: budget.id,
           budgetPeriod: budget.period,
           budgetCategory: budget.category,
+          normalizedCategory,
           budgetLimit: limit.toFixed(2),
           budgetUsedBefore: used.toFixed(2),
           budgetProjectedAfter: projected.toFixed(2),
+          ...(budget.period === 'ANNUAL' ? { excludedMonthlyPeriods } : {}),
+        };
+      }
+    } else {
+      const cfg = await getOrCreateBuildingConfig(tx);
+      const thresholds = (cfg?.approvalThresholds || {}) as Record<string, unknown>;
+      const budgetRequired = isCategoryBudgetRequired(thresholds, normalizedCategory);
+      if (budgetRequired) {
+        if (!(allowUnbudgeted || allowOverBudget)) {
+          throw new Error(
+            `BUDGET_REQUIRED: Danh mục [${normalizedCategory}] kỳ ${existing.period} chưa có ngân sách APPROVED theo chính sách tòa nhà. Cần lập/duyệt ngân sách trước hoặc gửi allowUnbudgeted=true kèm lý do giải trình.`
+          );
+        }
+        if (!hasRequestPermission(user, 'budgets.approve')) {
+          throw new Error(
+            'BUDGET_OVERRIDE_FORBIDDEN: Bạn không có quyền phê duyệt chi phí ngoài ngân sách (yêu cầu quyền budgets.approve).'
+          );
+        }
+        const cleanReason = String(overBudgetReason || '').trim();
+        if (cleanReason.length < 5 || cleanReason.length > 500) {
+          throw new Error(
+            'BAD_INPUT: Phê duyệt chi phí chưa có ngân sách bắt buộc nhập lý do giải trình (5 đến 500 ký tự).'
+          );
+        }
+        unbudgetedAudit = {
+          budgetMatched: false,
+          unbudgetedOverride: true,
+          unbudgetedApprovedById: user.id,
+          unbudgetedReason: cleanReason,
+          normalizedCategory,
+        };
+      } else {
+        unbudgetedAudit = {
+          budgetMatched: false,
+          unbudgetedExpense: true,
+          normalizedCategory,
         };
       }
     }
@@ -252,22 +309,27 @@ export async function approveExpenseVoucher(
       },
     });
 
+    const isCritical = Boolean(overBudgetAudit || unbudgetedAudit?.unbudgetedOverride);
     await writeAuditLog(
       {
         ...auditCtx,
         action: 'EXPENSE_VOUCHER_APPROVED',
         entityType: 'ExpenseVoucher',
         entityId: id,
-        severity: overBudgetAudit ? AuditSeverity.CRITICAL : AuditSeverity.WARNING,
+        severity: isCritical ? AuditSeverity.CRITICAL : AuditSeverity.WARNING,
         reason: overBudgetAudit
-          ? `${String(overBudgetAudit.overBudgetReason)}`
-          : null,
+          ? String(overBudgetAudit.overBudgetReason)
+          : unbudgetedAudit?.unbudgetedOverride
+            ? String(unbudgetedAudit.unbudgetedReason)
+            : null,
         beforeData: { status: existing.status },
         afterData: {
           status: row.status,
           amount: new Prisma.Decimal(row.amount).toFixed(2),
           approvedById: row.approvedById,
+          normalizedCategory,
           ...(overBudgetAudit ? overBudgetAudit : {}),
+          ...(unbudgetedAudit ? unbudgetedAudit : {}),
         },
       },
       tx

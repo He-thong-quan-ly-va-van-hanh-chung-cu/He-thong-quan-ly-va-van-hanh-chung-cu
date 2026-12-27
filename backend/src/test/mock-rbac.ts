@@ -7,6 +7,11 @@
 
 import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
+import { Role, StaffDepartment } from '@prisma/client';
+import {
+  DEFAULT_DEPARTMENT_PERMISSIONS,
+  DEFAULT_ROLE_PERMISSIONS,
+} from '../modules/rbac/rbac.catalog';
 
 export interface MockSessionRecord {
   id: number;
@@ -91,10 +96,18 @@ export function installUnitTestRbacStubs(prisma: any): () => void {
   };
 
   if (prisma.rolePermission) {
-    prisma.rolePermission.findMany = async () => [];
+    prisma.rolePermission.findMany = async (args: any) => {
+      const role = args?.where?.role as Role | undefined;
+      if (!role || !DEFAULT_ROLE_PERMISSIONS[role]) return [];
+      return DEFAULT_ROLE_PERMISSIONS[role].map((key) => ({ permission: { key } }));
+    };
   }
   if (prisma.departmentPermission) {
-    prisma.departmentPermission.findMany = async () => [];
+    prisma.departmentPermission.findMany = async (args: any) => {
+      const dept = (args?.where?.department as StaffDepartment | undefined) ?? StaffDepartment.UNASSIGNED;
+      const keys = DEFAULT_DEPARTMENT_PERMISSIONS[dept] || DEFAULT_DEPARTMENT_PERMISSIONS.UNASSIGNED;
+      return keys.map((key) => ({ permission: { key } }));
+    };
   }
   if (prisma.userPermissionOverride) {
     prisma.userPermissionOverride.findMany = async () => [];

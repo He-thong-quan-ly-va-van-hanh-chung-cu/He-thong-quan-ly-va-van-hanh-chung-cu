@@ -22,7 +22,7 @@ import {
 } from '@prisma/client';
 import { writeAuditLog } from '../audit/audit.service';
 import { recordTicketHistory } from '../tickets/tickets.history';
-import { dateToPeriod } from '../finance/finance.policy';
+import { dateToPeriod, resolveBuildingTimezone } from '../finance/finance.policy';
 
 export interface CreateRepairInvoiceResult {
   created: boolean;
@@ -91,7 +91,8 @@ export async function createRepairInvoiceFromAcceptedQuoteTx(
   }
 
   const now = new Date();
-  const billingPeriod = dateToPeriod(now);
+  const buildingTimezone = await resolveBuildingTimezone(tx);
+  const billingPeriod = dateToPeriod(now, buildingTimezone);
   const dueDate = new Date(now.getTime() + 15 * 24 * 60 * 60 * 1000);
 
   const linesData = acceptedQuote.lines.map((ql: any) => ({

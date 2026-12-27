@@ -97,34 +97,58 @@ export async function resolveEffectivePermissions(
   if (role === Role.STAFF) {
     const dept = department ?? StaffDepartment.UNASSIGNED;
     if (typeof dbClient?.departmentPermission?.findMany === 'function') {
-      const rows = await dbClient.departmentPermission.findMany({
-        where: { department: dept },
-        include: { permission: { select: { key: true } } },
-      });
-      if (Array.isArray(rows) && rows.length > 0) {
-        basePermissions = rows
-          .map((r: any) => r?.permission?.key)
-          .filter((k: unknown): k is string => typeof k === 'string');
-      } else {
-        basePermissions = getFallbackBasePermissions(role, dept);
+      try {
+        const rows = await dbClient.departmentPermission.findMany({
+          where: { department: dept },
+          include: { permission: { select: { key: true } } },
+        });
+        if (Array.isArray(rows) && rows.length > 0) {
+          basePermissions = rows
+            .map((r: any) => r?.permission?.key)
+            .filter((k: unknown): k is string => typeof k === 'string');
+        } else {
+          // Fail-closed: DB thật tồn tại bảng nhưng trả rỗng -> KHÔNG tự cấp lại quyền mặc định
+          console.warn(
+            `[RBAC Fail-Closed] DepartmentPermission trả về rỗng cho department=${dept}. Không fallback về catalog tĩnh.`
+          );
+          basePermissions = [];
+        }
+      } catch (err: any) {
+        console.error(
+          `[RBAC Fail-Closed] Lỗi truy vấn DepartmentPermission cho department=${dept}: ${String(err?.message || err)}`
+        );
+        return { basePermissions: [], overrides: [], effectivePermissions: [] };
       }
     } else {
+      // Chỉ dùng fallback tĩnh khi mock/adapter không có bảng DepartmentPermission
       basePermissions = getFallbackBasePermissions(role, dept);
     }
   } else {
     if (typeof dbClient?.rolePermission?.findMany === 'function') {
-      const rows = await dbClient.rolePermission.findMany({
-        where: { role },
-        include: { permission: { select: { key: true } } },
-      });
-      if (Array.isArray(rows) && rows.length > 0) {
-        basePermissions = rows
-          .map((r: any) => r?.permission?.key)
-          .filter((k: unknown): k is string => typeof k === 'string');
-      } else {
-        basePermissions = getFallbackBasePermissions(role, null);
+      try {
+        const rows = await dbClient.rolePermission.findMany({
+          where: { role },
+          include: { permission: { select: { key: true } } },
+        });
+        if (Array.isArray(rows) && rows.length > 0) {
+          basePermissions = rows
+            .map((r: any) => r?.permission?.key)
+            .filter((k: unknown): k is string => typeof k === 'string');
+        } else {
+          // Fail-closed: DB thật tồn tại bảng nhưng trả rỗng -> KHÔNG tự cấp lại quyền mặc định
+          console.warn(
+            `[RBAC Fail-Closed] RolePermission trả về rỗng cho role=${role}. Không fallback về catalog tĩnh.`
+          );
+          basePermissions = [];
+        }
+      } catch (err: any) {
+        console.error(
+          `[RBAC Fail-Closed] Lỗi truy vấn RolePermission cho role=${role}: ${String(err?.message || err)}`
+        );
+        return { basePermissions: [], overrides: [], effectivePermissions: [] };
       }
     } else {
+      // Chỉ dùng fallback tĩnh khi mock/adapter không có bảng RolePermission
       basePermissions = getFallbackBasePermissions(role, null);
     }
   }
@@ -132,11 +156,19 @@ export async function resolveEffectivePermissions(
   const now = new Date();
   let rawOverrides: any[] = [];
   if (typeof dbClient?.userPermissionOverride?.findMany === 'function') {
-    rawOverrides = await dbClient.userPermissionOverride.findMany({
-      where: { userId },
-      include: { permission: { select: { key: true } } },
-      orderBy: { createdAt: 'desc' },
-    });
+    try {
+      rawOverrides = await dbClient.userPermissionOverride.findMany({
+        where: { userId },
+        include: { permission: { select: { key: true } } },
+        orderBy: { createdAt: 'desc' },
+      });
+    } catch (err: any) {
+      // Fail-closed: nếu không đọc được override (có thể chứa REVOKE), tuyệt đối không cấp quyền base
+      console.error(
+        `[RBAC Fail-Closed] Lỗi truy vấn UserPermissionOverride cho userId=${userId}: ${String(err?.message || err)}`
+      );
+      return { basePermissions: [], overrides: [], effectivePermissions: [] };
+    }
   }
 
   const overrides = rawOverrides.map((ov: any) => {

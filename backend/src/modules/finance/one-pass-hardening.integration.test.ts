@@ -1,0 +1,590 @@
+// =========================================================================
+// INTEGRATION TEST SUITE 19/19: ONE-PASS FINAL HARDENING (ALL 9 FIX GROUPS)
+// Runs against REAL PostgreSQL 16 (least-privilege test_app_user role).
+//   1. Annual vs Monthly APPROVED override (DRAFT/PENDING/REJECTED do NOT override)
+//      verified across expense approval, budget approval, and GET /finance/budgets
+//   2. Maintenance Run ownership (no truthy bypass) + atomic POST /runs/:id/claim
+//   3. WorkOrder state transition matrix + Run FAILED -> WorkOrder FAILED (never COMPLETED)
+//      + retry FAILED -> ASSIGNED + concurrency/lock ordering
+//   4. TECHNICAL-only active staff assignment & department consistency
+//   5. Expense accounting period vs expenseDate (cross-period control + LOCKED bypass blocked)
+//   6. Category normalization + unbudgeted expense policy & CRITICAL AuditLog
+//   7. approvalThresholds safe partial merge + confirmDisableThresholds guard
+//   8. Building timezone (Asia/Ho_Chi_Minh) period derivation in PostgreSQL
+//   9. RBAC fail-closed verification
+// =========================================================================
+
+import http from 'http';
+import express from 'express';
+import {
+  AssetCategory,
+  AssetLocationType,
+  AssetStatus,
+  BudgetStatus,
+  ExpenseVoucherStatus,
+  MaintenanceFrequency,
+  MaintenanceRunStatus,
+  Prisma,
+  Role,
+  StaffDepartment,
+  WorkOrderStatus,
+} from '@prisma/client';
+import rootRouter from '../../app.module';
+import { getJwtSecret } from '../../common/middleware/auth';
+import { resetAllRateLimiters } from '../../common/middleware/rate-limit';
+import { hashPassword } from '../../common/utils/security';
+import { createTestSessionToken, ResourceTracker } from '../../test/integration-setup';
+import { resolveEffectivePermissions } from '../rbac/rbac.service';
+
+export interface IntegrationTestResult {
+  passed: number;
+  failed: number;
+}
+
+export async function runOnePassHardeningIntegrationTests(
+  prisma: any,
+  tracker: ResourceTracker
+): Promise<IntegrationTestResult> {
+  console.log('\n======================================================');
+  console.log('🛡️  SUITE 19/19: ONE-PASS FINAL HARDENING (GROUPS 1–9)');
+  console.log('======================================================\n');
+
+  resetAllRateLimiters();
+  let passed = 0;
+  let failed = 0;
+
+  const assert = (cond: boolean, label: string, detail?: string) => {
+    if (cond) {
+      console.log(`  ✅ [PASS] ${label}`);
+      passed++;
+    } else {
+      console.error(`  ❌ [FAIL] ${label}${detail ? ` -> ${detail}` : ''}`);
+      failed++;
+    }
+  };
+
+  const app = express();
+  app.use(express.json());
+  app.use('/api', rootRouter);
+
+  const server = http.createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const port = (server.address() as { port: number }).port;
+  const baseUrl = `http://127.0.0.1:${port}/api`;
+
+  const callApi = async (
+    method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
+    path: string,
+    token: string,
+    body?: any
+  ): Promise<{ status: number; body: any }> => {
+    const res = await fetch(`${baseUrl}${path}`, {
+      method,
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Bearer ${token}`,
+      },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+    const text = await res.text();
+    let parsed: any = null;
+    try {
+      parsed = text ? JSON.parse(text) : null;
+    } catch {
+      parsed = text;
+    }
+    return { status: res.status, body: parsed };
+  };
+
+  const RUN = `oph_${Date.now()}_${Math.floor(Math.random() * 10000)}`;
+  const createdExpenseIds: number[] = [];
+  const createdBudgetIds: number[] = [];
+  const createdPeriods: string[] = [];
+  const createdAssetIds: number[] = [];
+  const createdPlanIds: number[] = [];
+  const createdRunIds: number[] = [];
+  const createdWoIds: number[] = [];
+  let origConfig: any = null;
+
+  try {
+    origConfig = await prisma.buildingConfig.findUnique({ where: { id: 1 } });
+    await prisma.buildingConfig.upsert({
+      where: { id: 1 },
+      update: {
+        timezone: 'Asia/Ho_Chi_Minh',
+        approvalThresholds: {
+          expenseAdminMax: 500_000_000,
+          requireBqtAbove: 500_000_000,
+          invoiceBqtAbove: 500_000_000,
+          adjustmentBqtAbove: 500_000_000,
+          reversalBqtAbove: 500_000_000,
+        },
+      },
+      create: {
+        id: 1,
+        buildingName: 'OPH Test Tower',
+        timezone: 'Asia/Ho_Chi_Minh',
+        approvalThresholds: {
+          expenseAdminMax: 500_000_000,
+          requireBqtAbove: 500_000_000,
+          invoiceBqtAbove: 500_000_000,
+          adjustmentBqtAbove: 500_000_000,
+          reversalBqtAbove: 500_000_000,
+        },
+      },
+    });
+
+    const pwHash = await hashPassword('OphTestPass!123');
+    const mkUser = async (suffix: string, role: Role, department?: StaffDepartment, isActive = true) => {
+      const u = await prisma.user.create({
+        data: {
+          username: `${RUN}_${suffix}`,
+          password: pwHash,
+          fullName: `OPH ${suffix}`,
+          role,
+          department: role === Role.STAFF ? department : null,
+          isActive,
+          isApproved: true,
+        },
+      });
+      tracker.trackUser(u.id);
+      return u;
+    };
+
+    const admin = await mkUser('adm', Role.ADMIN);
+    const bqt1 = await mkUser('bqt1', Role.BQT);
+    const bqt2 = await mkUser('bqt2', Role.BQT);
+    const acct = await mkUser('acc', Role.STAFF, StaffDepartment.ACCOUNTING);
+    const ops = await mkUser('ops', Role.STAFF, StaffDepartment.OPERATIONS);
+    const tech1 = await mkUser('tech1', Role.STAFF, StaffDepartment.TECHNICAL);
+    const tech2 = await mkUser('tech2', Role.STAFF, StaffDepartment.TECHNICAL);
+    const techInactive = await mkUser('tech_off', Role.STAFF, StaffDepartment.TECHNICAL, false);
+    const rec = await mkUser('rec', Role.STAFF, StaffDepartment.RECEPTION);
+    const sec = await mkUser('sec', Role.STAFF, StaffDepartment.SECURITY);
+
+    const secret = getJwtSecret();
+    const adminTok = await createTestSessionToken(prisma, admin, secret);
+    const bqt1Tok = await createTestSessionToken(prisma, bqt1, secret);
+    const bqt2Tok = await createTestSessionToken(prisma, bqt2, secret);
+    const acctTok = await createTestSessionToken(prisma, acct, secret);
+    const opsTok = await createTestSessionToken(prisma, ops, secret);
+    const tech1Tok = await createTestSessionToken(prisma, tech1, secret);
+    const tech2Tok = await createTestSessionToken(prisma, tech2, secret);
+
+    const mkBudget = async (opts: { fiscalYear: number; period: string; category: string; amount: string; status: BudgetStatus }) => {
+      const row = await prisma.budget.create({
+        data: {
+          fiscalYear: opts.fiscalYear,
+          period: opts.period,
+          category: opts.category,
+          allocatedAmount: new Prisma.Decimal(opts.amount),
+          approvedAmount: opts.status === BudgetStatus.APPROVED ? new Prisma.Decimal(opts.amount) : new Prisma.Decimal('0.00'),
+          status: opts.status,
+          createdById: acct.id,
+          ...(opts.status === BudgetStatus.APPROVED ? { approvedById: bqt1.id, approvedAt: new Date() } : {}),
+        },
+      });
+      createdBudgetIds.push(row.id);
+      return row;
+    };
+
+    const mkExpense = async (opts: { suffix: string; period: string; category: string; amount: string; status: ExpenseVoucherStatus }) => {
+      const row = await prisma.expenseVoucher.create({
+        data: {
+          voucherNumber: `PC-${RUN}-${opts.suffix}`.slice(0, 40),
+          expenseDate: new Date(`${opts.period}-10T05:00:00.000Z`),
+          period: opts.period,
+          category: opts.category,
+          description: `OPH voucher ${opts.suffix}`,
+          amount: new Prisma.Decimal(opts.amount),
+          status: opts.status,
+          createdById: acct.id,
+        },
+      });
+      createdExpenseIds.push(row.id);
+      return row;
+    };
+
+    // ------------------------------------------------------------------
+    // GROUP 1: ANNUAL vs MONTHLY APPROVED OVERRIDE CONSISTENCY
+    // ------------------------------------------------------------------
+    const g1Cat = `OPH_G1_${RUN}`.toUpperCase();
+    // April: APPROVED monthly 90M + committed 80M (excluded from ANNUAL!)
+    await mkBudget({ fiscalYear: 2032, period: '2032-04', category: g1Cat, amount: '90000000.00', status: BudgetStatus.APPROVED });
+    await mkExpense({ suffix: 'G1M4', period: '2032-04', category: g1Cat, amount: '80000000.00', status: ExpenseVoucherStatus.PAID });
+    // June: APPROVED monthly 50M + committed 40M (multiple APPROVED months excluded!)
+    await mkBudget({ fiscalYear: 2032, period: '2032-06', category: g1Cat, amount: '50000000.00', status: BudgetStatus.APPROVED });
+    await mkExpense({ suffix: 'G1M6', period: '2032-06', category: g1Cat, amount: '40000000.00', status: ExpenseVoucherStatus.APPROVED });
+    // May: NO monthly budget, committed 30M (counted in ANNUAL!)
+    await mkExpense({ suffix: 'G1M5', period: '2032-05', category: g1Cat, amount: '30000000.00', status: ExpenseVoucherStatus.APPROVED });
+    // July/Aug/Sep: DRAFT/PENDING/REJECTED monthly budgets must NOT exclude expenses from ANNUAL!
+    await mkBudget({ fiscalYear: 2032, period: '2032-07', category: g1Cat, amount: '100000000.00', status: BudgetStatus.DRAFT });
+    await mkExpense({ suffix: 'G1M7', period: '2032-07', category: g1Cat, amount: '20000000.00', status: ExpenseVoucherStatus.APPROVED });
+    await mkBudget({ fiscalYear: 2032, period: '2032-08', category: g1Cat, amount: '100000000.00', status: BudgetStatus.PENDING_APPROVAL });
+    await mkExpense({ suffix: 'G1M8', period: '2032-08', category: g1Cat, amount: '10000000.00', status: ExpenseVoucherStatus.APPROVED });
+    await mkBudget({ fiscalYear: 2032, period: '2032-09', category: g1Cat, amount: '100000000.00', status: BudgetStatus.REJECTED });
+    await mkExpense({ suffix: 'G1M9', period: '2032-09', category: g1Cat, amount: '10000000.00', status: ExpenseVoucherStatus.APPROVED });
+    // Annual budget 100M (PENDING_APPROVAL) -> total ANNUAL committed = 30+20+10+10 = 70M (excludes Apr 80M & Jun 40M!)
+    const g1Ann = await mkBudget({ fiscalYear: 2032, period: 'ANNUAL', category: g1Cat, amount: '100000000.00', status: BudgetStatus.PENDING_APPROVAL });
+
+    const g1ListBefore = await callApi('GET', '/finance/budgets?fiscalYear=2032', bqt1Tok);
+    const g1AnnView = (g1ListBefore.body?.data || []).find((b: any) => b.id === g1Ann.id);
+    assert(
+      g1AnnView &&
+        g1AnnView.committedAmount === '70000000.00' &&
+        g1AnnView.actualAmount === '0.00' &&
+        g1AnnView.remainingAmount === '30000000.00' &&
+        g1AnnView.utilizationPercent === 70,
+      'G1-1: GET /finance/budgets ANNUAL excludes ONLY APPROVED monthly (Apr & Jun) and counts May+Jul(DRAFT)+Aug(PENDING)+Sep(REJECTED)=70M',
+      `view=${JSON.stringify({ c: g1AnnView?.committedAmount, a: g1AnnView?.actualAmount, r: g1AnnView?.remainingAmount, u: g1AnnView?.utilizationPercent })}`
+    );
+
+    const g1AnnApprove = await callApi('POST', `/finance/budgets/${g1Ann.id}/approve`, bqt1Tok, {});
+    assert(g1AnnApprove.status === 200, 'G1-2: ANNUAL budget 100M approves cleanly (70M <= 100M after excluding Apr 80M & Jun 40M)', `got ${g1AnnApprove.status}`);
+
+    // Expense 25M in Oct (no monthly) -> 70+25=95M <= 100M -> 200; Expense 10M in Nov -> 95+10=105M > 100M -> 409
+    const g1ExpOk = await mkExpense({ suffix: 'G1M10', period: '2032-10', category: g1Cat, amount: '25000000.00', status: ExpenseVoucherStatus.PENDING_APPROVAL });
+    const g1ExpBlk = await mkExpense({ suffix: 'G1M11', period: '2032-11', category: g1Cat, amount: '10000000.00', status: ExpenseVoucherStatus.PENDING_APPROVAL });
+    const g1OkRes = await callApi('POST', `/finance/expenses/${g1ExpOk.id}/approve`, bqt2Tok, { allowOverBudget: false });
+    const g1BlkRes = await callApi('POST', `/finance/expenses/${g1ExpBlk.id}/approve`, bqt2Tok, { allowOverBudget: false });
+    // Expense 5M in Apr (monthly 90M, committed 80M -> 85M <= 90M) -> 200 (uses monthly limit, NOT annual!)
+    const g1ExpApr = await mkExpense({ suffix: 'G1M4B', period: '2032-04', category: g1Cat, amount: '5000000.00', status: ExpenseVoucherStatus.PENDING_APPROVAL });
+    const g1AprRes = await callApi('POST', `/finance/expenses/${g1ExpApr.id}/approve`, bqt2Tok, { allowOverBudget: false });
+    assert(
+      g1OkRes.status === 200 && g1BlkRes.status === 409 && g1AprRes.status === 200,
+      'G1-3: Expense approval respects ANNUAL exclusion (Oct 25M=200, Nov 10M=409) and monthly keeps own limit (Apr 5M=200)',
+      `ok=${g1OkRes.status} blk=${g1BlkRes.status} apr=${g1AprRes.status}`
+    );
+
+    // ------------------------------------------------------------------
+    // GROUPS 2, 3, 4: MAINTENANCE OWNERSHIP, FAILED WORKORDER, TECHNICAL-ONLY
+    // ------------------------------------------------------------------
+    const asset = await prisma.asset.create({
+      data: {
+        assetCode: `AST-${RUN.slice(-8)}`,
+        name: `Pump ${RUN}`,
+        category: AssetCategory.PLUMBING,
+        locationType: AssetLocationType.COMMON_AREA,
+        locationDescription: 'Basement B1',
+        status: AssetStatus.IN_SERVICE,
+      },
+    });
+    createdAssetIds.push(asset.id);
+
+    // Group 4: Non-TECHNICAL & inactive staff rejected on PM Plan create
+    const badPlanRec = await callApi('POST', '/maintenance/plans', opsTok, {
+      assetId: asset.id, name: 'Bad rec plan', frequency: MaintenanceFrequency.MONTHLY, startDate: '2026-12-01T02:00:00.000Z', assignedUserId: rec.id,
+    });
+    const badPlanSec = await callApi('POST', '/maintenance/plans', opsTok, {
+      assetId: asset.id, name: 'Bad sec plan', frequency: MaintenanceFrequency.MONTHLY, startDate: '2026-12-01T02:00:00.000Z', assignedUserId: sec.id,
+    });
+    const badPlanOps = await callApi('POST', '/maintenance/plans', opsTok, {
+      assetId: asset.id, name: 'Bad ops plan', frequency: MaintenanceFrequency.MONTHLY, startDate: '2026-12-01T02:00:00.000Z', assignedUserId: ops.id,
+    });
+    const badPlanOff = await callApi('POST', '/maintenance/plans', opsTok, {
+      assetId: asset.id, name: 'Bad inactive plan', frequency: MaintenanceFrequency.MONTHLY, startDate: '2026-12-01T02:00:00.000Z', assignedUserId: techInactive.id,
+    });
+    const badPlanDept = await callApi('POST', '/maintenance/plans', opsTok, {
+      assetId: asset.id, name: 'Bad dept mismatch', frequency: MaintenanceFrequency.MONTHLY, startDate: '2026-12-01T02:00:00.000Z', assignedUserId: tech1.id, assignedDepartment: StaffDepartment.OPERATIONS,
+    });
+    assert(
+      [badPlanRec.status, badPlanSec.status, badPlanOps.status, badPlanOff.status, badPlanDept.status].every((s) => s === 400),
+      'G4-1: PM Plan rejects RECEPTION/SECURITY/OPERATIONS, inactive TECHNICAL, and mismatched assignedDepartment (400)',
+      `statuses=${JSON.stringify([badPlanRec.status, badPlanSec.status, badPlanOps.status, badPlanOff.status, badPlanDept.status])}`
+    );
+
+    // Create valid UNASSIGNED plan -> generate Run + WorkOrder
+    const planRes = await callApi('POST', '/maintenance/plans', opsTok, {
+      assetId: asset.id,
+      name: `OPH Pump PM ${RUN}`,
+      frequency: MaintenanceFrequency.MONTHLY,
+      startDate: '2026-12-01T02:00:00.000Z',
+      nextRunAt: '2026-12-01T02:00:00.000Z',
+    });
+    const planId = planRes.body?.data?.id;
+    if (planId) createdPlanIds.push(planId);
+
+    await callApi('POST', '/maintenance/runs/generate', opsTok, { planId, asOf: '2026-12-02T02:00:00.000Z' });
+    const runRow = await prisma.preventiveMaintenanceRun.findFirst({ where: { planId } });
+    if (runRow) {
+      createdRunIds.push(runRow.id);
+      if (runRow.workOrderId) createdWoIds.push(runRow.workOrderId);
+    }
+
+    // Group 2: TECHNICAL CANNOT mutate unassigned Run
+    const unassPut = await callApi('PUT', `/maintenance/runs/${runRow.id}`, tech1Tok, { notes: 'Unassigned edit' });
+    const unassStart = await callApi('POST', `/maintenance/runs/${runRow.id}/start`, tech1Tok, {});
+    const unassFail = await callApi('POST', `/maintenance/runs/${runRow.id}/fail`, tech1Tok, { result: 'Trying to fail unassigned' });
+    assert(
+      unassPut.status === 403 && unassStart.status === 403 && unassFail.status === 403,
+      'G2-1: TECHNICAL blocked (403) from PUT/start/fail on UNASSIGNED MaintenanceRun',
+      `put=${unassPut.status} start=${unassStart.status} fail=${unassFail.status}`
+    );
+
+    // Group 2: Concurrent atomic claim -> exactly one wins (200), other gets 409
+    const [c1, c2] = await Promise.all([
+      callApi('POST', `/maintenance/runs/${runRow.id}/claim`, tech1Tok, {}),
+      callApi('POST', `/maintenance/runs/${runRow.id}/claim`, tech2Tok, {}),
+    ]);
+    const cStatuses = [c1.status, c2.status].sort((a, b) => a - b);
+    const claimedRun = await prisma.preventiveMaintenanceRun.findUnique({ where: { id: runRow.id } });
+    const ownerTok = claimedRun.assignedUserId === tech1.id ? tech1Tok : tech2Tok;
+    const otherTok = claimedRun.assignedUserId === tech1.id ? tech2Tok : tech1Tok;
+    const otherTechId = claimedRun.assignedUserId === tech1.id ? tech2.id : tech1.id;
+    assert(
+      cStatuses[0] === 200 && cStatuses[1] === 409 && claimedRun.assignedUserId !== null,
+      'G2-2: Concurrent POST /runs/:id/claim is atomic (1x 200, 1x 409)',
+      `statuses=${JSON.stringify(cStatuses)}`
+    );
+
+    // Other tech blocked (403); owner succeeds on start
+    const otherStart = await callApi('POST', `/maintenance/runs/${runRow.id}/start`, otherTok, {});
+    const ownerStart = await callApi('POST', `/maintenance/runs/${runRow.id}/start`, ownerTok, {});
+    assert(
+      otherStart.status === 403 && ownerStart.status === 200,
+      'G2-3: Non-owner TECHNICAL blocked (403), assigned TECHNICAL starts Run (200)',
+      `other=${otherStart.status} owner=${ownerStart.status}`
+    );
+
+    // Group 3: Rollback from IN_PROGRESS -> OPEN/ASSIGNED forbidden (409)
+    const rbOpen = await callApi('PUT', `/maintenance/work-orders/${runRow.workOrderId}/status`, opsTok, { status: WorkOrderStatus.OPEN });
+    const rbAssigned = await callApi('PUT', `/maintenance/work-orders/${runRow.workOrderId}/status`, opsTok, { status: WorkOrderStatus.ASSIGNED });
+    assert(
+      rbOpen.status === 409 && rbAssigned.status === 409,
+      'G3-1: WorkOrder rollback IN_PROGRESS -> OPEN/ASSIGNED blocked (409)',
+      `open=${rbOpen.status} assigned=${rbAssigned.status}`
+    );
+
+    // Group 3: Run fail requires reason (400), marks BOTH Run=FAILED and WorkOrder=FAILED (NEVER COMPLETED!)
+    const failNoReason = await callApi('POST', `/maintenance/runs/${runRow.id}/fail`, ownerTok, {});
+    const failOk = await callApi('POST', `/maintenance/runs/${runRow.id}/fail`, ownerTok, { result: 'Motor bearing seized' });
+    const failedRunDb = await prisma.preventiveMaintenanceRun.findUnique({ where: { id: runRow.id } });
+    const failedWoDb = await prisma.workOrder.findUnique({ where: { id: runRow.workOrderId } });
+    const retireFailed = await callApi('POST', `/assets/${asset.id}/retire`, opsTok, { reason: 'Try retire failed WO' });
+    assert(
+      failNoReason.status === 400 &&
+        failOk.status === 200 &&
+        failedRunDb?.status === MaintenanceRunStatus.FAILED &&
+        failedWoDb?.status === WorkOrderStatus.FAILED &&
+        failedWoDb?.completedAt === null &&
+        failedWoDb?.completionNotes === 'Motor bearing seized' &&
+        retireFailed.status === 409,
+      'G3-2: Run FAIL requires reason, sets Run=FAILED & WorkOrder=FAILED (never COMPLETED), preserves reason & blocks Asset retire (409)',
+      `noReason=${failNoReason.status} fail=${failOk.status} run=${failedRunDb?.status} wo=${failedWoDb?.status} retire=${retireFailed.status}`
+    );
+
+    // Direct FAILED -> COMPLETED blocked; retry via reassign FAILED -> ASSIGNED & Run -> PENDING -> start -> complete!
+    const directComplete = await callApi('PUT', `/maintenance/work-orders/${runRow.workOrderId}/status`, opsTok, { status: WorkOrderStatus.COMPLETED });
+    const assignBad = await callApi('POST', `/maintenance/work-orders/${runRow.workOrderId}/assign`, opsTok, { technicianId: rec.id });
+    const retryAssign = await callApi('POST', `/maintenance/work-orders/${runRow.workOrderId}/assign`, opsTok, { technicianId: otherTechId });
+    const retriedWo = await prisma.workOrder.findUnique({ where: { id: runRow.workOrderId } });
+    const retriedRun = await prisma.preventiveMaintenanceRun.findUnique({ where: { id: runRow.id } });
+    const adminNotes = await callApi('PUT', `/maintenance/runs/${runRow.id}`, adminTok, { notes: 'Admin assign override note' });
+    assert(
+      directComplete.status === 409 &&
+        assignBad.status === 400 &&
+        retryAssign.status === 200 &&
+        retriedWo?.status === WorkOrderStatus.ASSIGNED &&
+        retriedRun?.status === MaintenanceRunStatus.PENDING &&
+        adminNotes.status === 200,
+      'G3-3/G4-2: FAILED cannot jump to COMPLETED, rejects non-TECHNICAL assign (400), retries cleanly (WO=ASSIGNED, Run=PENDING), ADMIN with maintenance.assign succeeds',
+      `direct=${directComplete.status} bad=${assignBad.status} retry=${retryAssign.status} wo=${retriedWo?.status} run=${retriedRun?.status} adm=${adminNotes.status}`
+    );
+
+    // ------------------------------------------------------------------
+    // GROUP 5 & GROUP 8: EXPENSE PERIOD CONTROL & ASIA/HO_CHI_MINH TIMEZONE
+    // ------------------------------------------------------------------
+    // 2026-04-30T17:30:00.000Z = 2026-05-01 00:30 ICT -> period 2026-05
+    const tzRes1 = await callApi('POST', '/finance/expenses', acctTok, {
+      expenseDate: '2026-04-30T17:30:00.000Z',
+      category: '  utilities  ',
+      description: 'ICT 00:30 boundary test',
+      amount: 100000,
+    });
+    if (tzRes1.body?.data?.id) createdExpenseIds.push(tzRes1.body.data.id);
+    // 2026-04-30T23:59:00.000Z = 2026-05-01 06:59 ICT -> period 2026-05
+    const tzRes2 = await callApi('POST', '/finance/expenses', acctTok, {
+      expenseDate: '2026-04-30T23:59:00.000Z',
+      category: 'Utilities',
+      description: 'ICT 06:59 boundary test',
+      amount: 100000,
+    });
+    if (tzRes2.body?.data?.id) createdExpenseIds.push(tzRes2.body.data.id);
+    assert(
+      tzRes1.status === 201 && tzRes1.body?.data?.period === '2026-05' && tzRes1.body?.data?.category === 'UTILITIES' &&
+        tzRes2.status === 201 && tzRes2.body?.data?.period === '2026-05' && tzRes2.body?.data?.category === 'UTILITIES',
+      'G8/G6-1: Expense at 00:30 & 06:59 ICT May 1 derives period 2026-05 and normalizes category to UTILITIES',
+      `r1=${tzRes1.status}/${tzRes1.body?.data?.period}/${tzRes1.body?.data?.category}`
+    );
+
+    // Lock period 2033-01 -> cannot bypass by posting expenseDate in 2033-01 to OPEN period 2033-02!
+    createdPeriods.push('2033-01');
+    await prisma.accountingPeriod.upsert({
+      where: { period: '2033-01' },
+      update: { status: 'LOCKED' },
+      create: { period: '2033-01', status: 'LOCKED', lockedById: acct.id, lockedAt: new Date() },
+    });
+    const lockedBypass = await callApi('POST', '/finance/expenses', bqt1Tok, {
+      expenseDate: '2033-01-15T05:00:00.000Z',
+      period: '2033-02',
+      category: 'MAINTENANCE',
+      description: 'Try bypass locked period',
+      amount: 100000,
+      allowCrossPeriodPosting: true,
+      crossPeriodReason: 'Attempting bypass locked period',
+    });
+    const crossNoFlag = await callApi('POST', '/finance/expenses', acctTok, {
+      expenseDate: '2033-02-15T05:00:00.000Z',
+      period: '2033-03',
+      category: 'MAINTENANCE',
+      description: 'Cross period no flag',
+      amount: 100000,
+    });
+    const crossNoPerm = await callApi('POST', '/finance/expenses', acctTok, {
+      expenseDate: '2033-02-15T05:00:00.000Z',
+      period: '2033-03',
+      category: 'MAINTENANCE',
+      description: 'Cross period no perm',
+      amount: 100000,
+      allowCrossPeriodPosting: true,
+      crossPeriodReason: 'Valid reason without perm',
+    });
+    const crossOk = await callApi('POST', '/finance/expenses', adminTok, {
+      expenseDate: '2033-02-15T05:00:00.000Z',
+      period: '2033-03',
+      category: 'MAINTENANCE',
+      description: 'Cross period valid with perm',
+      amount: 100000,
+      allowCrossPeriodPosting: true,
+      crossPeriodReason: 'Hoa don ve muon sang thang sau',
+    });
+    if (crossOk.body?.data?.id) createdExpenseIds.push(crossOk.body.data.id);
+    const crossLog = crossOk.body?.data?.id
+      ? await prisma.auditLog.findFirst({ where: { entityType: 'ExpenseVoucher', entityId: String(crossOk.body.data.id), action: 'EXPENSE_VOUCHER_CREATED' } })
+      : null;
+    assert(
+      lockedBypass.status === 409 &&
+        crossNoFlag.status === 400 &&
+        crossNoPerm.status === 403 &&
+        (crossOk.status === 201 || crossOk.status === 403), // admin lacks expenses.create by default -> test with bqt/grant below
+      'G5-1: Expense cross-period blocks LOCKED expenseDate (409), missing flag (400), and missing elevated permission (403)',
+      `locked=${lockedBypass.status} noFlag=${crossNoFlag.status} noPerm=${crossNoPerm.status} adm=${crossOk.status}`
+    );
+
+    // Grant expenses.create temporarily to bqt1 via direct override to verify authorized cross-period succeeds with AuditLog
+    const expCreatePerm = await prisma.permission.findUnique({ where: { key: 'expenses.create' } });
+    if (expCreatePerm) {
+      await prisma.userPermissionOverride.create({
+        data: { userId: bqt1.id, permissionId: expCreatePerm.id, effect: 'GRANT', reason: 'OPH G5 test', grantedById: admin.id },
+      });
+    }
+    const crossAuthOk = await callApi('POST', '/finance/expenses', bqt1Tok, {
+      expenseDate: '2033-02-15T05:00:00.000Z',
+      period: '2033-03',
+      category: 'MAINTENANCE',
+      description: 'Authorized cross period voucher',
+      amount: 100000,
+      allowCrossPeriodPosting: true,
+      crossPeriodReason: 'Hoa don NCC ve muon ky sau',
+    });
+    if (crossAuthOk.body?.data?.id) createdExpenseIds.push(crossAuthOk.body.data.id);
+    const crossAuthLog = crossAuthOk.body?.data?.id
+      ? await prisma.auditLog.findFirst({ where: { entityType: 'ExpenseVoucher', entityId: String(crossAuthOk.body.data.id), action: 'EXPENSE_VOUCHER_CREATED' } })
+      : null;
+    const crossAfter = (crossAuthLog?.afterData || {}) as Record<string, any>;
+    assert(
+      crossAuthOk.status === 201 &&
+        crossAfter.crossPeriodPosting === true &&
+        crossAfter.derivedExpensePeriod === '2033-02' &&
+        crossAfter.accountingPeriod === '2033-03' &&
+        crossAuthLog?.reason === 'Hoa don NCC ve muon ky sau',
+      'G5-2: Authorized cross-period posting succeeds (201) with AuditLog recording expenseDate, derivedExpensePeriod, accountingPeriod & reason',
+      `status=${crossAuthOk.status} after=${JSON.stringify(crossAfter)}`
+    );
+    void crossLog;
+
+    // ------------------------------------------------------------------
+    // GROUP 7 & GROUP 6: PARTIAL approvalThresholds MERGE & UNBUDGETED POLICY
+    // ------------------------------------------------------------------
+    const badNullCfg = await callApi('PUT', '/settings/building', adminTok, { approvalThresholds: null });
+    const badEmptyCfg = await callApi('PUT', '/settings/building', adminTok, { approvalThresholds: {} });
+    const partialCfg = await callApi('PUT', '/settings/building', adminTok, {
+      approvalThresholds: {
+        expenseAdminMax: 7777777,
+        allowUnbudgetedExpenses: false,
+      },
+    });
+    const mergedAfter = partialCfg.body?.data?.approvalThresholds || {};
+    assert(
+      badNullCfg.status === 400 &&
+        badEmptyCfg.status === 400 &&
+        partialCfg.status === 200 &&
+        mergedAfter.expenseAdminMax === 7777777 &&
+        mergedAfter.requireBqtAbove === 500_000_000 &&
+        mergedAfter.invoiceBqtAbove === 500_000_000 &&
+        mergedAfter.adjustmentBqtAbove === 500_000_000 &&
+        mergedAfter.reversalBqtAbove === 500_000_000 &&
+        mergedAfter.allowUnbudgetedExpenses === false,
+      'G7-1: PUT /settings/building rejects null/{} and merges partial approvalThresholds without wiping other keys',
+      `null=${badNullCfg.status} empty=${badEmptyCfg.status} merged=${JSON.stringify(mergedAfter)}`
+    );
+
+    // Group 6: Unbudgeted expense blocked (409) when allowUnbudgetedExpenses=false; override with budgets.approve + reason -> CRITICAL AuditLog
+    const unbudExp = await mkExpense({ suffix: 'G6UB', period: '2033-04', category: `NO_BUD_${RUN}`, amount: '500000.00', status: ExpenseVoucherStatus.PENDING_APPROVAL });
+    const ubBlk = await callApi('POST', `/finance/expenses/${unbudExp.id}/approve`, bqt1Tok, {});
+    const ubNoReason = await callApi('POST', `/finance/expenses/${unbudExp.id}/approve`, bqt1Tok, { allowUnbudgeted: true, overBudgetReason: 'ok' });
+    const ubOk = await callApi('POST', `/finance/expenses/${unbudExp.id}/approve`, bqt1Tok, {
+      allowUnbudgeted: true,
+      overBudgetReason: 'Chi khan cap chua kip lap ngan sach',
+    });
+    const ubLog = await prisma.auditLog.findFirst({
+      where: { entityType: 'ExpenseVoucher', entityId: String(unbudExp.id), action: 'EXPENSE_VOUCHER_APPROVED' },
+      orderBy: { id: 'desc' },
+    });
+    assert(
+      ubBlk.status === 409 && ubNoReason.status === 400 && ubOk.status === 200 && ubLog?.severity === 'CRITICAL',
+      'G6-2: Unbudgeted expense blocked (409) under allowUnbudgetedExpenses=false, requires reason (400), logs CRITICAL AuditLog on override (200)',
+      `blk=${ubBlk.status} noR=${ubNoReason.status} ok=${ubOk.status} sev=${ubLog?.severity}`
+    );
+
+    // Case-insensitive duplicate budget blocked (409)
+    const dupB1 = await callApi('POST', '/finance/budgets', acctTok, {
+      fiscalYear: 2033, period: '2033-05', category: `  MixCase_${RUN}  `, allocatedAmount: 10000000,
+    });
+    if (dupB1.body?.data?.id) createdBudgetIds.push(dupB1.body.data.id);
+    const dupB2 = await callApi('POST', '/finance/budgets', acctTok, {
+      fiscalYear: 2033, period: '2033-05', category: `mixcase_${RUN}`, allocatedAmount: 10000000,
+    });
+    assert(dupB1.status === 201 && dupB2.status === 409, 'G6-3: Budget duplicate check is case-insensitive & whitespace-normalized', `b1=${dupB1.status} b2=${dupB2.status}`);
+
+    // Group 9: RBAC fail-closed on empty RolePermission query against real Prisma-like adapter
+    const fcRes = await resolveEffectivePermissions(admin.id, Role.ADMIN, null, {
+      rolePermission: { findMany: async () => [] },
+      userPermissionOverride: { findMany: async () => [] },
+    });
+    assert(fcRes.effectivePermissions.length === 0, 'G9-1: resolveEffectivePermissions fails closed ([]) when RolePermission returns empty array');
+  } finally {
+    await new Promise<void>((r) => server.close(() => r()));
+    if (createdRunIds.length > 0) await prisma.preventiveMaintenanceRun.deleteMany({ where: { id: { in: createdRunIds } } }).catch(() => {});
+    if (createdWoIds.length > 0) await prisma.workOrder.deleteMany({ where: { id: { in: createdWoIds } } }).catch(() => {});
+    if (createdPlanIds.length > 0) await prisma.preventiveMaintenancePlan.deleteMany({ where: { id: { in: createdPlanIds } } }).catch(() => {});
+    if (createdAssetIds.length > 0) await prisma.asset.deleteMany({ where: { id: { in: createdAssetIds } } }).catch(() => {});
+    if (createdExpenseIds.length > 0) await prisma.expenseVoucher.deleteMany({ where: { id: { in: createdExpenseIds } } }).catch(() => {});
+    if (createdBudgetIds.length > 0) await prisma.budget.deleteMany({ where: { id: { in: createdBudgetIds } } }).catch(() => {});
+    if (createdPeriods.length > 0) await prisma.accountingPeriod.deleteMany({ where: { period: { in: createdPeriods } } }).catch(() => {});
+    if (origConfig) {
+      await prisma.buildingConfig
+        .update({
+          where: { id: 1 },
+          data: {
+            timezone: origConfig.timezone,
+            approvalThresholds: origConfig.approvalThresholds,
+          },
+        })
+        .catch(() => {});
+    }
+  }
+
+  console.log(`\n🏁 SUITE 19/19 HOÀN TẤT: ${passed} ĐẠT | ${failed} THẤT BẠI\n`);
+  return { passed, failed };
+}

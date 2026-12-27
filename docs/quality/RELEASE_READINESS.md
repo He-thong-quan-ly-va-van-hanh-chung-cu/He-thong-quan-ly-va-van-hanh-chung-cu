@@ -9,7 +9,7 @@
 | **Auth, Sessions, RBAC (156 perms)** | `VERIFIED` | Unit + PG16 integration + Playwright E2E live revoke (`11/11`) |
 | **Redis Shared Store (`DEF-13`) & Fail Policy** | `VERIFIED` | `test:redis` **13/13 PASS** (incl. `failKey`/`lockKey`/`idxKey` cleanup) + `test:redis-policy` **13/13 PASS** (`fail-closed` returns 503 with zero fallback; honest admin reset `PENDING_RETRY`) |
 | **Reverse Proxy Client IP (`getClientIp`)** | `VERIFIED` | `test:client-ip` **14/14 PASS** (prefers Express `req.ip`, normalizes `::ffff:`, ignores spoofed `X-Forwarded-For` when untrusted, isolates clients behind proxy, synced with `AuditLog`) |
-| **Expense/Budget Over-Budget RBAC, Scope Lock & Atomic Pay/Void** | `CI VERIFIED` | `test:bqt` **11/11**, `test:budget-approval` (shared `lockBudgetScopeTx` order, scope-drift `409`, committed check, `CRITICAL` `AuditLog`), Suite 18/18 PG16 (budget-vs-expense concurrency & 6-op deadlock stress) |
+| **Expense/Budget Over-Budget RBAC, Annual/Monthly Sync, Scope Lock & One-Pass Hardening** | `CI VERIFIED` | `test:bqt`, `test:budget-approval`, `test:finance` (`Asia/Ho_Chi_Minh` + category norm), `test:maintenance` (`WorkOrderStatus.FAILED`, `TECHNICAL`-only), `test:rbac` (fail-closed + partial `approvalThresholds` merge), Suite 18/18 & Suite 19/19 PG16 |
 | **Tickets (Type A/B Quotes) & Emergency SOS/Fire** | `VERIFIED` | Suite 10 PG16 + Playwright E2E `03-tickets-emergency` |
 | **Billing Core, Utility Meters, Maker-Checker & BQT** | `VERIFIED` | Suites 11, 16 PG16 + Playwright E2E `04-finance-bqt` |
 | **Apartments, Residents, Households, Vehicles, Docs** | `VERIFIED` | Suite 12 PG16 + Playwright E2E `02-resident-lifecycle` (household move-out occupancy sync) |

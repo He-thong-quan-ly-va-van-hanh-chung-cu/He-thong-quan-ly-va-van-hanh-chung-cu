@@ -2,9 +2,15 @@
 // UNIT TEST: PREVENTIVE MAINTENANCE SCHEDULER & VALIDATORS (PROMPT 6/10)
 // =========================================================================
 
-import { MaintenanceFrequency } from '@prisma/client';
+import { MaintenanceFrequency, MaintenanceRunStatus, Role, StaffDepartment, WorkOrderStatus } from '@prisma/client';
 import { buildWorkOrderNumber, computeNextRunAt } from './maintenance.scheduler';
-import { validateCreatePlanInput, validateUpdatePlanInput } from './maintenance.validator';
+import {
+  assertTechnicalAssignee,
+  canTransitionMaintenanceRunStatus,
+  canTransitionWorkOrderStatus,
+  validateCreatePlanInput,
+  validateUpdatePlanInput,
+} from './maintenance.validator';
 
 let passed = 0;
 let failed = 0;
@@ -76,6 +82,80 @@ assert(!badDates.isValid, 'PM-U9: Chặn endDate < startDate');
 
 const badUpdate = validateUpdatePlanInput({});
 assert(!badUpdate.isValid, 'PM-U10: Chặn update plan rỗng');
+
+// Fix 4: assertTechnicalAssignee (TECHNICAL active only)
+let techOk = false;
+try {
+  const res = assertTechnicalAssignee({ id: 1, role: Role.STAFF, isActive: true, department: StaffDepartment.TECHNICAL }, StaffDepartment.TECHNICAL);
+  techOk = res.department === StaffDepartment.TECHNICAL;
+} catch {
+  techOk = false;
+}
+assert(techOk, 'PM-U11: assertTechnicalAssignee accepts active STAFF/TECHNICAL');
+
+for (const badUser of [
+  { id: 2, role: Role.STAFF, isActive: true, department: StaffDepartment.RECEPTION },
+  { id: 3, role: Role.STAFF, isActive: true, department: StaffDepartment.SECURITY },
+  { id: 4, role: Role.STAFF, isActive: true, department: StaffDepartment.ACCOUNTING },
+  { id: 5, role: Role.STAFF, isActive: true, department: StaffDepartment.OPERATIONS },
+  { id: 6, role: Role.STAFF, isActive: true, department: StaffDepartment.UNASSIGNED },
+  { id: 7, role: Role.STAFF, isActive: false, department: StaffDepartment.TECHNICAL },
+  { id: 8, role: Role.ADMIN, isActive: true, department: null },
+]) {
+  let threw = false;
+  try {
+    assertTechnicalAssignee(badUser);
+  } catch (e: any) {
+    threw = e?.message === 'INVALID_ASSIGNEE';
+  }
+  assert(threw, `PM-U12: assertTechnicalAssignee rejects role=${badUser.role} dept=${badUser.department} active=${badUser.isActive}`);
+}
+
+let deptMismatchThrew = false;
+try {
+  assertTechnicalAssignee({ id: 1, role: Role.STAFF, isActive: true, department: StaffDepartment.TECHNICAL }, StaffDepartment.OPERATIONS);
+} catch (e: any) {
+  deptMismatchThrew = e?.message === 'DEPARTMENT_MISMATCH';
+}
+assert(deptMismatchThrew, 'PM-U13: assertTechnicalAssignee rejects mismatched expectedDepartment');
+
+// Fix 3: WorkOrder & MaintenanceRun state transition matrices
+assert(
+  canTransitionWorkOrderStatus(WorkOrderStatus.IN_PROGRESS, WorkOrderStatus.OPEN, { hasAssignee: true, canAssign: true }).allowed === false,
+  'PM-U14: WorkOrder IN_PROGRESS -> OPEN forbidden'
+);
+assert(
+  canTransitionWorkOrderStatus(WorkOrderStatus.IN_PROGRESS, WorkOrderStatus.ASSIGNED, { hasAssignee: true, canAssign: true }).allowed === false,
+  'PM-U15: WorkOrder IN_PROGRESS -> ASSIGNED forbidden'
+);
+assert(
+  canTransitionWorkOrderStatus(WorkOrderStatus.IN_PROGRESS, WorkOrderStatus.FAILED, { hasAssignee: true, canAssign: false }).allowed === true,
+  'PM-U16: WorkOrder IN_PROGRESS -> FAILED allowed'
+);
+assert(
+  canTransitionWorkOrderStatus(WorkOrderStatus.FAILED, WorkOrderStatus.COMPLETED, { hasAssignee: true, canAssign: true }).allowed === false,
+  'PM-U17: WorkOrder FAILED -> COMPLETED directly forbidden'
+);
+assert(
+  canTransitionWorkOrderStatus(WorkOrderStatus.FAILED, WorkOrderStatus.ASSIGNED, { hasAssignee: true, canAssign: true }).allowed === true,
+  'PM-U18: WorkOrder FAILED -> ASSIGNED retry allowed when assignee present'
+);
+assert(
+  canTransitionWorkOrderStatus(WorkOrderStatus.FAILED, WorkOrderStatus.OPEN, { hasAssignee: true, canAssign: false }).allowed === false &&
+    canTransitionWorkOrderStatus(WorkOrderStatus.FAILED, WorkOrderStatus.OPEN, { hasAssignee: true, canAssign: true }).allowed === true,
+  'PM-U19: WorkOrder FAILED -> OPEN requires maintenance.assign'
+);
+assert(
+  canTransitionWorkOrderStatus(WorkOrderStatus.COMPLETED, WorkOrderStatus.IN_PROGRESS, { hasAssignee: true, canAssign: true }).allowed === false &&
+    canTransitionWorkOrderStatus(WorkOrderStatus.OPEN, WorkOrderStatus.IN_PROGRESS, { hasAssignee: false, canAssign: true }).allowed === false,
+  'PM-U20: WorkOrder COMPLETED is terminal and OPEN cannot jump to IN_PROGRESS'
+);
+assert(
+  canTransitionMaintenanceRunStatus(MaintenanceRunStatus.PENDING, MaintenanceRunStatus.FAILED) === true &&
+    canTransitionMaintenanceRunStatus(MaintenanceRunStatus.FAILED, MaintenanceRunStatus.COMPLETED) === false &&
+    canTransitionMaintenanceRunStatus(MaintenanceRunStatus.FAILED, MaintenanceRunStatus.IN_PROGRESS) === false,
+  'PM-U21: MaintenanceRun transitions treat FAILED as terminal for direct run endpoints'
+);
 
 console.log(`\n📊 KẾT QUẢ MAINTENANCE UNIT: ${passed} ĐẠT | ${failed} THẤT BẠI\n`);
 if (failed > 0) process.exit(1);

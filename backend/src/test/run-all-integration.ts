@@ -180,6 +180,16 @@ async function main() {
 
     totalPassed += ecResult.passed;
     totalFailed += ecResult.failed;
+
+    // BƯỚC 2S: DYNAMIC IMPORT VÀ CHẠY ONE-PASS FINAL HARDENING (GROUPS 1–9)
+    console.log('📦 BƯỚC 2S: Nạp và chạy Suite 19/19 (One-Pass Final Hardening)...');
+    const { runOnePassHardeningIntegrationTests } = await import(
+      '../modules/finance/one-pass-hardening.integration.test'
+    );
+    const ophResult = await runOnePassHardeningIntegrationTests(prisma, tracker);
+
+    totalPassed += ophResult.passed;
+    totalFailed += ophResult.failed;
   } catch (testError: any) {
     console.error('❌ Ngoại lệ nghiêm trọng trong quá trình chạy test:', testError);
     totalFailed++;

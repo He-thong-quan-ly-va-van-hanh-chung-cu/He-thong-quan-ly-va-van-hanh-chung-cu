@@ -28,6 +28,9 @@ import { parsePaginationParams, parsePositiveInt } from '../../common/utils/vali
 import { buildAuditContextFromRequest, writeAuditLog } from '../audit/audit.service';
 import { generateDueRunsForPlans } from './maintenance.scheduler';
 import {
+  assertTechnicalAssignee,
+  canTransitionMaintenanceRunStatus,
+  canTransitionWorkOrderStatus,
   VALID_PM_PLAN_STATUSES,
   VALID_PM_RUN_STATUSES,
   VALID_WORK_ORDER_STATUSES,
@@ -82,15 +85,45 @@ const WO_INCLUDE = {
   },
 };
 
-async function validateAssignableStaff(tx: any, userId: number) {
+async function validateAssignableStaff(
+  tx: any,
+  userId: number,
+  expectedDepartment?: StaffDepartment | null
+) {
   const user = await tx.user.findUnique({
     where: { id: userId },
     select: { id: true, role: true, isActive: true, department: true },
   });
-  if (!user || !user.isActive || user.role !== Role.STAFF) {
-    throw new Error('INVALID_ASSIGNEE');
+  return assertTechnicalAssignee(user, expectedDepartment);
+}
+
+/**
+ * Thứ tự khóa thống nhất chống deadlock giữa các endpoint Run và WorkOrder:
+ *   WorkOrder -> PreventiveMaintenanceRun
+ */
+async function lockWorkOrderAndRunTx(
+  tx: any,
+  ids: { runId?: number; workOrderId?: number | null }
+): Promise<{ woId: number | null; runId: number | null }> {
+  let woId = ids.workOrderId ?? null;
+  const runId = ids.runId ?? null;
+  if (!woId && runId) {
+    const runRef = await tx.preventiveMaintenanceRun.findUnique({
+      where: { id: runId },
+      select: { workOrderId: true },
+    });
+    if (!runRef) return { woId: null, runId: null };
+    woId = runRef.workOrderId ?? null;
   }
-  return user;
+  if (woId) {
+    await tx.$queryRaw`SELECT id FROM "WorkOrder" WHERE id = ${woId} FOR UPDATE`;
+  }
+  if (runId) {
+    await tx.$queryRaw`SELECT id FROM "PreventiveMaintenanceRun" WHERE id = ${runId} FOR UPDATE`;
+  } else if (woId) {
+    await tx.$queryRaw`SELECT id FROM "PreventiveMaintenanceRun" WHERE "workOrderId" = ${woId} FOR UPDATE`;
+  }
+  return { woId, runId };
 }
 
 // =========================================================================
@@ -173,8 +206,10 @@ router.post('/plans', requirePermissions('maintenance.manage'), async (req: Requ
       if (asset.status === AssetStatus.RETIRED) throw new Error('ASSET_RETIRED');
 
       if (input.assignedUserId) {
-        const assignee = await validateAssignableStaff(tx, input.assignedUserId);
-        if (!input.assignedDepartment) input.assignedDepartment = assignee.department || StaffDepartment.TECHNICAL;
+        const assignee = await validateAssignableStaff(tx, input.assignedUserId, input.assignedDepartment);
+        input.assignedDepartment = assignee.department;
+      } else if (input.assignedDepartment && input.assignedDepartment !== StaffDepartment.TECHNICAL) {
+        throw new Error('DEPARTMENT_MISMATCH');
       }
 
       const plan = await tx.preventiveMaintenancePlan.create({
@@ -199,7 +234,8 @@ router.post('/plans', requirePermissions('maintenance.manage'), async (req: Requ
   } catch (error: any) {
     if (error?.message === 'ASSET_NOT_FOUND') return res.status(404).json({ success: false, data: null, message: 'Không tìm thấy tài sản.' });
     if (error?.message === 'ASSET_RETIRED') return res.status(409).json({ success: false, data: null, message: 'Tài sản đã ngừng sử dụng, không thể tạo kế hoạch bảo trì mới.' });
-    if (error?.message === 'INVALID_ASSIGNEE') return res.status(400).json({ success: false, data: null, message: 'Nhân viên được gán không hợp lệ hoặc đã khóa.' });
+    if (error?.message === 'INVALID_ASSIGNEE') return res.status(400).json({ success: false, data: null, message: 'Chỉ được phân công nhân viên STAFF thuộc phòng TECHNICAL đang hoạt động.' });
+    if (error?.message === 'DEPARTMENT_MISMATCH') return res.status(400).json({ success: false, data: null, message: 'Phòng ban phụ trách công việc kỹ thuật phải là TECHNICAL và khớp với nhân viên được giao.' });
     console.error('[Maintenance Error - POST /plans]:', sanitizeForLog(String(error?.message || error)));
     return res.status(500).json({ success: false, data: null, message: 'Lỗi máy chủ.' });
   }
@@ -220,7 +256,17 @@ router.put('/plans/:id', requirePermissions('maintenance.manage'), async (req: R
       if (!existing) throw new Error('NOT_FOUND');
       if (existing.status === MaintenancePlanStatus.ARCHIVED) throw new Error('ARCHIVED');
       if (patch.endDate && patch.endDate < existing.startDate) throw new Error('INVALID_DATES');
-      if (patch.assignedUserId) await validateAssignableStaff(tx, patch.assignedUserId);
+      const effectiveAssignedUserId =
+        patch.assignedUserId !== undefined ? patch.assignedUserId : existing.assignedUserId;
+      const effectiveDepartment =
+        patch.assignedDepartment !== undefined ? patch.assignedDepartment : existing.assignedDepartment;
+
+      if (effectiveAssignedUserId) {
+        const assignee = await validateAssignableStaff(tx, effectiveAssignedUserId, effectiveDepartment);
+        patch.assignedDepartment = assignee.department;
+      } else if (patch.assignedDepartment && patch.assignedDepartment !== StaffDepartment.TECHNICAL) {
+        throw new Error('DEPARTMENT_MISMATCH');
+      }
 
       const saved = await tx.preventiveMaintenancePlan.update({
         where: { id },
@@ -247,7 +293,8 @@ router.put('/plans/:id', requirePermissions('maintenance.manage'), async (req: R
     if (error?.message === 'NOT_FOUND') return res.status(404).json({ success: false, data: null, message: 'Không tìm thấy kế hoạch.' });
     if (error?.message === 'ARCHIVED') return res.status(409).json({ success: false, data: null, message: 'Kế hoạch đã lưu trữ.' });
     if (error?.message === 'INVALID_DATES') return res.status(400).json({ success: false, data: null, message: 'endDate không được trước startDate.' });
-    if (error?.message === 'INVALID_ASSIGNEE') return res.status(400).json({ success: false, data: null, message: 'Nhân viên được gán không hợp lệ.' });
+    if (error?.message === 'INVALID_ASSIGNEE') return res.status(400).json({ success: false, data: null, message: 'Chỉ được phân công nhân viên STAFF thuộc phòng TECHNICAL đang hoạt động.' });
+    if (error?.message === 'DEPARTMENT_MISMATCH') return res.status(400).json({ success: false, data: null, message: 'Phòng ban phụ trách công việc kỹ thuật phải là TECHNICAL và khớp với nhân viên được giao.' });
     console.error('[Maintenance Error - PUT /plans/:id]:', sanitizeForLog(String(error?.message || error)));
     return res.status(500).json({ success: false, data: null, message: 'Lỗi máy chủ.' });
   }
@@ -404,6 +451,79 @@ router.get('/runs/:id/work-order', requirePermissions('maintenance.view'), async
   }
 });
 
+// POST /api/maintenance/runs/:id/claim — Kỹ thuật viên tự nhận đợt bảo trì chưa phân công (nguyên tử + AuditLog)
+router.post('/runs/:id/claim', requirePermissions('maintenance.execute'), async (req: Request, res: Response) => {
+  try {
+    const id = parsePositiveInt(req.params.id);
+    if (!id) return res.status(400).json({ success: false, data: null, message: 'ID không hợp lệ.' });
+    const auditCtx = buildAuditContextFromRequest(req);
+
+    const updated = await prisma.$transaction(async (tx) => {
+      try {
+        await validateAssignableStaff(tx, req.user!.id);
+      } catch {
+        throw new Error('FORBIDDEN_NOT_TECHNICAL');
+      }
+
+      await lockWorkOrderAndRunTx(tx, { runId: id });
+      const existing = await tx.preventiveMaintenanceRun.findUnique({ where: { id } });
+      if (!existing) throw new Error('NOT_FOUND');
+
+      if (
+        [MaintenanceRunStatus.COMPLETED, MaintenanceRunStatus.FAILED, MaintenanceRunStatus.CANCELLED].includes(existing.status as any)
+      ) {
+        throw new Error('INVALID_STATE');
+      }
+      if (existing.assignedUserId !== null) {
+        throw new Error('ALREADY_ASSIGNED');
+      }
+
+      const saved = await tx.preventiveMaintenanceRun.update({
+        where: { id },
+        data: { assignedUserId: req.user!.id },
+        include: RUN_INCLUDE,
+      });
+
+      if (existing.workOrderId) {
+        const wo = await tx.workOrder.findUnique({ where: { id: existing.workOrderId } });
+        if (wo && (wo.status === WorkOrderStatus.OPEN || wo.status === WorkOrderStatus.ASSIGNED)) {
+          await tx.workOrder.update({
+            where: { id: wo.id },
+            data: {
+              assignedTechnicianId: req.user!.id,
+              assignedDepartment: StaffDepartment.TECHNICAL,
+              status: WorkOrderStatus.ASSIGNED,
+            },
+          });
+        }
+      }
+
+      await writeAuditLog(
+        {
+          ...auditCtx,
+          action: 'PM_RUN_CLAIMED',
+          entityType: 'PreventiveMaintenanceRun',
+          entityId: id,
+          severity: AuditSeverity.INFO,
+          beforeData: { assignedUserId: null, status: existing.status },
+          afterData: { assignedUserId: req.user!.id, workOrderId: existing.workOrderId },
+        },
+        tx
+      );
+      return saved;
+    });
+
+    return res.status(200).json({ success: true, data: updated, message: 'Nhận đợt bảo trì thành công.' });
+  } catch (error: any) {
+    if (error?.message === 'NOT_FOUND') return res.status(404).json({ success: false, data: null, message: 'Không tìm thấy đợt bảo trì.' });
+    if (error?.message === 'FORBIDDEN_NOT_TECHNICAL') return res.status(403).json({ success: false, data: null, message: 'Chỉ nhân viên STAFF thuộc phòng TECHNICAL đang hoạt động mới được nhận đợt bảo trì.' });
+    if (error?.message === 'ALREADY_ASSIGNED') return res.status(409).json({ success: false, data: null, message: 'Đợt bảo trì đã được phân công cho nhân viên khác.' });
+    if (error?.message === 'INVALID_STATE') return res.status(409).json({ success: false, data: null, message: 'Đợt bảo trì đã kết thúc, không thể nhận việc.' });
+    console.error('[Maintenance Error - POST /runs/:id/claim]:', sanitizeForLog(String(error?.message || error)));
+    return res.status(500).json({ success: false, data: null, message: 'Lỗi máy chủ.' });
+  }
+});
+
 router.put('/runs/:id', requirePermissions('maintenance.execute'), async (req: Request, res: Response) => {
   try {
     const id = parsePositiveInt(req.params.id);
@@ -411,12 +531,11 @@ router.put('/runs/:id', requirePermissions('maintenance.execute'), async (req: R
     const auditCtx = buildAuditContextFromRequest(req);
 
     const updated = await prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM "PreventiveMaintenanceRun" WHERE id = ${id} FOR UPDATE`;
+      await lockWorkOrderAndRunTx(tx, { runId: id });
       const existing = await tx.preventiveMaintenanceRun.findUnique({ where: { id } });
       if (!existing) throw new Error('NOT_FOUND');
       if (
         !hasRequestPermission(req.user, 'maintenance.assign') &&
-        existing.assignedUserId &&
         existing.assignedUserId !== req.user!.id
       ) {
         throw new Error('FORBIDDEN_OWNER');
@@ -459,28 +578,41 @@ async function transitionRun(
     if (!id) return res.status(400).json({ success: false, data: null, message: 'ID không hợp lệ.' });
     const note = typeof req.body?.notes === 'string' ? req.body.notes.trim().slice(0, 1000) : typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 500) : undefined;
     const resultText = typeof req.body?.result === 'string' ? req.body.result.trim().slice(0, 500) : undefined;
+    const failureText = resultText || note || '';
     if (nextStatus === MaintenanceRunStatus.CANCELLED && (!note || note.length < 3)) {
       return res.status(400).json({ success: false, data: null, message: 'Hủy đợt bảo trì bắt buộc nhập lý do (>= 3 ký tự).' });
     }
+    if (nextStatus === MaintenanceRunStatus.FAILED && failureText.length < 3) {
+      return res.status(400).json({ success: false, data: null, message: 'Báo thất bại đợt bảo trì bắt buộc nhập lý do hoặc kết quả (>= 3 ký tự).' });
+    }
     const auditCtx = buildAuditContextFromRequest(req);
+    const canAssign = hasRequestPermission(req.user, 'maintenance.assign');
 
     const updated = await prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM "PreventiveMaintenanceRun" WHERE id = ${id} FOR UPDATE`;
+      await lockWorkOrderAndRunTx(tx, { runId: id });
       const existing = await tx.preventiveMaintenanceRun.findUnique({ where: { id } });
       if (!existing) throw new Error('NOT_FOUND');
 
-      if (
-        !hasRequestPermission(req.user, 'maintenance.assign') &&
-        existing.assignedUserId &&
-        existing.assignedUserId !== req.user!.id
-      ) {
+      if (!canAssign && existing.assignedUserId !== req.user!.id) {
         throw new Error('FORBIDDEN_OWNER');
       }
 
-      if (
-        [MaintenanceRunStatus.COMPLETED, MaintenanceRunStatus.FAILED, MaintenanceRunStatus.CANCELLED].includes(existing.status as any)
-      ) {
+      if (!canTransitionMaintenanceRunStatus(existing.status, nextStatus)) {
         throw new Error('INVALID_STATE');
+      }
+
+      let linkedWo: any = null;
+      if (existing.workOrderId) {
+        linkedWo = await tx.workOrder.findUnique({ where: { id: existing.workOrderId } });
+        if (linkedWo) {
+          const woCheck = canTransitionWorkOrderStatus(linkedWo.status, woStatus, {
+            hasAssignee: Boolean(linkedWo.assignedTechnicianId || existing.assignedUserId),
+            canAssign,
+          });
+          if (!woCheck.allowed) {
+            throw new Error(woCheck.code === 'FORBIDDEN' ? `FORBIDDEN_OWNER:${woCheck.reason}` : `INVALID_STATE:${woCheck.reason}`);
+          }
+        }
       }
 
       const now = new Date();
@@ -489,24 +621,33 @@ async function transitionRun(
       if ([MaintenanceRunStatus.COMPLETED, MaintenanceRunStatus.FAILED, MaintenanceRunStatus.CANCELLED].includes(nextStatus as any)) {
         data.completedAt = now;
       }
-      if (note !== undefined) data.notes = note;
-      if (resultText !== undefined) data.result = resultText;
+      if (nextStatus === MaintenanceRunStatus.FAILED) {
+        data.result = failureText;
+        data.notes = note ?? failureText;
+      } else {
+        if (note !== undefined) data.notes = note;
+        if (resultText !== undefined) data.result = resultText;
+      }
 
-      const saved = await tx.preventiveMaintenanceRun.update({ where: { id }, data, include: RUN_INCLUDE });
-
-      if (existing.workOrderId) {
+      if (linkedWo) {
         const woData: any = { status: woStatus };
-        if (woStatus === WorkOrderStatus.IN_PROGRESS) woData.startedAt = now;
+        if (woStatus === WorkOrderStatus.IN_PROGRESS && !linkedWo.startedAt) woData.startedAt = now;
         if (woStatus === WorkOrderStatus.COMPLETED) {
           woData.completedAt = now;
           if (resultText || note) woData.completionNotes = resultText || note;
+        }
+        if (woStatus === WorkOrderStatus.FAILED) {
+          woData.completedAt = null;
+          woData.completionNotes = failureText;
         }
         if (woStatus === WorkOrderStatus.CANCELLED) {
           woData.cancelledAt = now;
           woData.cancellationReason = note || 'Hủy từ đợt bảo trì';
         }
-        await tx.workOrder.update({ where: { id: existing.workOrderId }, data: woData });
+        await tx.workOrder.update({ where: { id: linkedWo.id }, data: woData });
       }
+
+      const saved = await tx.preventiveMaintenanceRun.update({ where: { id }, data, include: RUN_INCLUDE });
 
       await writeAuditLog(
         {
@@ -515,9 +656,9 @@ async function transitionRun(
           entityType: 'PreventiveMaintenanceRun',
           entityId: id,
           severity: nextStatus === MaintenanceRunStatus.FAILED || nextStatus === MaintenanceRunStatus.CANCELLED ? AuditSeverity.WARNING : AuditSeverity.INFO,
-          beforeData: { status: existing.status },
-          afterData: { status: nextStatus, workOrderId: existing.workOrderId },
-          reason: note,
+          beforeData: { status: existing.status, workOrderStatus: linkedWo?.status ?? null },
+          afterData: { status: nextStatus, workOrderId: existing.workOrderId, workOrderStatus: linkedWo ? woStatus : null },
+          reason: nextStatus === MaintenanceRunStatus.FAILED ? failureText : note,
         },
         tx
       );
@@ -526,10 +667,11 @@ async function transitionRun(
 
     return res.status(200).json({ success: true, data: updated, message: 'Cập nhật trạng thái đợt bảo trì thành công.' });
   } catch (error: any) {
-    if (error?.message === 'NOT_FOUND') return res.status(404).json({ success: false, data: null, message: 'Không tìm thấy đợt bảo trì.' });
-    if (error?.message === 'FORBIDDEN_OWNER') return res.status(403).json({ success: false, data: null, message: 'Bạn không được phân công đợt bảo trì này.' });
-    if (error?.message === 'INVALID_STATE') return res.status(409).json({ success: false, data: null, message: 'Đợt bảo trì đã kết thúc, không thể chuyển trạng thái.' });
-    console.error(`[Maintenance Error - ${actionName}]:`, sanitizeForLog(String(error?.message || error)));
+    const msg = String(error?.message || '');
+    if (msg === 'NOT_FOUND') return res.status(404).json({ success: false, data: null, message: 'Không tìm thấy đợt bảo trì.' });
+    if (msg === 'FORBIDDEN_OWNER' || msg.startsWith('FORBIDDEN_OWNER:')) return res.status(403).json({ success: false, data: null, message: msg.includes(':') ? msg.split(':').slice(1).join(':') : 'Bạn không được phân công đợt bảo trì này.' });
+    if (msg === 'INVALID_STATE' || msg.startsWith('INVALID_STATE:')) return res.status(409).json({ success: false, data: null, message: msg.includes(':') ? msg.split(':').slice(1).join(':') : 'Đợt bảo trì đã kết thúc hoặc chuyển trạng thái không hợp lệ.' });
+    console.error(`[Maintenance Error - ${actionName}]:`, sanitizeForLog(msg));
     return res.status(500).json({ success: false, data: null, message: 'Lỗi máy chủ.' });
   }
 }
@@ -541,7 +683,7 @@ router.post('/runs/:id/complete', requirePermissions('maintenance.execute'), (re
   transitionRun(req, res, MaintenanceRunStatus.COMPLETED, WorkOrderStatus.COMPLETED, 'PM_RUN_COMPLETED')
 );
 router.post('/runs/:id/fail', requirePermissions('maintenance.execute'), (req, res) =>
-  transitionRun(req, res, MaintenanceRunStatus.FAILED, WorkOrderStatus.COMPLETED, 'PM_RUN_FAILED')
+  transitionRun(req, res, MaintenanceRunStatus.FAILED, WorkOrderStatus.FAILED, 'PM_RUN_FAILED')
 );
 router.post('/runs/:id/cancel', requirePermissions('maintenance.assign'), (req, res) =>
   transitionRun(req, res, MaintenanceRunStatus.CANCELLED, WorkOrderStatus.CANCELLED, 'PM_RUN_CANCELLED')
@@ -612,31 +754,56 @@ router.post('/work-orders/:id/assign', requirePermissions('maintenance.assign'),
   try {
     const id = parsePositiveInt(req.params.id);
     const technicianId = parsePositiveInt(req.body?.technicianId);
+    const requestedDepartment = req.body?.assignedDepartment
+      ? (String(req.body.assignedDepartment).trim().toUpperCase() as StaffDepartment)
+      : undefined;
     if (!id || !technicianId) return res.status(400).json({ success: false, data: null, message: 'ID WorkOrder và technicianId là bắt buộc.' });
     const auditCtx = buildAuditContextFromRequest(req);
 
     const updated = await prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM "WorkOrder" WHERE id = ${id} FOR UPDATE`;
+      await lockWorkOrderAndRunTx(tx, { workOrderId: id });
       const wo = await tx.workOrder.findUnique({ where: { id } });
       if (!wo) throw new Error('NOT_FOUND');
       if (wo.status === WorkOrderStatus.COMPLETED || wo.status === WorkOrderStatus.CANCELLED) throw new Error('INVALID_STATE');
-      const assignee = await validateAssignableStaff(tx, technicianId);
+      const assignee = await validateAssignableStaff(tx, technicianId, requestedDepartment);
+
+      const isRetryFromFailed = wo.status === WorkOrderStatus.FAILED;
+      const nextWoStatus =
+        wo.status === WorkOrderStatus.OPEN || isRetryFromFailed
+          ? WorkOrderStatus.ASSIGNED
+          : wo.status;
 
       const saved = await tx.workOrder.update({
         where: { id },
         data: {
           assignedTechnicianId: assignee.id,
           assignedDepartment: assignee.department,
-          status: wo.status === WorkOrderStatus.OPEN ? WorkOrderStatus.ASSIGNED : wo.status,
+          status: nextWoStatus,
+          ...(isRetryFromFailed ? { startedAt: null, completedAt: null } : {}),
         },
         include: WO_INCLUDE,
       });
+
       await tx.preventiveMaintenanceRun.updateMany({
         where: { workOrderId: id },
-        data: { assignedUserId: assignee.id },
+        data: {
+          assignedUserId: assignee.id,
+          ...(isRetryFromFailed
+            ? { status: MaintenanceRunStatus.PENDING, startedAt: null, completedAt: null }
+            : {}),
+        },
       });
+
       await writeAuditLog(
-        { ...auditCtx, action: 'WORK_ORDER_ASSIGNED', entityType: 'WorkOrder', entityId: id, severity: AuditSeverity.INFO, afterData: { assignedTechnicianId: assignee.id } },
+        {
+          ...auditCtx,
+          action: isRetryFromFailed ? 'WORK_ORDER_REASSIGNED_FROM_FAILED' : 'WORK_ORDER_ASSIGNED',
+          entityType: 'WorkOrder',
+          entityId: id,
+          severity: isRetryFromFailed ? AuditSeverity.WARNING : AuditSeverity.INFO,
+          beforeData: { status: wo.status, assignedTechnicianId: wo.assignedTechnicianId, assignedDepartment: wo.assignedDepartment },
+          afterData: { status: nextWoStatus, assignedTechnicianId: assignee.id, assignedDepartment: assignee.department },
+        },
         tx
       );
       return saved;
@@ -646,7 +813,8 @@ router.post('/work-orders/:id/assign', requirePermissions('maintenance.assign'),
   } catch (error: any) {
     if (error?.message === 'NOT_FOUND') return res.status(404).json({ success: false, data: null, message: 'Không tìm thấy WorkOrder.' });
     if (error?.message === 'INVALID_STATE') return res.status(409).json({ success: false, data: null, message: 'Không thể phân công WorkOrder đã đóng.' });
-    if (error?.message === 'INVALID_ASSIGNEE') return res.status(400).json({ success: false, data: null, message: 'Kỹ thuật viên không hợp lệ hoặc đã khóa.' });
+    if (error?.message === 'INVALID_ASSIGNEE') return res.status(400).json({ success: false, data: null, message: 'Chỉ được phân công nhân viên STAFF thuộc phòng TECHNICAL đang hoạt động.' });
+    if (error?.message === 'DEPARTMENT_MISMATCH') return res.status(400).json({ success: false, data: null, message: 'Phòng ban phân công phải là TECHNICAL và khớp với nhân viên được giao.' });
     console.error('[Maintenance Error - POST /work-orders/:id/assign]:', sanitizeForLog(String(error?.message || error)));
     return res.status(500).json({ success: false, data: null, message: 'Lỗi máy chủ.' });
   }
@@ -659,24 +827,37 @@ router.put('/work-orders/:id/status', requirePermissions('maintenance.execute'),
     if (!id || !VALID_WORK_ORDER_STATUSES.includes(nextStatus as WorkOrderStatus)) {
       return res.status(400).json({ success: false, data: null, message: 'ID hoặc trạng thái không hợp lệ.' });
     }
-    const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 500) : typeof req.body?.completionNotes === 'string' ? req.body.completionNotes.trim().slice(0, 1000) : undefined;
+    const reason =
+      typeof req.body?.reason === 'string'
+        ? req.body.reason.trim().slice(0, 500)
+        : typeof req.body?.completionNotes === 'string'
+          ? req.body.completionNotes.trim().slice(0, 1000)
+          : typeof req.body?.result === 'string'
+            ? req.body.result.trim().slice(0, 500)
+            : undefined;
     if (nextStatus === WorkOrderStatus.CANCELLED && (!reason || reason.length < 3)) {
-      return res.status(400).json({ success: false, data: null, message: 'Hủy WorkOrder bắt buộc nhập lý do.' });
+      return res.status(400).json({ success: false, data: null, message: 'Hủy WorkOrder bắt buộc nhập lý do (>= 3 ký tự).' });
+    }
+    if (nextStatus === WorkOrderStatus.FAILED && (!reason || reason.length < 3)) {
+      return res.status(400).json({ success: false, data: null, message: 'Đánh dấu WorkOrder FAILED bắt buộc nhập lý do hoặc kết quả thất bại (>= 3 ký tự).' });
     }
     const auditCtx = buildAuditContextFromRequest(req);
+    const canAssign = hasRequestPermission(req.user, 'maintenance.assign');
 
     const updated = await prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM "WorkOrder" WHERE id = ${id} FOR UPDATE`;
+      await lockWorkOrderAndRunTx(tx, { workOrderId: id });
       const wo = await tx.workOrder.findUnique({ where: { id } });
       if (!wo) throw new Error('NOT_FOUND');
-      if (
-        !hasRequestPermission(req.user, 'maintenance.assign') &&
-        wo.assignedTechnicianId !== req.user!.id
-      ) {
+      if (!canAssign && wo.assignedTechnicianId !== req.user!.id) {
         throw new Error('FORBIDDEN_OWNER');
       }
-      if (wo.status === WorkOrderStatus.COMPLETED || wo.status === WorkOrderStatus.CANCELLED) {
-        throw new Error('INVALID_STATE');
+
+      const check = canTransitionWorkOrderStatus(wo.status, nextStatus as WorkOrderStatus, {
+        hasAssignee: Boolean(wo.assignedTechnicianId),
+        canAssign,
+      });
+      if (!check.allowed) {
+        throw new Error(`${check.code === 'FORBIDDEN' ? 'FORBIDDEN_OWNER' : 'INVALID_STATE'}:${check.reason}`);
       }
 
       const now = new Date();
@@ -686,18 +867,38 @@ router.put('/work-orders/:id/status', requirePermissions('maintenance.execute'),
         data.completedAt = now;
         if (reason) data.completionNotes = reason;
       }
+      if (nextStatus === WorkOrderStatus.FAILED) {
+        data.completedAt = null;
+        data.completionNotes = reason;
+      }
       if (nextStatus === WorkOrderStatus.CANCELLED) {
         data.cancelledAt = now;
         data.cancellationReason = reason;
+      }
+      if (wo.status === WorkOrderStatus.FAILED && nextStatus === WorkOrderStatus.ASSIGNED) {
+        data.startedAt = null;
+        data.completedAt = null;
+      }
+      if (wo.status === WorkOrderStatus.FAILED && nextStatus === WorkOrderStatus.OPEN) {
+        data.assignedTechnicianId = null;
+        data.assignedDepartment = null;
+        data.startedAt = null;
+        data.completedAt = null;
       }
 
       const saved = await tx.workOrder.update({ where: { id }, data, include: WO_INCLUDE });
       if (nextStatus === WorkOrderStatus.IN_PROGRESS) {
         await tx.preventiveMaintenanceRun.updateMany({ where: { workOrderId: id }, data: { status: MaintenanceRunStatus.IN_PROGRESS, startedAt: now } });
       } else if (nextStatus === WorkOrderStatus.COMPLETED) {
-        await tx.preventiveMaintenanceRun.updateMany({ where: { workOrderId: id }, data: { status: MaintenanceRunStatus.COMPLETED, completedAt: now } });
+        await tx.preventiveMaintenanceRun.updateMany({ where: { workOrderId: id }, data: { status: MaintenanceRunStatus.COMPLETED, completedAt: now, ...(reason ? { result: reason } : {}) } });
+      } else if (nextStatus === WorkOrderStatus.FAILED) {
+        await tx.preventiveMaintenanceRun.updateMany({ where: { workOrderId: id }, data: { status: MaintenanceRunStatus.FAILED, completedAt: now, result: reason, notes: reason } });
       } else if (nextStatus === WorkOrderStatus.CANCELLED) {
         await tx.preventiveMaintenanceRun.updateMany({ where: { workOrderId: id }, data: { status: MaintenanceRunStatus.CANCELLED, completedAt: now, notes: reason } });
+      } else if (wo.status === WorkOrderStatus.FAILED && nextStatus === WorkOrderStatus.ASSIGNED) {
+        await tx.preventiveMaintenanceRun.updateMany({ where: { workOrderId: id }, data: { status: MaintenanceRunStatus.PENDING, startedAt: null, completedAt: null } });
+      } else if (wo.status === WorkOrderStatus.FAILED && nextStatus === WorkOrderStatus.OPEN) {
+        await tx.preventiveMaintenanceRun.updateMany({ where: { workOrderId: id }, data: { status: MaintenanceRunStatus.PENDING, assignedUserId: null, startedAt: null, completedAt: null } });
       }
 
       await writeAuditLog(
@@ -706,7 +907,7 @@ router.put('/work-orders/:id/status', requirePermissions('maintenance.execute'),
           action: 'WORK_ORDER_STATUS_UPDATED',
           entityType: 'WorkOrder',
           entityId: id,
-          severity: nextStatus === WorkOrderStatus.CANCELLED ? AuditSeverity.WARNING : AuditSeverity.INFO,
+          severity: nextStatus === WorkOrderStatus.CANCELLED || nextStatus === WorkOrderStatus.FAILED ? AuditSeverity.WARNING : AuditSeverity.INFO,
           beforeData: { status: wo.status },
           afterData: { status: nextStatus },
           reason,
@@ -718,10 +919,11 @@ router.put('/work-orders/:id/status', requirePermissions('maintenance.execute'),
 
     return res.status(200).json({ success: true, data: updated, message: 'Cập nhật trạng thái WorkOrder thành công.' });
   } catch (error: any) {
-    if (error?.message === 'NOT_FOUND') return res.status(404).json({ success: false, data: null, message: 'Không tìm thấy WorkOrder.' });
-    if (error?.message === 'FORBIDDEN_OWNER') return res.status(403).json({ success: false, data: null, message: 'Bạn không được phân công WorkOrder này.' });
-    if (error?.message === 'INVALID_STATE') return res.status(409).json({ success: false, data: null, message: 'WorkOrder đã kết thúc.' });
-    console.error('[Maintenance Error - PUT /work-orders/:id/status]:', sanitizeForLog(String(error?.message || error)));
+    const msg = String(error?.message || '');
+    if (msg === 'NOT_FOUND') return res.status(404).json({ success: false, data: null, message: 'Không tìm thấy WorkOrder.' });
+    if (msg === 'FORBIDDEN_OWNER' || msg.startsWith('FORBIDDEN_OWNER:')) return res.status(403).json({ success: false, data: null, message: msg.includes(':') ? msg.split(':').slice(1).join(':') : 'Bạn không được phân công WorkOrder này.' });
+    if (msg === 'INVALID_STATE' || msg.startsWith('INVALID_STATE:')) return res.status(409).json({ success: false, data: null, message: msg.includes(':') ? msg.split(':').slice(1).join(':') : 'Chuyển trạng thái WorkOrder không hợp lệ.' });
+    console.error('[Maintenance Error - PUT /work-orders/:id/status]:', sanitizeForLog(msg));
     return res.status(500).json({ success: false, data: null, message: 'Lỗi máy chủ.' });
   }
 });

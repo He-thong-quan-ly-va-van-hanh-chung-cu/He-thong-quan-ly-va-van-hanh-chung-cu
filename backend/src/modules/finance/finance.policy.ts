@@ -19,6 +19,7 @@ import { getOrCreateBuildingConfig } from '../settings/settings.service';
 export const MAX_DECIMAL_12_2 = new Prisma.Decimal('9999999999.99');
 export const MAX_QUANTITY_10_2 = new Prisma.Decimal('99999999.99');
 export const PERIOD_REGEX = /^\d{4}-(0[1-9]|1[0-2])$/;
+export const DEFAULT_BUILDING_TIMEZONE = 'Asia/Ho_Chi_Minh';
 
 /**
  * Chính sách làm tròn VND duy nhất: HALF_UP về số nguyên VND.
@@ -49,10 +50,61 @@ export function parseStrictDecimal(raw: unknown, scale = 2): Prisma.Decimal | nu
   }
 }
 
-export function dateToPeriod(date: Date = new Date()): string {
-  const y = date.getUTCFullYear();
-  const m = String(date.getUTCMonth() + 1).padStart(2, '0');
+/**
+ * Chuyển timestamp UTC sang kỳ kế toán YYYY-MM theo timezone tòa nhà (mặc định Asia/Ho_Chi_Minh).
+ */
+export function dateToPeriod(
+  date: Date = new Date(),
+  timezone: string = DEFAULT_BUILDING_TIMEZONE
+): string {
+  const tz = typeof timezone === 'string' && timezone.trim() ? timezone.trim() : DEFAULT_BUILDING_TIMEZONE;
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: tz,
+      year: 'numeric',
+      month: '2-digit',
+    }).formatToParts(date);
+    const year = parts.find((p) => p.type === 'year')?.value;
+    const month = parts.find((p) => p.type === 'month')?.value;
+    if (year && month) {
+      return `${year}-${month}`;
+    }
+  } catch {
+    // Fallback an toàn về UTC+7 (Việt Nam không có DST)
+  }
+  const ict = new Date(date.getTime() + 7 * 60 * 60_000);
+  const y = ict.getUTCFullYear();
+  const m = String(ict.getUTCMonth() + 1).padStart(2, '0');
   return `${y}-${m}`;
+}
+
+export async function resolveBuildingTimezone(dbClient: any = prisma): Promise<string> {
+  if (typeof dbClient?.buildingConfig?.findUnique === 'function') {
+    try {
+      const cfg = await dbClient.buildingConfig.findUnique({
+        where: { id: 1 },
+        select: { timezone: true },
+      });
+      if (typeof cfg?.timezone === 'string' && cfg.timezone.trim()) {
+        return cfg.timezone.trim();
+      }
+    } catch {
+      // Fallback safely to building default timezone
+    }
+  }
+  return DEFAULT_BUILDING_TIMEZONE;
+}
+
+export function defaultDateForPeriod(
+  period: string,
+  timezone: string = DEFAULT_BUILDING_TIMEZONE
+): Date {
+  const now = new Date();
+  if (dateToPeriod(now, timezone) === period) {
+    return now;
+  }
+  // 05:00Z = 12:00 ICT (mùng 1 giữa trưa), đảm bảo dateToPeriod(d, tz) === period ở hầu hết timezone
+  return new Date(`${period}-01T05:00:00.000Z`);
 }
 
 export function isValidPeriod(period: unknown): period is string {

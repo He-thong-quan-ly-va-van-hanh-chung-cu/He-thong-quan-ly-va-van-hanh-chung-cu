@@ -392,6 +392,7 @@ enum WorkOrderStatus {
   IN_PROGRESS
   COMPLETED
   CANCELLED
+  FAILED
 }
 
 // 6j. Trạng thái vật tư kho

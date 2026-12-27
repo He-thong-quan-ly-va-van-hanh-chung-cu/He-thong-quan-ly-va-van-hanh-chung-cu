@@ -16,9 +16,11 @@ import {
   computeEffectivePermissions,
   enforceMakerChecker,
   getFallbackBasePermissions,
+  resolveEffectivePermissions,
 } from './rbac.service';
 import { redactAuditPayload } from '../audit/audit.redaction';
 import {
+  mergeApprovalThresholds,
   sanitizePublicBuildingConfig,
   validateBuildingConfigInput,
 } from '../settings/settings.service';
@@ -205,10 +207,93 @@ const publicSecurity = sanitizePublicBuildingConfig(sampleConfig, { role: Role.S
 assert(publicResident.bankAccountNo === '0011001234567', 'RESIDENT xem được thông tin chuyển khoản ngân hàng');
 assert(publicSecurity.bankAccountNo === undefined, 'STAFF không có invoices.view/settings.view bị ẩn số tài khoản');
 
-console.log('\n======================================================');
-console.log(`📊 TỔNG KẾT RBAC UNIT TESTS: ${passCount} ĐẠT (PASS) | ${failCount} THẤT BẠI (FAIL)`);
-console.log('======================================================\n');
+// 7. Partial approvalThresholds merge & guards (Fix 7)
+console.log('\n7. approvalThresholds Safe Partial Merge (Fix 7):');
+assert(!validateBuildingConfigInput({ approvalThresholds: null }).isValid, 'Chặn approvalThresholds = null');
+assert(!validateBuildingConfigInput({ approvalThresholds: {} }).isValid, 'Chặn approvalThresholds = {} rỗng');
+assert(!validateBuildingConfigInput({ approvalThresholds: { unknownKey: 100 } }).isValid, 'Chặn key lạ trong approvalThresholds');
+assert(!validateBuildingConfigInput({ approvalThresholds: { invoiceBqtAbove: null } }).isValid, 'Chặn xóa ngưỡng bằng null khi thiếu confirmDisableThresholds');
+assert(
+  validateBuildingConfigInput({ approvalThresholds: { invoiceBqtAbove: null }, confirmDisableThresholds: true }).isValid,
+  'Cho phép xóa 1 ngưỡng rõ ràng khi confirmDisableThresholds=true'
+);
+const partialThresh = validateBuildingConfigInput({ approvalThresholds: { expenseAdminMax: 8000000 } });
+const mergedThresh = mergeApprovalThresholds(
+  {
+    expenseAdminMax: 5000000,
+    requireBqtAbove: 20000000,
+    invoiceBqtAbove: 20000000,
+    adjustmentBqtAbove: 5000000,
+    reversalBqtAbove: 5000000,
+  },
+  partialThresh.parsed!.approvalThresholds!
+);
+assert(
+  mergedThresh.expenseAdminMax === 8000000 &&
+    mergedThresh.requireBqtAbove === 20000000 &&
+    mergedThresh.invoiceBqtAbove === 20000000 &&
+    mergedThresh.adjustmentBqtAbove === 5000000 &&
+    mergedThresh.reversalBqtAbove === 5000000,
+  'Cập nhật riêng expenseAdminMax giữ nguyên đủ 4 ngưỡng còn lại'
+);
 
-if (failCount > 0) {
-  process.exit(1);
+// 8. RBAC Fail-Closed when DB returns empty rows or throws (Fix 9)
+console.log('\n8. RBAC Fail-Closed Resolution (Fix 9):');
+async function runAsyncRbacTests() {
+  const emptyRoleDb = {
+    rolePermission: { findMany: async () => [] },
+    userPermissionOverride: { findMany: async () => [] },
+  };
+  const emptyRoleRes = await resolveEffectivePermissions(1, Role.ADMIN, null, emptyRoleDb);
+  assert(emptyRoleRes.basePermissions.length === 0 && emptyRoleRes.effectivePermissions.length === 0, 'RolePermission trả [] -> fail-closed (không fallback tĩnh)');
+
+  const emptyDeptDb = {
+    departmentPermission: { findMany: async () => [] },
+    userPermissionOverride: { findMany: async () => [] },
+  };
+  const emptyDeptRes = await resolveEffectivePermissions(2, Role.STAFF, StaffDepartment.TECHNICAL, emptyDeptDb);
+  assert(emptyDeptRes.basePermissions.length === 0 && emptyDeptRes.effectivePermissions.length === 0, 'DepartmentPermission trả [] -> fail-closed (không fallback tĩnh)');
+
+  const errBaseDb = {
+    departmentPermission: { findMany: async () => { throw new Error('DB timeout'); } },
+    userPermissionOverride: { findMany: async () => [] },
+  };
+  const errBaseRes = await resolveEffectivePermissions(3, Role.STAFF, StaffDepartment.ACCOUNTING, errBaseDb);
+  assert(errBaseRes.effectivePermissions.length === 0, 'Lỗi truy vấn DepartmentPermission -> fail-closed []');
+
+  const errOvDb = {
+    rolePermission: { findMany: async () => [{ permission: { key: 'users.view' } }] },
+    userPermissionOverride: { findMany: async () => { throw new Error('Override query failed'); } },
+  };
+  const errOvRes = await resolveEffectivePermissions(4, Role.ADMIN, null, errOvDb);
+  assert(errOvRes.effectivePermissions.length === 0, 'Lỗi truy vấn UserPermissionOverride (có thể chứa REVOKE) -> fail-closed []');
+
+  const mockNoTableDb = {};
+  const mockNoTableRes = await resolveEffectivePermissions(5, Role.RESIDENT, null, mockNoTableDb);
+  assert(mockNoTableRes.effectivePermissions.length > 0, 'Mock DB không có bảng rolePermission vẫn dùng fallback tĩnh');
+
+  const emptyWithOverridesDb = {
+    departmentPermission: { findMany: async () => [] },
+    userPermissionOverride: {
+      findMany: async () => [
+        { id: 1, permissionId: 10, permission: { key: 'tickets.view' }, effect: PermissionOverrideEffect.GRANT, reason: 'g', expiresAt: null, createdAt: new Date() },
+        { id: 2, permissionId: 10, permission: { key: 'tickets.view' }, effect: PermissionOverrideEffect.REVOKE, reason: 'r', expiresAt: null, createdAt: new Date() },
+      ],
+    },
+  };
+  const emptyWithOvRes = await resolveEffectivePermissions(6, Role.STAFF, StaffDepartment.TECHNICAL, emptyWithOverridesDb);
+  assert(!emptyWithOvRes.effectivePermissions.includes('tickets.view'), 'REVOKE vẫn thắng GRANT trên base rỗng');
+
+  console.log('\n======================================================');
+  console.log(`📊 TỔNG KẾT RBAC UNIT TESTS: ${passCount} ĐẠT (PASS) | ${failCount} THẤT BẠI (FAIL)`);
+  console.log('======================================================\n');
+
+  if (failCount > 0) {
+    process.exit(1);
+  }
 }
+
+runAsyncRbacTests().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

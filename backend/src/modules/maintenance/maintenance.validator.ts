@@ -6,6 +6,7 @@ import {
   MaintenanceFrequency,
   MaintenancePlanStatus,
   MaintenanceRunStatus,
+  Role,
   StaffDepartment,
   WorkOrderStatus,
 } from '@prisma/client';
@@ -16,6 +17,146 @@ export const VALID_PM_PLAN_STATUSES = Object.values(MaintenancePlanStatus);
 export const VALID_PM_RUN_STATUSES = Object.values(MaintenanceRunStatus);
 export const VALID_WORK_ORDER_STATUSES = Object.values(WorkOrderStatus);
 export const VALID_DEPARTMENTS = Object.values(StaffDepartment);
+
+/**
+ * Kiểm tra người được phân công cho công việc kỹ thuật (PM Plan / Run / WorkOrder):
+ *   - Bắt buộc tồn tại, isActive === true, role === STAFF, department === TECHNICAL
+ *   - Nếu có expectedDepartment thì phải khớp chính xác (TECHNICAL)
+ */
+export function assertTechnicalAssignee(
+  user: { id: number; role: Role; isActive: boolean; department: StaffDepartment | null } | null,
+  expectedDepartment?: StaffDepartment | null
+): { id: number; role: Role; isActive: boolean; department: StaffDepartment } {
+  if (!user || !user.isActive || user.role !== Role.STAFF || user.department !== StaffDepartment.TECHNICAL) {
+    throw new Error('INVALID_ASSIGNEE');
+  }
+  if (expectedDepartment && expectedDepartment !== user.department) {
+    throw new Error('DEPARTMENT_MISMATCH');
+  }
+  return {
+    id: user.id,
+    role: user.role,
+    isActive: user.isActive,
+    department: StaffDepartment.TECHNICAL,
+  };
+}
+
+/**
+ * Ma trận chuyển đổi trạng thái hợp lệ cho WorkOrder (ngăn rollback trái phép & đảm bảo retry từ FAILED).
+ */
+export function canTransitionWorkOrderStatus(
+  current: WorkOrderStatus,
+  target: WorkOrderStatus,
+  opts: { hasAssignee: boolean; canAssign: boolean }
+): { allowed: boolean; code?: 'FORBIDDEN' | 'INVALID_TRANSITION'; reason?: string } {
+  if (current === target) {
+    return {
+      allowed: false,
+      code: 'INVALID_TRANSITION',
+      reason: `WorkOrder đang ở trạng thái ${current}.`,
+    };
+  }
+  if (current === WorkOrderStatus.COMPLETED || current === WorkOrderStatus.CANCELLED) {
+    return {
+      allowed: false,
+      code: 'INVALID_TRANSITION',
+      reason: `WorkOrder đã kết thúc (${current}), không thể chuyển trạng thái.`,
+    };
+  }
+
+  switch (current) {
+    case WorkOrderStatus.OPEN:
+      if (target === WorkOrderStatus.ASSIGNED) {
+        return opts.hasAssignee
+          ? { allowed: true }
+          : { allowed: false, code: 'INVALID_TRANSITION', reason: 'Cần phân công kỹ thuật viên trước khi chuyển ASSIGNED.' };
+      }
+      if (target === WorkOrderStatus.CANCELLED) {
+        return opts.canAssign
+          ? { allowed: true }
+          : { allowed: false, code: 'FORBIDDEN', reason: 'Chỉ người có quyền maintenance.assign mới được hủy WorkOrder.' };
+      }
+      return { allowed: false, code: 'INVALID_TRANSITION', reason: `Không thể chuyển WorkOrder từ OPEN sang ${target}.` };
+
+    case WorkOrderStatus.ASSIGNED:
+      if (
+        target === WorkOrderStatus.IN_PROGRESS ||
+        target === WorkOrderStatus.COMPLETED ||
+        target === WorkOrderStatus.FAILED
+      ) {
+        return opts.hasAssignee
+          ? { allowed: true }
+          : { allowed: false, code: 'INVALID_TRANSITION', reason: 'WorkOrder chưa có kỹ thuật viên được phân công.' };
+      }
+      if (target === WorkOrderStatus.CANCELLED) {
+        return opts.canAssign
+          ? { allowed: true }
+          : { allowed: false, code: 'FORBIDDEN', reason: 'Chỉ người có quyền maintenance.assign mới được hủy WorkOrder.' };
+      }
+      return { allowed: false, code: 'INVALID_TRANSITION', reason: `Không thể chuyển ngược WorkOrder từ ASSIGNED sang ${target}.` };
+
+    case WorkOrderStatus.IN_PROGRESS:
+      if (target === WorkOrderStatus.COMPLETED || target === WorkOrderStatus.FAILED) {
+        return { allowed: true };
+      }
+      if (target === WorkOrderStatus.CANCELLED) {
+        return opts.canAssign
+          ? { allowed: true }
+          : { allowed: false, code: 'FORBIDDEN', reason: 'Chỉ người có quyền maintenance.assign mới được hủy WorkOrder.' };
+      }
+      return { allowed: false, code: 'INVALID_TRANSITION', reason: `Không thể chuyển ngược WorkOrder từ IN_PROGRESS sang ${target}.` };
+
+    case WorkOrderStatus.FAILED:
+      if (target === WorkOrderStatus.ASSIGNED) {
+        return opts.hasAssignee
+          ? { allowed: true }
+          : { allowed: false, code: 'INVALID_TRANSITION', reason: 'Cần phân công kỹ thuật viên khi xử lý lại WorkOrder FAILED.' };
+      }
+      if (target === WorkOrderStatus.OPEN || target === WorkOrderStatus.CANCELLED) {
+        return opts.canAssign
+          ? { allowed: true }
+          : { allowed: false, code: 'FORBIDDEN', reason: 'Chỉ người có quyền maintenance.assign mới được mở lại hoặc hủy WorkOrder FAILED.' };
+      }
+      return { allowed: false, code: 'INVALID_TRANSITION', reason: `Không thể chuyển WorkOrder từ FAILED sang ${target}. Hãy phân công xử lý lại trước.` };
+
+    default:
+      return { allowed: false, code: 'INVALID_TRANSITION', reason: `Chuyển trạng thái ${current} -> ${target} không hợp lệ.` };
+  }
+}
+
+/**
+ * Ma trận chuyển đổi trạng thái hợp lệ cho endpoint trực tiếp của PreventiveMaintenanceRun.
+ * Mở lại Run từ FAILED chỉ được thực hiện thông qua quy trình phân công/retry WorkOrder.
+ */
+export function canTransitionMaintenanceRunStatus(
+  current: MaintenanceRunStatus,
+  target: MaintenanceRunStatus
+): boolean {
+  if (current === target) return false;
+  if (
+    current === MaintenanceRunStatus.COMPLETED ||
+    current === MaintenanceRunStatus.FAILED ||
+    current === MaintenanceRunStatus.CANCELLED
+  ) {
+    return false;
+  }
+  if (current === MaintenanceRunStatus.SCHEDULED || current === MaintenanceRunStatus.PENDING) {
+    return (
+      target === MaintenanceRunStatus.IN_PROGRESS ||
+      target === MaintenanceRunStatus.COMPLETED ||
+      target === MaintenanceRunStatus.FAILED ||
+      target === MaintenanceRunStatus.CANCELLED
+    );
+  }
+  if (current === MaintenanceRunStatus.IN_PROGRESS) {
+    return (
+      target === MaintenanceRunStatus.COMPLETED ||
+      target === MaintenanceRunStatus.FAILED ||
+      target === MaintenanceRunStatus.CANCELLED
+    );
+  }
+  return false;
+}
 
 function parseDate(raw: unknown): Date | null {
   if (!raw) return null;
