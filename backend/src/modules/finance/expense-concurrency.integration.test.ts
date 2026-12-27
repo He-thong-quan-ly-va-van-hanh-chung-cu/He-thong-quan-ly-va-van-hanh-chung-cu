@@ -380,18 +380,23 @@ export async function runExpenseConcurrencyIntegrationTests(
       `statuses=${JSON.stringify(pvStatuses)} final=${pvAfter?.status}`
     );
 
-    // Concurrent APPROVE vs VOID on PENDING_APPROVAL -> exactly one wins
+    // Concurrent APPROVE vs VOID on PENDING_APPROVAL -> strictly serialized (no lost update):
+    // Order 1 (VOID first): PENDING_APPROVAL -> VOIDED (200), APPROVE gets 409, approvedById stays null
+    // Order 2 (APPROVE first): PENDING_APPROVAL -> APPROVED (200), VOID legitimately voids APPROVED -> VOIDED (200), approvedById === bqt1.id
     const avRace = await mkVoucher({ suffix: 'AVR', period: '2029-08', category: `CAT_PV_${RUN}`, amount: '2000000.00', status: ExpenseVoucherStatus.PENDING_APPROVAL });
     const [avApp, avVoid] = await Promise.all([
       callApi('POST', `/finance/expenses/${avRace.id}/approve`, bqt1Tok, {}),
       callApi('POST', `/finance/expenses/${avRace.id}/void`, bqt2Tok, { reason: 'Huy song song voi phe duyet' }),
     ]);
-    const avStatuses = [avApp.status, avVoid.status].sort((a, b) => a - b);
     const avAfter = await prisma.expenseVoucher.findUnique({ where: { id: avRace.id } });
+    const validVoidFirst =
+      avVoid.status === 200 && avApp.status === 409 && avAfter?.status === ExpenseVoucherStatus.VOIDED && avAfter?.approvedById === null;
+    const validApproveThenVoid =
+      avApp.status === 200 && avVoid.status === 200 && avAfter?.status === ExpenseVoucherStatus.VOIDED && avAfter?.approvedById === bqt1.id;
     assert(
-      avStatuses[0] === 200 && avStatuses[1] === 409 && (avAfter.status === ExpenseVoucherStatus.APPROVED || avAfter.status === ExpenseVoucherStatus.VOIDED),
-      'Concurrent APPROVE vs VOID on PENDING_APPROVAL: exactly 1 commits cleanly, other returns 409',
-      `statuses=${JSON.stringify(avStatuses)} final=${avAfter?.status}`
+      validVoidFirst || validApproveThenVoid,
+      'Concurrent APPROVE vs VOID on PENDING_APPROVAL: serialized cleanly without lost update',
+      `approve=${avApp.status} void=${avVoid.status} final=${avAfter?.status} approvedById=${avAfter?.approvedById}`
     );
 
     // Verify VOID -> PAY blocked (409)
