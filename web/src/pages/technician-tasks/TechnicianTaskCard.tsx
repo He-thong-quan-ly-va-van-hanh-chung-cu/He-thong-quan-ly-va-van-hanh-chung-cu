@@ -35,18 +35,18 @@ export const TechnicianTaskCard: React.FC<TechnicianTaskCardProps> = ({
 
   return (
     <article
-      className="task-card task-card-compact"
+      className="bg-white border border-slate-200 hover:border-emerald-300 rounded-2xl p-3.5 shadow-sm hover:shadow-md transition cursor-pointer flex flex-col"
       role="button"
       tabIndex={0}
       onClick={() => onViewDetail(ticket)}
       onKeyDown={handleKeyDown}
       aria-label={`Xem chi tiết phiếu #${ticket.id} ${ticket.room ? `căn hộ P.${ticket.room.roomNumber}` : 'khu vực chung'}`}
     >
-      <div className="task-compact-top">
-        <strong className="task-compact-room">
+      <div className="flex items-center justify-between gap-2">
+        <strong className="text-sm font-bold text-slate-900 truncate">
           #{ticket.id} · {ticket.room ? `P.${ticket.room.roomNumber}` : 'Khu vực chung'}
         </strong>
-        <span className="task-compact-floor">
+        <span className="text-[11px] font-medium text-slate-500 shrink-0">
           {ticket.room ? `Tầng ${ticket.room.floor ?? '—'}` : 'Tòa nhà'}
         </span>
       </div>
@@ -90,8 +90,8 @@ export const TechnicianTaskCard: React.FC<TechnicianTaskCardProps> = ({
       <p className="text-xs text-slate-600 line-clamp-2 mt-1.5 mb-0">
         {ticket.title || ticket.description}
       </p>
-      <div className="task-compact-reporter mt-2 pt-1.5 border-t border-slate-100">
-        Người báo: <strong>{ticket.resident?.fullName || 'Cư dân'}</strong>
+      <div className="text-[11px] text-slate-500 mt-auto pt-2 border-t border-slate-100">
+        Người báo: <strong className="text-slate-700">{ticket.resident?.fullName || 'Cư dân'}</strong>
       </div>
     </article>
   );

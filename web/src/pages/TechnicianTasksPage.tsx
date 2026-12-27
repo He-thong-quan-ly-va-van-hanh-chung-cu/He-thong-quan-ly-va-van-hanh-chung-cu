@@ -23,10 +23,16 @@ import {
   formatMediaWorkflowError,
   validateMediaCandidateFile,
 } from '../utils/mediaUpload';
-import '../styles/technician-tasks.css';
+import {
+  AlertBanner,
+  EmptyState,
+  ErrorState,
+  LoadingSpinner,
+  PageHeader,
+  Pagination,
+} from '../components/common';
 import {
   ApiErrorShape,
-  CATEGORY_OPTIONS,
   PaginationMeta,
   PreviewMediaState,
   StatusFilterType,
@@ -628,38 +634,20 @@ export const TechnicianTasksPage: React.FC = () => {
   };
 
   return (
-    <div className="tech-tasks-page">
-
+    <div className="w-full max-w-7xl mx-auto space-y-5">
       {/* 1. GREETING & HEADER BANNER */}
-      <header className="tech-header-card">
-        <div>
-          <span
-            style={{
-              display: 'inline-block',
-              padding: '0.15rem 0.65rem',
-              borderRadius: '9999px',
-              fontSize: '0.7rem',
-              fontWeight: 700,
-              letterSpacing: '0.05em',
-              textTransform: 'uppercase',
-              backgroundColor: '#d1fae5',
-              color: '#065f46',
-              border: '1px solid #a7f3d0',
-              marginBottom: '0.5rem',
-            }}
-          >
-            Đội ngũ kỹ thuật
-          </span>
-          <h1 className="tech-greeting-title">Không Gian Làm Việc Kỹ Thuật Viên</h1>
-          <p className="tech-greeting-sub">
-            Tiếp nhận sự cố kỹ thuật, cập nhật tiến độ sửa chữa tại hiện trường và kê khai vật tư thay thế
-          </p>
-        </div>
-        <div className="tech-user-pill">
-          <span>Thợ phụ trách:</span>
-          <strong>{currentUser?.fullName || currentUser?.username || 'Kỹ thuật viên'}</strong>
-        </div>
-      </header>
+      <PageHeader
+        accent="emerald"
+        eyebrow="Đội ngũ kỹ thuật"
+        title="Không Gian Làm Việc Kỹ Thuật Viên"
+        description="Tiếp nhận sự cố kỹ thuật, cập nhật tiến độ sửa chữa tại hiện trường và kê khai vật tư thay thế"
+        actions={
+          <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-xs sm:text-sm text-emerald-900">
+            <span>Thợ phụ trách:</span>
+            <strong>{currentUser?.fullName || currentUser?.username || 'Kỹ thuật viên'}</strong>
+          </div>
+        }
+      />
 
       {/* 2. FILTER CONTROLS & SEARCH */}
       <TechnicianFilterBar
@@ -673,40 +661,26 @@ export const TechnicianTasksPage: React.FC = () => {
       />
 
       {/* 4. MAIN TASK CARDS LIST */}
-      <div className="technician-tasks-list-container">
+      <div className="space-y-4">
         {loading ? (
-          <div className="state-empty-box">
-            <h2 className="state-empty-title">Đang tải danh sách công việc kỹ thuật...</h2>
-            <p className="state-empty-desc">Vui lòng chờ trong giây lát.</p>
-          </div>
+          <LoadingSpinner text="Đang tải danh sách công việc kỹ thuật..." />
         ) : tableError ? (
-          <div className="state-empty-box" style={{ borderColor: '#fca5a5', background: '#fef2f2' }}>
-            <h2 className="state-empty-title" style={{ color: '#991b1b' }}>
-              Không thể tải dữ liệu
-            </h2>
-            <p className="state-empty-desc" style={{ color: '#b91c1c' }}>
-              {tableError}
-            </p>
-            <button
-              type="button"
-              className="btn btn-secondary"
-              style={{ marginTop: '1rem', display: 'inline-flex', maxWidth: '200px' }}
-              onClick={() => fetchTickets(pagination.page)}
-            >
-              Thử lại
-            </button>
-          </div>
+          <ErrorState
+            title="Không thể tải dữ liệu"
+            message={tableError}
+            onRetry={() => fetchTickets(pagination.page)}
+          />
         ) : tickets.length === 0 ? (
-          <div className="state-empty-box">
-            <h2 className="state-empty-title">Không có sự cố nào cần xử lý</h2>
-            <p className="state-empty-desc">
-              {statusFilter !== 'ALL' || categoryFilter || debouncedSearch
+          <EmptyState
+            title="Không có sự cố nào cần xử lý"
+            description={
+              statusFilter !== 'ALL' || categoryFilter || debouncedSearch
                 ? 'Không tìm thấy công việc nào phù hợp với bộ lọc hiện tại. Hãy thử thay đổi bộ lọc.'
-                : 'Hiện tại bạn không có nhiệm vụ kỹ thuật nào đang chờ xử lý.'}
-            </p>
-          </div>
+                : 'Hiện tại bạn không có nhiệm vụ kỹ thuật nào đang chờ xử lý.'
+            }
+          />
         ) : (
-          <div className="tasks-grid">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5">
             {tickets.map((ticket) => (
               <TechnicianTaskCard
                 key={ticket.id}
@@ -719,29 +693,13 @@ export const TechnicianTasksPage: React.FC = () => {
 
         {/* 5. PHÂN TRANG */}
         {tickets.length > 0 && pagination.totalPages > 1 && (
-          <nav className="pagination-bar" aria-label="Phân trang công việc">
-            <div className="pagination-info">
-              Hiển thị trang <strong>{pagination.page}</strong> / <strong>{pagination.totalPages}</strong> (Tổng cộng {pagination.total} công việc)
-            </div>
-            <div className="pagination-btns">
-              <button
-                type="button"
-                className="pagination-btn"
-                disabled={pagination.page <= 1 || loading}
-                onClick={() => fetchTickets(pagination.page - 1)}
-              >
-                Trang trước
-              </button>
-              <button
-                type="button"
-                className="pagination-btn"
-                disabled={pagination.page >= pagination.totalPages || loading}
-                onClick={() => fetchTickets(pagination.page + 1)}
-              >
-                Trang sau
-              </button>
-            </div>
-          </nav>
+          <Pagination
+            currentPage={pagination.page}
+            totalPages={pagination.totalPages}
+            totalRecords={pagination.total}
+            isLoading={loading}
+            onPageChange={(p) => fetchTickets(p)}
+          />
         )}
       </div>
 
@@ -810,25 +768,9 @@ export const TechnicianTasksPage: React.FC = () => {
         onClose={() => setPreviewMedia(null)}
       />
 
-      {/* ========================================================================= */}
-      {/* TOAST BANNER THÔNG BÁO PHẢN HỒI                                           */}
-      {/* ========================================================================= */}
       {toast && (
-        <aside
-          className={`toast-banner ${toast.type === 'success' ? 'toast-success' : 'toast-error'}`}
-          role="status"
-          aria-live="polite"
-        >
-          <span>{toast.type === 'success' ? '' : ''}</span>
-          <span>{toast.message}</span>
-          <button
-            type="button"
-            className="toast-close-btn"
-            onClick={() => setToast(null)}
-            aria-label="Tắt thông báo"
-          >
-            ×
-          </button>
+        <aside className="fixed bottom-4 right-4 left-4 sm:left-auto sm:max-w-md z-50" role="status" aria-live="polite">
+          <AlertBanner type={toast.type} message={toast.message} onClose={() => setToast(null)} />
         </aside>
       )}
     </div>

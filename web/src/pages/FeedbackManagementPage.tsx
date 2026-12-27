@@ -5,15 +5,23 @@
 // Tuân thủ WCAG 2.2 AA, Touch target >= 44px, Nhãn tiếng Việt rõ ràng, Chống Race Condition
 // =========================================================================
 
-import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import axiosClient from '../api/axiosClient';
 import { API_ENDPOINTS } from '../api/endpoints';
-import { getStoredUser, StoredUser, ApiEnvelope } from '../utils/auth';
+import { ApiEnvelope } from '../utils/auth';
 import {
   validateFeedbackReplyPayload,
   FeedbackStatsSummary,
 } from '../utils/announcementsFeedbackValidation';
-import '../styles/feedback-management.css';
+import {
+  AlertBanner,
+  Badge,
+  Button,
+  EmptyState,
+  ErrorState,
+  LoadingSpinner,
+  Pagination,
+} from '../components/common';
 import {
   ApiErrorShape,
   FeedbackItem,
@@ -35,9 +43,6 @@ export const FeedbackManagementPage: React.FC = () => {
   const isMountedRef = useRef<boolean>(true);
   const fetchSeqRef = useRef<number>(0);
   const statsSeqRef = useRef<number>(0);
-
-  // Người dùng đăng nhập (Ban Quản Lý)
-  const currentUser: StoredUser | null = useMemo(() => getStoredUser(), []);
 
   // Danh sách phản ánh & phân trang
   const [feedbacks, setFeedbacks] = useState<FeedbackItem[]>([]);
@@ -368,218 +373,160 @@ export const FeedbackManagementPage: React.FC = () => {
       </header>
 
       {/* 2. KPI METRICS CARDS */}
-      <section className="fb-kpi-grid" aria-label="Thống kê hòm thư góp ý">
+      <section className="grid grid-cols-1 sm:grid-cols-3 gap-4" aria-label="Thống kê hòm thư góp ý">
         <button
           type="button"
           onClick={() => setStatusFilter('ALL')}
-          className={`kpi-card ${statusFilter === 'ALL' ? 'kpi-card-active' : ''}`}
+          className={`text-left bg-white rounded-2xl border border-t-4 border-t-violet-600 p-4 shadow-sm transition hover:shadow-md ${
+            statusFilter === 'ALL' ? 'ring-2 ring-violet-500 border-violet-300' : 'border-slate-200'
+          }`}
         >
-          <div className="kpi-label">
-            <span>Tổng số ý kiến</span>
-          </div>
-          <div className="kpi-value" style={{ color: '#5b21b6' }}>{statsLoading ? '...' : stats.total}</div>
-          <div className="kpi-subtext">Tất cả phản ánh đã tiếp nhận</div>
+          <div className="text-xs font-bold uppercase tracking-wider text-slate-500">Tổng số ý kiến</div>
+          <div className="text-2xl font-black text-violet-900 mt-1 tabular-nums">{statsLoading ? '...' : stats.total}</div>
+          <div className="text-xs text-slate-500 mt-0.5">Tất cả phản ánh đã tiếp nhận</div>
         </button>
 
         <button
           type="button"
           onClick={() => setStatusFilter('PENDING')}
-          className={`kpi-card kpi-card-pending ${statusFilter === 'PENDING' ? 'kpi-card-active' : ''}`}
+          className={`text-left bg-white rounded-2xl border border-t-4 border-t-amber-500 p-4 shadow-sm transition hover:shadow-md ${
+            statusFilter === 'PENDING' ? 'ring-2 ring-amber-500 border-amber-300' : 'border-slate-200'
+          }`}
         >
-          <div className="kpi-label">
-            <span>Chưa giải quyết</span>
-          </div>
-          <div className="kpi-value" style={{ color: '#b45309' }}>
-            {statsLoading ? '...' : stats.pending}
-          </div>
-          <div className="kpi-subtext">Cần BQL kiểm tra và phản hồi</div>
+          <div className="text-xs font-bold uppercase tracking-wider text-slate-500">Chưa giải quyết</div>
+          <div className="text-2xl font-black text-amber-800 mt-1 tabular-nums">{statsLoading ? '...' : stats.pending}</div>
+          <div className="text-xs text-slate-500 mt-0.5">Cần BQL kiểm tra và phản hồi</div>
         </button>
 
         <button
           type="button"
           onClick={() => setStatusFilter('RESOLVED')}
-          className={`kpi-card kpi-card-resolved ${statusFilter === 'RESOLVED' ? 'kpi-card-active' : ''}`}
+          className={`text-left bg-white rounded-2xl border border-t-4 border-t-emerald-600 p-4 shadow-sm transition hover:shadow-md ${
+            statusFilter === 'RESOLVED' ? 'ring-2 ring-emerald-500 border-emerald-300' : 'border-slate-200'
+          }`}
         >
-          <div className="kpi-label">
-            <span>Đã giải quyết xong</span>
-          </div>
-          <div className="kpi-value" style={{ color: '#047857' }}>
-            {statsLoading ? '...' : stats.resolved}
-          </div>
-          <div className="kpi-subtext">Đã gửi câu trả lời phản hồi</div>
+          <div className="text-xs font-bold uppercase tracking-wider text-slate-500">Đã giải quyết xong</div>
+          <div className="text-2xl font-black text-emerald-800 mt-1 tabular-nums">{statsLoading ? '...' : stats.resolved}</div>
+          <div className="text-xs text-slate-500 mt-0.5">Đã gửi câu trả lời phản hồi</div>
         </button>
       </section>
 
       {/* 3. FILTER & SEARCH */}
-      <section className="fb-controls-card">
-        <div className="filter-pills-row" role="tablist" aria-label="Bộ lọc trạng thái phản ánh">
-          <button
-            type="button"
-            className={`filter-pill-btn ${statusFilter === 'ALL' ? 'filter-pill-btn-active' : ''}`}
-            onClick={() => setStatusFilter('ALL')}
-          >
-            Tất cả ({stats.total})
-          </button>
-          <button
-            type="button"
-            className={`filter-pill-btn ${statusFilter === 'PENDING' ? 'filter-pill-btn-active' : ''}`}
-            onClick={() => setStatusFilter('PENDING')}
-          >
-            Chưa giải quyết ({stats.pending})
-          </button>
-          <button
-            type="button"
-            className={`filter-pill-btn ${statusFilter === 'RESOLVED' ? 'filter-pill-btn-active' : ''}`}
-            onClick={() => setStatusFilter('RESOLVED')}
-          >
-            Đã giải quyết ({stats.resolved})
-          </button>
+      <section className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">
+        <div className="flex flex-wrap gap-2" role="tablist" aria-label="Bộ lọc trạng thái phản ánh">
+          {([
+            ['ALL', `Tất cả (${stats.total})`],
+            ['PENDING', `Chưa giải quyết (${stats.pending})`],
+            ['RESOLVED', `Đã giải quyết (${stats.resolved})`],
+          ] as Array<[FeedbackStatusFilter, string]>).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setStatusFilter(key)}
+              className={`min-h-[40px] px-4 rounded-xl text-xs sm:text-sm font-semibold border transition ${
+                statusFilter === key
+                  ? 'bg-violet-600 text-white border-violet-600 shadow-sm'
+                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
         </div>
 
-        <div className="search-row">
-          <input
-            type="text"
-            className="form-input"
-            placeholder="Tìm kiếm theo tiêu đề, nội dung phản ánh..."
-            value={searchInput}
-            onChange={(e) => setSearchInput(e.target.value)}
-          />
-        </div>
+        <input
+          type="text"
+          className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:border-violet-500 focus:ring-2 focus:ring-violet-500/20 outline-none"
+          placeholder="Tìm kiếm theo tiêu đề, nội dung phản ánh..."
+          value={searchInput}
+          onChange={(e) => setSearchInput(e.target.value)}
+        />
       </section>
 
       {/* 4. MAIN LIST */}
-      <div className="feedback-list-container">
+      <div className="space-y-4">
         {loading ? (
-          <div className="state-empty-box">
-            <h2 className="state-empty-title">Đang tải danh sách hòm thư góp ý...</h2>
-            <p className="state-empty-desc">Vui lòng chờ trong giây lát.</p>
-          </div>
+          <LoadingSpinner text="Đang tải danh sách hòm thư góp ý..." />
         ) : errorMsg ? (
-          <div className="state-empty-box" style={{ borderColor: '#fca5a5', background: '#fef2f2' }}>
-            <h2 className="state-empty-title" style={{ color: '#991b1b' }}>
-              Không thể tải dữ liệu hòm thư góp ý
-            </h2>
-            <p className="state-empty-desc" style={{ color: '#b91c1c' }}>
-              {errorMsg}
-            </p>
-            <button
-              type="button"
-              className="btn btn-secondary"
-              style={{ marginTop: '1rem', display: 'inline-flex' }}
-              onClick={() => fetchFeedbacks(pagination.page)}
-            >
-              Thử lại
-            </button>
-          </div>
+          <ErrorState
+            title="Không thể tải dữ liệu hòm thư góp ý"
+            message={errorMsg}
+            onRetry={() => fetchFeedbacks(pagination.page)}
+          />
         ) : feedbacks.length === 0 ? (
-          <div className="state-empty-box">
-            <h2 className="state-empty-title">Không có phản ánh nào</h2>
-            <p className="state-empty-desc">
-              {statusFilter !== 'ALL' || debouncedSearch
+          <EmptyState
+            title="Không có phản ánh nào"
+            description={
+              statusFilter !== 'ALL' || debouncedSearch
                 ? 'Không tìm thấy phản ánh nào phù hợp với bộ lọc tìm kiếm hiện tại.'
-                : 'Hiện tại hòm thư góp ý không có phản ánh nào đang chờ xử lý.'}
-            </p>
-          </div>
+                : 'Hiện tại hòm thư góp ý không có phản ánh nào đang chờ xử lý.'
+            }
+          />
         ) : (
-          <div className="fb-grid">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             {feedbacks.map((item) => (
-              <article key={item.id} className="fb-card">
-                {/* HEADER CARD */}
-                <div className="fb-card-header">
-                  <span style={{ fontSize: '0.9375rem', fontWeight: 700, color: '#0f172a' }}>
-                    Phản ánh #{item.id}
-                  </span>
-                  <div>
-                    {item.isResolved ? (
-                      <span className="status-badge badge-resolved">
-                        Đã giải quyết
-                      </span>
-                    ) : (
-                      <span className="status-badge badge-pending">
-                        Chưa giải quyết
-                      </span>
-                    )}
-                  </div>
+              <article key={item.id} className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm flex flex-col gap-3">
+                <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
+                  <span className="text-sm font-bold text-slate-900">Phản ánh #{item.id}</span>
+                  {item.isResolved ? (
+                    <Badge variant="success" dot>Đã giải quyết</Badge>
+                  ) : (
+                    <Badge variant="warning" dot>Chưa giải quyết</Badge>
+                  )}
                 </div>
 
-                {/* BODY CARD */}
-                <div className="fb-card-body">
-                  <div className="fb-meta-box">
+                <div className="flex-1 flex flex-col gap-2.5">
+                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600 bg-slate-50 rounded-lg px-3 py-2 border border-slate-100">
                     <span>
                       Vị trí:{' '}
-                      <strong>
+                      <strong className="text-slate-900">
                         {item.room ? `P.${item.room.roomNumber} (Tầng ${item.room.floor || '?'})` : 'Khu vực chung'}
                       </strong>
                     </span>
                     <span>
-                      Cư dân: <strong>{item.resident?.fullName || 'Cư dân'}</strong>
+                      Cư dân: <strong className="text-slate-900">{item.resident?.fullName || 'Cư dân'}</strong>
                     </span>
                   </div>
 
                   <div>
-                    <h3 className="fb-card-title">{item.title}</h3>
-                    <p className="fb-card-content" style={{ marginTop: '0.375rem' }}>
-                      {item.content}
-                    </p>
+                    <h3 className="text-base font-bold text-slate-900">{item.title}</h3>
+                    <p className="text-sm text-slate-700 mt-1 line-clamp-3 whitespace-pre-wrap">{item.content}</p>
                   </div>
 
-                  {/* KHỐI HIỂN THỊ CÂU TRẢ LỜI CỦA BQL (NẾU CÓ) */}
                   {item.reply ? (
-                    <div className="fb-reply-box">
-                      <div className="fb-reply-title">
+                    <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl space-y-1">
+                      <div className="flex items-center justify-between gap-2 text-xs font-bold text-emerald-900">
                         <span>Phản hồi từ Ban Quản Lý:</span>
                         {item.repliedAt && (
-                          <span style={{ fontSize: '0.75rem', fontWeight: 400, color: '#15803d' }}>
-                            {formatDateTime(item.repliedAt)}
-                          </span>
+                          <span className="font-normal text-emerald-700">{formatDateTime(item.repliedAt)}</span>
                         )}
                       </div>
-                      <p className="fb-reply-content">{item.reply}</p>
+                      <p className="text-sm text-emerald-950 whitespace-pre-wrap">{item.reply}</p>
                     </div>
                   ) : (
-                    <div style={{ fontSize: '0.8125rem', color: '#94a3b8', fontStyle: 'italic' }}>
-                      Chưa có câu trả lời phản hồi từ Ban Quản Lý.
-                    </div>
+                    <div className="text-xs text-slate-400 italic">Chưa có câu trả lời phản hồi từ Ban Quản Lý.</div>
                   )}
 
-                  <div style={{ fontSize: '0.8125rem', color: '#94a3b8', marginTop: 'auto' }}>
-                    Thời gian gửi: {formatDateTime(item.createdAt)}
-                  </div>
+                  <div className="text-xs text-slate-400 mt-auto">Thời gian gửi: {formatDateTime(item.createdAt)}</div>
                 </div>
 
-                {/* FOOTER CARD */}
-                <div className="fb-card-footer">
-                  <div className="fb-actions-row">
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      onClick={() => openReplyModal(item)}
-                    >
+                <div className="pt-2 border-t border-slate-100 space-y-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <Button variant="primary" size="sm" onClick={() => openReplyModal(item)}>
                       {item.reply ? 'Sửa câu trả lời' : 'Soạn phản hồi'}
-                    </button>
-
-                    <button
-                      type="button"
-                      className={item.isResolved ? 'btn btn-secondary' : 'btn btn-success'}
+                    </Button>
+                    <Button
+                      variant={item.isResolved ? 'secondary' : 'success'}
+                      size="sm"
                       disabled={statusUpdatingId === item.id}
                       onClick={() => handleToggleStatus(item)}
                     >
-                      {statusUpdatingId === item.id
-                        ? 'Đang lưu...'
-                        : item.isResolved
-                        ? 'Mở lại'
-                        : 'Đã xong'}
-                    </button>
+                      {statusUpdatingId === item.id ? 'Đang lưu...' : item.isResolved ? 'Mở lại' : 'Đã xong'}
+                    </Button>
                   </div>
-
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    style={{ flex: 'none', width: '100%', minHeight: '38px', fontSize: '0.875rem' }}
-                    onClick={() => setViewingFeedback(item)}
-                  >
+                  <Button variant="secondary" size="sm" className="w-full" onClick={() => setViewingFeedback(item)}>
                     Xem chi tiết toàn diện
-                  </button>
+                  </Button>
                 </div>
               </article>
             ))}
@@ -588,29 +535,13 @@ export const FeedbackManagementPage: React.FC = () => {
 
         {/* 5. PAGINATION */}
         {feedbacks.length > 0 && pagination.totalPages > 1 && (
-          <nav className="pagination-bar" aria-label="Phân trang hòm thư góp ý">
-            <div className="pagination-info">
-              Trang <strong>{pagination.page}</strong> / <strong>{pagination.totalPages}</strong> (Tổng cộng {pagination.total} phản ánh)
-            </div>
-            <div className="pagination-btns">
-              <button
-                type="button"
-                className="pagination-btn"
-                disabled={pagination.page <= 1 || loading}
-                onClick={() => fetchFeedbacks(pagination.page - 1)}
-              >
-                Trang trước
-              </button>
-              <button
-                type="button"
-                className="pagination-btn"
-                disabled={pagination.page >= pagination.totalPages || loading}
-                onClick={() => fetchFeedbacks(pagination.page + 1)}
-              >
-                Trang sau
-              </button>
-            </div>
-          </nav>
+          <Pagination
+            currentPage={pagination.page}
+            totalPages={pagination.totalPages}
+            totalRecords={pagination.total}
+            isLoading={loading}
+            onPageChange={(p) => fetchFeedbacks(p)}
+          />
         )}
       </div>
 
@@ -632,25 +563,9 @@ export const FeedbackManagementPage: React.FC = () => {
         onClose={() => setViewingFeedback(null)}
       />
 
-      {/* ========================================================================= */}
-      {/* TOAST NOTIFICATION                                                        */}
-      {/* ========================================================================= */}
       {toast && (
-        <aside
-          className={`toast-banner ${toast.type === 'success' ? 'toast-success' : 'toast-error'}`}
-          role="status"
-          aria-live="polite"
-        >
-          <span>{toast.type === 'success' ? '' : ''}</span>
-          <span>{toast.message}</span>
-          <button
-            type="button"
-            className="toast-close-btn"
-            onClick={() => setToast(null)}
-            aria-label="Tắt thông báo"
-          >
-            ×
-          </button>
+        <aside className="fixed bottom-4 right-4 left-4 sm:left-auto sm:max-w-md z-50" role="status" aria-live="polite">
+          <AlertBanner type={toast.type} message={toast.message} onClose={() => setToast(null)} />
         </aside>
       )}
     </div>

@@ -17,15 +17,7 @@ import { API_ENDPOINTS } from '../api/endpoints';
 import { ApiEnvelope } from '../utils/auth';
 import { fetchAllPaginatedItems, formatPaginationWarning } from '../utils/apiPagination';
 import {
-  Button,
-  Card,
-  CardHeader,
-  CardTitle,
-  StatCard,
   Badge,
-  Pagination,
-  LoadingSpinner,
-  EmptyState,
   AlertBanner,
   FeatureHeader,
 } from '../components/common';
@@ -36,7 +28,6 @@ import {
   TechnicianUser,
   TicketItem,
   TicketStatusType,
-  isSafeMediaUrl,
 } from './ticket-dispatch/types';
 import {
   TICKET_CATEGORY_FILTER_OPTIONS,

@@ -197,6 +197,12 @@ export const BillingManagerPage: React.FC = () => {
   const [adjBusy, setAdjBusy] = useState(false);
   const [adjError, setAdjError] = useState('');
 
+  // Void invoice modal (replaces window.prompt)
+  const [voidTargetInvoice, setVoidTargetInvoice] = useState<InvoiceItem | null>(null);
+  const [voidReason, setVoidReason] = useState('');
+  const [voidBusy, setVoidBusy] = useState(false);
+  const [voidError, setVoidError] = useState('');
+
   const parseErrorMessage = (err: unknown, fallback: string): string => {
     if (typeof err === 'object' && err !== null) {
       const apiErr = err as ApiErrorShape;
@@ -489,16 +495,34 @@ export const BillingManagerPage: React.FC = () => {
     }
   };
 
-  const handleVoidInvoice = async (invoice: InvoiceItem) => {
-    const reason = window.prompt(`Nhập lý do hủy (VOID) hóa đơn #${invoice.id} (tối thiểu 5 ký tự):`);
-    if (!reason || reason.trim().length < 5) return;
+  const handleVoidInvoice = (invoice: InvoiceItem) => {
+    setVoidTargetInvoice(invoice);
+    setVoidReason('');
+    setVoidError('');
+  };
+
+  const handleConfirmVoidInvoice = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!voidTargetInvoice || voidBusy) return;
+    if (voidReason.trim().length < 5) {
+      setVoidError('Vui lòng nhập lý do hủy (VOID) tối thiểu 5 ký tự.');
+      return;
+    }
+    setVoidBusy(true);
+    setVoidError('');
     try {
-      await axiosClient.post(API_ENDPOINTS.INVOICES.VOID(invoice.id), { reason: reason.trim() });
-      setActionNotice({ type: 'success', text: `Đã hủy (VOID) hóa đơn #${invoice.id}.` });
+      await axiosClient.post(API_ENDPOINTS.INVOICES.VOID(voidTargetInvoice.id), {
+        reason: voidReason.trim(),
+      });
+      setActionNotice({ type: 'success', text: `Đã hủy (VOID) hóa đơn #${voidTargetInvoice.id}.` });
+      setVoidTargetInvoice(null);
+      setVoidReason('');
       await fetchInvoices(pagination.page);
       void fetchSystemStats();
     } catch (err: unknown) {
-      setActionNotice({ type: 'error', text: parseErrorMessage(err, 'Không thể hủy hóa đơn.') });
+      setVoidError(parseErrorMessage(err, 'Không thể hủy hóa đơn.'));
+    } finally {
+      setVoidBusy(false);
     }
   };
 
@@ -929,6 +953,38 @@ export const BillingManagerPage: React.FC = () => {
             </Button>
             <Button type="submit" variant="primary" isLoading={adjBusy}>
               Gửi đề xuất
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal
+        isOpen={voidTargetInvoice !== null}
+        onClose={() => { if (!voidBusy) setVoidTargetInvoice(null); }}
+        title={voidTargetInvoice ? `Xác nhận hủy (VOID) Hóa đơn #${voidTargetInvoice.id}` : ''}
+        description="Bắt buộc nhập lý do hủy tối thiểu 5 ký tự để lưu vào AuditLog."
+      >
+        <form onSubmit={(e) => void handleConfirmVoidInvoice(e)} className="space-y-3">
+          {voidError && <AlertBanner type="error" message={voidError} />}
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">
+              Lý do hủy hóa đơn *
+            </label>
+            <textarea
+              required
+              rows={3}
+              value={voidReason}
+              onChange={(e) => setVoidReason(e.target.value)}
+              placeholder="Nhập lý do hủy (tối thiểu 5 ký tự)..."
+              className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:border-rose-500 focus:ring-2 focus:ring-rose-500/20 outline-none"
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="secondary" disabled={voidBusy} onClick={() => setVoidTargetInvoice(null)}>
+              Hủy
+            </Button>
+            <Button type="submit" variant="danger" isLoading={voidBusy}>
+              Xác nhận VOID
             </Button>
           </div>
         </form>

@@ -1,9 +1,6 @@
 import React from 'react';
+import { AlertBanner, Badge, Button, FormField, Modal } from '../../components/common';
 import { FeedbackItem } from './types';
-
-// =========================================================================
-// 1. MODAL SOẠN & GỬI CÂU TRẢ LỜI PHẢN HỒI (POST /reply)
-// =========================================================================
 
 interface FeedbackReplyModalProps {
   feedback: FeedbackItem | null;
@@ -27,102 +24,63 @@ export const FeedbackReplyModal: React.FC<FeedbackReplyModalProps> = ({
   error,
   onClose,
   onSubmit,
-}) => {
-  if (!feedback) return null;
-
-  return (
-    <div className="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="reply-modal-title">
-      <div className="modal-card">
-        <div className="modal-header">
-          <h2 id="reply-modal-title" className="modal-title">
-            Phản Hồi Phản Ánh #{feedback.id}
-          </h2>
-          <button
-            type="button"
-            className="modal-close-btn"
-            onClick={onClose}
-            disabled={submitting}
-            aria-label="Đóng cửa sổ"
-          >
-            ×
-          </button>
-        </div>
-        <form onSubmit={onSubmit}>
-          <div className="modal-body">
-            <div style={{ background: '#f8fafc', padding: '0.875rem', borderRadius: '0.5rem', border: '1px solid #e2e8f0' }}>
-              <div style={{ fontSize: '0.75rem', color: '#64748b' }}>
-                Người gửi: <strong>{feedback.resident?.fullName || 'Cư dân'}</strong> •{' '}
-                {feedback.room ? `Phòng ${feedback.room.roomNumber}` : 'Khu vực chung'}
-              </div>
-              <div style={{ fontSize: '0.9375rem', fontWeight: 600, color: '#0f172a', marginTop: '0.25rem' }}>
-                {feedback.title}
-              </div>
-              <div style={{ fontSize: '0.875rem', color: '#334155', marginTop: '0.25rem', whiteSpace: 'pre-wrap' }}>
-                {feedback.content}
-              </div>
-            </div>
-
-            <div>
-              <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: '#0f172a', marginBottom: '0.375rem' }}>
-                Nội dung câu trả lời từ Ban Quản Lý: *
-              </label>
-              <textarea
-                className="form-textarea"
-                style={{ minHeight: '120px', resize: 'vertical', fontFamily: 'inherit' }}
-                placeholder="Nhập nội dung giải đáp, giải quyết hoặc tiếp thu ý kiến của cư dân..."
-                value={replyContent}
-                onChange={(e) => onChangeReplyContent(e.target.value)}
-                maxLength={2000}
-                required
-              />
-              <div style={{ fontSize: '0.75rem', color: '#94a3b8', marginTop: '0.25rem', textAlign: 'right' }}>
-                {replyContent.length} / 2000 ký tự (Tối thiểu 2 ký tự)
-              </div>
-            </div>
-
-            <div>
-              <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.9375rem', cursor: 'pointer' }}>
-                <input
-                  type="checkbox"
-                  checked={replyIsResolved}
-                  onChange={(e) => onChangeReplyIsResolved(e.target.checked)}
-                />
-                <span>Đánh dấu phản ánh này đã được giải quyết xong</span>
-              </label>
-            </div>
-
-            {error && (
-              <div style={{ padding: '0.75rem', background: '#fee2e2', color: '#991b1b', borderRadius: '0.375rem', fontSize: '0.875rem' }}>
-                {error}
-              </div>
-            )}
-          </div>
-          <div className="modal-footer">
-            <button
-              type="button"
-              className="btn btn-secondary"
-              disabled={submitting}
-              onClick={onClose}
-            >
-              Hủy bỏ
-            </button>
-            <button
-              type="submit"
-              className="btn btn-primary"
-              disabled={submitting}
-            >
-              {submitting ? 'Đang gửi...' : 'Gửi phản hồi cho cư dân'}
-            </button>
-          </div>
-        </form>
+}) => (
+  <Modal
+    isOpen={Boolean(feedback)}
+    onClose={() => { if (!submitting) onClose(); }}
+    title={feedback ? `Phản Hồi Phản Ánh #${feedback.id}` : ''}
+    maxWidth="lg"
+    footer={
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button variant="secondary" disabled={submitting} onClick={onClose}>
+          Hủy bỏ
+        </Button>
+        <Button type="submit" form="feedback-reply-form" variant="primary" isLoading={submitting}>
+          {submitting ? 'Đang gửi...' : 'Gửi phản hồi cho cư dân'}
+        </Button>
       </div>
-    </div>
-  );
-};
+    }
+  >
+    {feedback && (
+      <form id="feedback-reply-form" onSubmit={onSubmit} className="space-y-4">
+        <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200 space-y-1">
+          <div className="text-xs text-slate-500">
+            Người gửi: <strong className="text-slate-800">{feedback.resident?.fullName || 'Cư dân'}</strong> •{' '}
+            {feedback.room ? `Phòng ${feedback.room.roomNumber}` : 'Khu vực chung'}
+          </div>
+          <div className="text-sm font-bold text-slate-900">{feedback.title}</div>
+          <div className="text-sm text-slate-700 whitespace-pre-wrap">{feedback.content}</div>
+        </div>
 
-// =========================================================================
-// 2. MODAL XEM CHI TIẾT ĐẦY ĐỦ CỦA PHẢN ÁNH
-// =========================================================================
+        <FormField
+          label="Nội dung câu trả lời từ Ban Quản Lý"
+          required
+          hint={`${replyContent.length} / 2000 ký tự (Tối thiểu 2 ký tự)`}
+        >
+          <textarea
+            className="w-full min-h-[120px] p-3.5 rounded-xl border border-slate-200 text-sm resize-y focus:border-violet-500 focus:ring-2 focus:ring-violet-500/20 outline-none"
+            placeholder="Nhập nội dung giải đáp, giải quyết hoặc tiếp thu ý kiến của cư dân..."
+            value={replyContent}
+            onChange={(e) => onChangeReplyContent(e.target.value)}
+            maxLength={2000}
+            required
+          />
+        </FormField>
+
+        <label className="inline-flex items-center gap-2 text-sm text-slate-800 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={replyIsResolved}
+            onChange={(e) => onChangeReplyIsResolved(e.target.checked)}
+          />
+          <span>Đánh dấu phản ánh này đã được giải quyết xong</span>
+        </label>
+
+        {error && <AlertBanner type="error" message={error} />}
+      </form>
+    )}
+  </Modal>
+);
 
 interface FeedbackDetailModalProps {
   feedback: FeedbackItem | null;
@@ -134,98 +92,57 @@ export const FeedbackDetailModal: React.FC<FeedbackDetailModalProps> = ({
   feedback,
   formatDateTime,
   onClose,
-}) => {
-  if (!feedback) return null;
-
-  return (
-    <div className="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="view-modal-title">
-      <div className="modal-card">
-        <div className="modal-header">
-          <h2 id="view-modal-title" className="modal-title">
-            Chi Tiết Phản Ánh #{feedback.id}
-          </h2>
-          <button
-            type="button"
-            className="modal-close-btn"
-            onClick={onClose}
-            aria-label="Đóng cửa sổ"
-          >
-            ×
-          </button>
-        </div>
-        <div className="modal-body">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontSize: '0.875rem', color: '#64748b' }}>
-              Thời gian: {formatDateTime(feedback.createdAt)}
-            </span>
-            <div>
-              {feedback.isResolved ? (
-                <span className="status-badge badge-resolved">Đã giải quyết</span>
-              ) : (
-                <span className="status-badge badge-pending">Chưa giải quyết</span>
-              )}
-            </div>
-          </div>
-
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', background: '#f8fafc', padding: '0.875rem', borderRadius: '0.5rem', border: '1px solid #e2e8f0' }}>
-            <div>
-              <div style={{ fontSize: '0.75rem', color: '#64748b' }}>Vị trí / Căn hộ</div>
-              <div style={{ fontSize: '0.9375rem', fontWeight: 600, color: '#0f172a' }}>
-                {feedback.room ? `Phòng ${feedback.room.roomNumber}` : 'Khu vực chung'}
-              </div>
-            </div>
-            <div>
-              <div style={{ fontSize: '0.75rem', color: '#64748b' }}>Cư dân phản ánh</div>
-              <div style={{ fontSize: '0.9375rem', fontWeight: 600, color: '#0f172a' }}>
-                {feedback.resident?.fullName || 'Cư dân'}
-              </div>
-            </div>
-          </div>
-
-          <div>
-            <h3 style={{ margin: '0 0 0.5rem 0', fontSize: '1.25rem', color: '#0f172a' }}>
-              {feedback.title}
-            </h3>
-            <div
-              style={{
-                padding: '1rem',
-                backgroundColor: '#f8fafc',
-                border: '1px solid #e2e8f0',
-                borderRadius: '0.5rem',
-                whiteSpace: 'pre-wrap',
-                lineHeight: 1.6,
-                fontSize: '0.9375rem',
-                color: '#334155',
-              }}
-            >
-              {feedback.content}
-            </div>
-          </div>
-
-          {feedback.reply && (
-            <div className="fb-reply-box">
-              <div className="fb-reply-title">
-                <span>Phản hồi của Ban Quản Lý:</span>
-                {feedback.repliedAt && (
-                  <span style={{ fontSize: '0.75rem', color: '#15803d' }}>
-                    {formatDateTime(feedback.repliedAt)}
-                  </span>
-                )}
-              </div>
-              <p className="fb-reply-content">{feedback.reply}</p>
-            </div>
+}) => (
+  <Modal
+    isOpen={Boolean(feedback)}
+    onClose={onClose}
+    title={feedback ? `Chi Tiết Phản Ánh #${feedback.id}` : ''}
+    maxWidth="lg"
+    footer={<Button variant="primary" onClick={onClose}>Đóng</Button>}
+  >
+    {feedback && (
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs text-slate-500">Thời gian: {formatDateTime(feedback.createdAt)}</span>
+          {feedback.isResolved ? (
+            <Badge variant="success" dot>Đã giải quyết</Badge>
+          ) : (
+            <Badge variant="warning" dot>Chưa giải quyết</Badge>
           )}
         </div>
-        <div className="modal-footer">
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={onClose}
-          >
-            Đóng
-          </button>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-slate-50 p-3.5 rounded-xl border border-slate-200">
+          <div>
+            <div className="text-xs text-slate-500">Vị trí / Căn hộ</div>
+            <div className="text-sm font-semibold text-slate-900">
+              {feedback.room ? `Phòng ${feedback.room.roomNumber}` : 'Khu vực chung'}
+            </div>
+          </div>
+          <div>
+            <div className="text-xs text-slate-500">Cư dân phản ánh</div>
+            <div className="text-sm font-semibold text-slate-900">{feedback.resident?.fullName || 'Cư dân'}</div>
+          </div>
         </div>
+
+        <div className="space-y-2">
+          <h3 className="text-lg font-bold text-slate-900">{feedback.title}</h3>
+          <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl whitespace-pre-wrap text-sm text-slate-700 leading-relaxed">
+            {feedback.content}
+          </div>
+        </div>
+
+        {feedback.reply && (
+          <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl space-y-1">
+            <div className="flex items-center justify-between gap-2 text-xs font-bold text-emerald-900">
+              <span>Phản hồi của Ban Quản Lý:</span>
+              {feedback.repliedAt && (
+                <span className="font-normal text-emerald-700">{formatDateTime(feedback.repliedAt)}</span>
+              )}
+            </div>
+            <p className="text-sm text-emerald-950 whitespace-pre-wrap">{feedback.reply}</p>
+          </div>
+        )}
       </div>
-    </div>
-  );
-};
+    )}
+  </Modal>
+);
