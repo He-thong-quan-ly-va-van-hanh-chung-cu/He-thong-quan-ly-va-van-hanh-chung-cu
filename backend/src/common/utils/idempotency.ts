@@ -1,6 +1,7 @@
 // =========================================================================
 // DB-BACKED PERSISTENT IDEMPOTENCY UTILITY (CHỐNG GỬI LẶP & LOST RESPONSE RETRY)
-// Bảo vệ các thao tác thay đổi trạng thái quan trọng (POST /api/tickets, PUT /api/invoices/:id/status).
+// Prompt 9/10: Bổ sung Lease Owner + Lease Expiration + Heartbeat + CAS Completion
+// Bảo đảm cleanup KHÔNG BAO GIỜ xóa bản ghi IN_PROGRESS của request đang chạy.
 // =========================================================================
 
 import crypto from 'crypto';
@@ -9,6 +10,7 @@ import defaultPrisma from '../../database/prisma';
 
 const IDEMPOTENCY_KEY_REGEX = /^[A-Za-z0-9._:-]{1,128}$/;
 const DEFAULT_TTL_MS = 24 * 60 * 60 * 1000;
+const DEFAULT_IN_PROGRESS_LEASE_MS = 30_000;
 
 export class IdempotencyValidationError extends Error {
   public readonly statusCode: number;
@@ -20,9 +22,6 @@ export class IdempotencyValidationError extends Error {
   }
 }
 
-/**
- * Chuẩn hóa đệ quy JSON để sinh SHA-256 fingerprint ổn định không phụ thuộc thứ tự key
- */
 function canonicalizeValue(val: unknown): unknown {
   if (val === undefined) return null;
   if (val === null || typeof val !== 'object') return val;
@@ -75,18 +74,19 @@ export interface ExecuteWithIdempotencyParams<T = any> {
   idempotencyKey: string | null;
   requestPayload: unknown;
   ttlMs?: number;
+  leaseMs?: number;
+  heartbeatIntervalMs?: number;
   prismaClient?: any;
   runInTransaction: (tx: any) => Promise<{ statusCode: number; body: T; persistIdempotency?: boolean }>;
 }
 
 /**
- * Thực thi nghiệp vụ bên trong prisma.$transaction kèm khóa Idempotency bền vững trong PostgreSQL.
- * - Khi không có Idempotency-Key: chạy prisma.$transaction bình thường (tương thích ngược 100%).
- * - Khi có Idempotency-Key:
- *   + Key mới -> tạo record IN_PROGRESS, chạy transaction nghiệp vụ và lưu response trong cùng transaction (atomic).
- *   + Key đã COMPLETED cùng payload -> replay nguyên vẹn statusCode & responseBody đã commit (kể cả sau restart).
- *   + Key đang IN_PROGRESS (concurrent duplicate) -> trả HTTP 409 với Retry-After: 1.
- *   + Key tái sử dụng với payload khác -> trả HTTP 409 Conflict.
+ * Thực thi nghiệp vụ bên trong prisma.$transaction kèm khóa Idempotency bền vững trong PostgreSQL:
+ * - Gắn leaseOwnerId (UUID), leaseExpiresAt và lastHeartbeatAt cho mỗi bản ghi IN_PROGRESS.
+ * - Gia hạn lease định kỳ qua heartbeat (CAS theo đúng leaseOwnerId).
+ * - Chỉ hoàn tất (COMPLETED) bằng CAS theo { id, state: 'IN_PROGRESS', leaseOwnerId };
+ *   nếu lease đã bị mất trước khi commit, transaction sẽ rollback nguyên tử (không tạo side-effect trùng).
+ * - Chỉ giải phóng khóa khi có lỗi/5xx đúng theo leaseOwnerId (không bao giờ xóa khóa của owner khác).
  */
 export async function executeWithIdempotency<T = any>(
   params: ExecuteWithIdempotencyParams<T>
@@ -103,8 +103,13 @@ export async function executeWithIdempotency<T = any>(
   }
 
   const now = new Date();
-  const IN_PROGRESS_LEASE_MS = 60_000;
-  const leaseExpiresAt = new Date(now.getTime() + IN_PROGRESS_LEASE_MS);
+  const leaseMs = Math.max(100, Math.floor(params.leaseMs ?? DEFAULT_IN_PROGRESS_LEASE_MS));
+  const heartbeatIntervalMs = Math.max(
+    50,
+    Math.floor(params.heartbeatIntervalMs ?? Math.max(1000, Math.floor(leaseMs / 3)))
+  );
+  const leaseOwnerId = crypto.randomUUID();
+  const leaseExpiresAt = new Date(now.getTime() + leaseMs);
   const completedExpiresAt = new Date(now.getTime() + (params.ttlMs ?? DEFAULT_TTL_MS));
   const requestHash = computeRequestFingerprint(params.requestPayload);
   const keyWhere = {
@@ -115,18 +120,23 @@ export async function executeWithIdempotency<T = any>(
     },
   };
 
-  // Dọn record đã hết hạn nếu tồn tại trước đó
+  // Chỉ thu hồi bản ghi ĐÃ HẾT HẠN (COMPLETED/FAILED hết TTL hoặc IN_PROGRESS hết lease).
+  // TUYỆT ĐỐI không xóa bản ghi IN_PROGRESS đang còn lease hợp lệ!
   try {
     await prisma.idempotencyRecord.deleteMany({
       where: {
         userId: params.userId,
         endpoint: params.endpoint,
         idempotencyKey: params.idempotencyKey,
-        expiresAt: { lte: now },
+        OR: [
+          { state: { in: ['COMPLETED', 'FAILED'] }, expiresAt: { lte: now } },
+          { state: 'IN_PROGRESS', leaseExpiresAt: { not: null, lte: now } },
+          { state: 'IN_PROGRESS', leaseExpiresAt: null, expiresAt: { lte: now } },
+        ],
       },
     });
   } catch {
-    // Best-effort cleanup
+    // Best-effort pre-insert cleanup
   }
 
   let lockRecordId: number;
@@ -138,6 +148,9 @@ export async function executeWithIdempotency<T = any>(
         idempotencyKey: params.idempotencyKey,
         requestHash,
         state: 'IN_PROGRESS',
+        leaseOwnerId,
+        leaseExpiresAt,
+        lastHeartbeatAt: now,
         expiresAt: leaseExpiresAt,
       },
     });
@@ -181,27 +194,98 @@ export async function executeWithIdempotency<T = any>(
     throw err;
   }
 
+  // Heartbeat gia hạn lease trong suốt thời gian request chạy (chỉ cập nhật khi đúng owner & IN_PROGRESS)
+  let heartbeatStopped = false;
+  let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+  if (typeof prisma.idempotencyRecord?.updateMany === 'function') {
+    heartbeatTimer = setInterval(() => {
+      if (heartbeatStopped) return;
+      const hbNow = new Date();
+      prisma.idempotencyRecord
+        .updateMany({
+          where: {
+            id: lockRecordId,
+            state: 'IN_PROGRESS',
+            leaseOwnerId,
+          },
+          data: {
+            leaseExpiresAt: new Date(hbNow.getTime() + leaseMs),
+            lastHeartbeatAt: hbNow,
+            expiresAt: new Date(hbNow.getTime() + leaseMs),
+          },
+        })
+        .catch(() => {
+          // Heartbeat best-effort; CAS check khi commit sẽ chặn nếu lease đã mất
+        });
+    }, heartbeatIntervalMs);
+    if (typeof heartbeatTimer.unref === 'function') {
+      heartbeatTimer.unref();
+    }
+  }
+
+  const releaseOwnedLock = async () => {
+    await prisma.idempotencyRecord
+      .deleteMany({
+        where: {
+          id: lockRecordId,
+          state: 'IN_PROGRESS',
+          leaseOwnerId,
+        },
+      })
+      .catch(() => {});
+  };
+
   try {
     const outcome = await prisma.$transaction(async (tx: any) => {
       const resOutcome = await params.runInTransaction(tx);
       const shouldPersist = resOutcome.persistIdempotency !== false && resOutcome.statusCode < 500;
       if (shouldPersist) {
-        await tx.idempotencyRecord.update({
-          where: { id: lockRecordId },
-          data: {
-            state: 'COMPLETED',
-            statusCode: resOutcome.statusCode,
-            responseBody: JSON.parse(JSON.stringify(resOutcome.body)),
-            expiresAt: completedExpiresAt,
-          },
-        });
+        const persistedBody = JSON.parse(JSON.stringify(resOutcome.body));
+        if (typeof tx.idempotencyRecord?.updateMany === 'function') {
+          const casRes = await tx.idempotencyRecord.updateMany({
+            where: {
+              id: lockRecordId,
+              state: 'IN_PROGRESS',
+              leaseOwnerId,
+            },
+            data: {
+              state: 'COMPLETED',
+              statusCode: resOutcome.statusCode,
+              responseBody: persistedBody,
+              expiresAt: completedExpiresAt,
+              leaseOwnerId: null,
+              leaseExpiresAt: null,
+              lastHeartbeatAt: new Date(),
+            },
+          });
+          if (!casRes || casRes.count !== 1) {
+            const leaseErr: any = new Error(
+              'IDEMPOTENCY_LEASE_LOST: Khóa Idempotency đã hết hạn hoặc bị thu hồi trước khi giao dịch hoàn tất.'
+            );
+            leaseErr.statusCode = 409;
+            throw leaseErr;
+          }
+        } else {
+          // Tương thích ngược với mock unit test chỉ cài update()
+          await tx.idempotencyRecord.update({
+            where: { id: lockRecordId },
+            data: {
+              state: 'COMPLETED',
+              statusCode: resOutcome.statusCode,
+              responseBody: persistedBody,
+              expiresAt: completedExpiresAt,
+              leaseOwnerId: null,
+              leaseExpiresAt: null,
+              lastHeartbeatAt: new Date(),
+            },
+          });
+        }
       }
       return resOutcome;
     });
 
-    // Nếu nghiệp vụ trả kết quả không lưu idempotency hoặc lỗi máy chủ 5xx, giải phóng lock record ngay
     if (outcome.persistIdempotency === false || outcome.statusCode >= 500) {
-      await prisma.idempotencyRecord.deleteMany({ where: { id: lockRecordId } }).catch(() => {});
+      await releaseOwnedLock();
     }
 
     return {
@@ -210,7 +294,13 @@ export async function executeWithIdempotency<T = any>(
       replayed: false,
     };
   } catch (txError) {
-    await prisma.idempotencyRecord.deleteMany({ where: { id: lockRecordId } }).catch(() => {});
+    await releaseOwnedLock();
     throw txError;
+  } finally {
+    heartbeatStopped = true;
+    if (heartbeatTimer) {
+      clearInterval(heartbeatTimer);
+      heartbeatTimer = null;
+    }
   }
 }

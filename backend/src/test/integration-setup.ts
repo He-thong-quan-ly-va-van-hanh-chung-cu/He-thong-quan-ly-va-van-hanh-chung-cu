@@ -85,6 +85,7 @@ export class ResourceTracker {
   private inventoryItemIds: number[] = [];
   private vendorIds: number[] = [];
   private securityLogIds: number[] = [];
+  private reportExportJobIds: number[] = [];
   private checklistRunItemIds: number[] = [];
   private checklistRunIds: number[] = [];
   private checklistTemplateIds: number[] = [];
@@ -96,6 +97,9 @@ export class ResourceTracker {
 
   trackSecurityLog(id: number): void {
     if (id && !this.securityLogIds.includes(id)) this.securityLogIds.push(id);
+  }
+  trackReportExportJob(id: number): void {
+    if (id && !this.reportExportJobIds.includes(id)) this.reportExportJobIds.push(id);
   }
   trackChecklistRunItem(id: number): void {
     if (id && !this.checklistRunItemIds.includes(id)) this.checklistRunItemIds.push(id);
@@ -275,7 +279,10 @@ export class ResourceTracker {
     let cleanedUsers = 0;
     let cleanedRooms = 0;
 
-    // -2. Prompt 7 tables (strict reverse FK hierarchy; SecurityLog children before parents)
+    // -2. Prompt 7 & Prompt 9 tables (strict reverse FK hierarchy; SecurityLog children before parents)
+    if (this.reportExportJobIds.length > 0 && typeof db.reportExportJob?.deleteMany === 'function') {
+      try { await db.reportExportJob.deleteMany({ where: { id: { in: this.reportExportJobIds } } }); } catch (err: any) { failed.push({ type: 'ReportExportJob', id: 'batch', error: err.message }); }
+    }
     if (this.securityLogIds.length > 0 && typeof db.securityLog?.deleteMany === 'function') {
       try {
         await db.securityLog.deleteMany({ where: { relatedLogId: { in: this.securityLogIds } } });

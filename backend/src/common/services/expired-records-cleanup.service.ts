@@ -1,9 +1,10 @@
 // =========================================================================
-// DỊCH VỤ DỌN DẸP IDEMPOTENCYRECORD & USERSESSION HẾT HẠN (PROMPT 8/10)
-//   - TUYỆT ĐỐI không xóa AuditLog, User, hay session còn hiệu lực
-//   - Bảo vệ IdempotencyRecord IN_PROGRESS còn trong grace period
-//   - Giữ UserSession đã hết hạn / revoked tối thiểu retentionDays (mặc định 30 ngày)
-//   - Mặc định dryRun=true; chỉ xóa khi dryRun=false
+// DỊCH VỤ DỌN DẸP IDEMPOTENCYRECORD, USERSESSION & REPORTEXPORTJOB HẾT HẠN
+// Prompt 9/10:
+//   - TUYỆT ĐỐI không xóa IdempotencyRecord IN_PROGRESS còn leaseExpiresAt > cutoff
+//   - Không dựa riêng vào updatedAt để xóa request đang chạy lâu (có heartbeat)
+//   - Cleanup nguyên tử có điều kiện WHERE bảo vệ chống xóa nhầm owner đang sống
+//   - Bổ sung dọn dẹp ReportExportJob hết hạn (expiresAt <= now)
 // =========================================================================
 
 import { AuditSeverity } from '@prisma/client';
@@ -14,6 +15,7 @@ export interface IdempotencyCleanupOptions {
   dryRun?: boolean;
   limit?: number;
   staleInProgressGraceMinutes?: number;
+  leaseGraceSeconds?: number;
   now?: Date;
   prismaClient?: any;
   auditCtx?: Record<string, any>;
@@ -23,6 +25,14 @@ export interface SessionCleanupOptions {
   dryRun?: boolean;
   limit?: number;
   retentionDays?: number;
+  now?: Date;
+  prismaClient?: any;
+  auditCtx?: Record<string, any>;
+}
+
+export interface ReportExportJobCleanupOptions {
+  dryRun?: boolean;
+  limit?: number;
   now?: Date;
   prismaClient?: any;
   auditCtx?: Record<string, any>;
@@ -39,18 +49,30 @@ export async function cleanupExpiredIdempotencyRecords(
   const dryRun = options.dryRun !== false;
   const limit = Math.max(1, Math.min(5000, Math.floor(options.limit ?? 500)));
   const graceMinutes = Math.max(1, Math.floor(options.staleInProgressGraceMinutes ?? 15));
+  const leaseGraceMs =
+    typeof options.leaseGraceSeconds === 'number' && options.leaseGraceSeconds >= 0
+      ? Math.floor(options.leaseGraceSeconds * 1000)
+      : graceMinutes * 60 * 1000;
   const now = options.now ?? new Date();
-  const staleCutoff = new Date(now.getTime() - graceMinutes * 60 * 1000);
+  const leaseGraceCutoff = new Date(now.getTime() - leaseGraceMs);
+  const legacyStaleCutoff = new Date(now.getTime() - graceMinutes * 60 * 1000);
   const prisma = options.prismaClient ?? defaultPrisma;
 
   const terminalWhere = {
     state: { in: ['COMPLETED', 'FAILED'] },
     expiresAt: { lte: now },
   };
+
+  // CHỈ coi IN_PROGRESS là stale khi:
+  // 1. Có leaseExpiresAt VÀ lease đã hết hạn quá ngưỡng leaseGraceCutoff (chứng minh owner không còn heartbeat), HOẶC
+  // 2. Bản ghi legacy không có leaseExpiresAt (pre-Migration #8) đã hết expiresAt VÀ updatedAt quá graceMinutes.
+  // TUYỆT ĐỐI không bao giờ xóa IN_PROGRESS chỉ vì updatedAt cũ nếu leaseExpiresAt vẫn còn hiệu lực!
   const staleInProgressWhere = {
     state: 'IN_PROGRESS',
-    expiresAt: { lte: now },
-    updatedAt: { lte: staleCutoff },
+    OR: [
+      { leaseExpiresAt: { not: null, lte: leaseGraceCutoff } },
+      { leaseExpiresAt: null, expiresAt: { lte: now }, updatedAt: { lte: legacyStaleCutoff } },
+    ],
   };
 
   const [terminalRows, staleRows] = await Promise.all([
@@ -63,7 +85,7 @@ export async function cleanupExpiredIdempotencyRecords(
     prisma.idempotencyRecord.findMany({
       where: staleInProgressWhere,
       select: { id: true },
-      orderBy: [{ updatedAt: 'asc' }, { id: 'asc' }],
+      orderBy: [{ leaseExpiresAt: 'asc' }, { id: 'asc' }],
       take: limit,
     }),
   ]);
@@ -163,6 +185,60 @@ export async function cleanupExpiredUserSessions(
   return {
     dryRun,
     retentionCutoffIso: retentionCutoff.toISOString(),
+    eligibleCount: candidates.length,
+    deletedCount,
+  };
+}
+
+export async function cleanupExpiredReportExportJobs(
+  options: ReportExportJobCleanupOptions = {}
+): Promise<{
+  dryRun: boolean;
+  eligibleCount: number;
+  deletedCount: number;
+}> {
+  const dryRun = options.dryRun !== false;
+  const limit = Math.max(1, Math.min(5000, Math.floor(options.limit ?? 500)));
+  const now = options.now ?? new Date();
+  const prisma = options.prismaClient ?? defaultPrisma;
+
+  const purgeWhere = {
+    expiresAt: { lte: now },
+  };
+
+  const candidates = await prisma.reportExportJob.findMany({
+    where: purgeWhere,
+    select: { id: true },
+    orderBy: [{ expiresAt: 'asc' }, { id: 'asc' }],
+    take: limit,
+  });
+
+  let deletedCount = 0;
+  if (!dryRun && candidates.length > 0) {
+    const ids = candidates.map((j: any) => j.id);
+    const res = await prisma.reportExportJob.deleteMany({
+      where: {
+        id: { in: ids },
+        ...purgeWhere,
+      },
+    });
+    deletedCount = res?.count || 0;
+    if (options.auditCtx) {
+      await writeAuditLogSafe({
+        ...options.auditCtx,
+        action: 'REPORT_EXPORT_JOB_CLEANUP_RUN',
+        entityType: 'ReportExportJob',
+        severity: AuditSeverity.INFO,
+        afterData: {
+          eligibleCount: candidates.length,
+          deletedCount,
+        },
+      });
+    }
+  }
+
+  return {
+    dryRun,
     eligibleCount: candidates.length,
     deletedCount,
   };

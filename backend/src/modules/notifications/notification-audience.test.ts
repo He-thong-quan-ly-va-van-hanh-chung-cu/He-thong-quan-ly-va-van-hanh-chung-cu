@@ -20,6 +20,7 @@ import {
   validateCreateNotificationInput,
   validateImportReadStateInput,
 } from './notifications.validator';
+import { NotificationService } from './notifications.service';
 
 let passed = 0;
 let failed = 0;
@@ -125,5 +126,63 @@ test('ActivityKey and legacy import payload validation enforce limits and charse
   expect(validateImportReadStateInput({ readIds: ['notif-1', 'notif-1'], lastReadAt: '2026-12-01T00:00:00Z' }).data!.readIds.length === 1, 'dedupes readIds');
 });
 
-console.log(`📊 NOTIFICATION AUDIENCE TESTS: ${passed} PASS | ${failed} FAIL\n`);
-if (failed > 0) process.exit(1);
+async function runAsyncTests() {
+  try {
+    // Cursor-batched mark-all must process all notifications past batchSize without skipping
+    const allIds = Array.from({ length: 5250 }, (_, i) => i + 1);
+    const readSet = new Set<number>();
+    const cutoffIso = '2026-12-27T00:00:00.000Z';
+    let batchCalls = 0;
+
+    const fakePrisma: any = {
+      user: {
+        findUnique: async () => res101,
+      },
+      notification: {
+        findMany: async ({ where, take }: any) => {
+          batchCalls++;
+          const gtNode = where.AND.find((c: any) => c?.id?.gt !== undefined);
+          const cursor = gtNode ? gtNode.id.gt : 0;
+          return allIds
+            .filter((id) => id > cursor && !readSet.has(id))
+            .slice(0, take)
+            .map((id) => ({ id }));
+        },
+      },
+      notificationRead: {
+        createMany: async ({ data }: any) => {
+          let inserted = 0;
+          for (const row of data) {
+            if (!readSet.has(row.notificationId)) {
+              readSet.add(row.notificationId);
+              inserted++;
+            }
+          }
+          return { count: inserted };
+        },
+      },
+    };
+
+    const res = await NotificationService.markAllNotificationsRead(
+      { id: res101.id, role: Role.RESIDENT, username: 'r101', fullName: 'Res 101', roomId: 101 },
+      cutoffIso,
+      fakePrisma,
+      1000
+    );
+    if (res.markedCount === 5250 && readSet.size === 5250 && batchCalls === 6) {
+      console.log('  ✅ [PASS] markAllNotificationsRead cursor-batches past 5,000 (5,250 across 6 batches)');
+      passed++;
+    } else {
+      console.error(`  ❌ [FAIL] markAllNotificationsRead batching -> marked=${res.markedCount}, readSet=${readSet.size}, calls=${batchCalls}`);
+      failed++;
+    }
+  } catch (err: any) {
+    console.error(`  ❌ [FAIL] markAllNotificationsRead async test -> ${err?.message || err}`);
+    failed++;
+  }
+
+  console.log(`📊 NOTIFICATION AUDIENCE TESTS: ${passed} PASS | ${failed} FAIL\n`);
+  if (failed > 0) process.exit(1);
+}
+
+runAsyncTests();

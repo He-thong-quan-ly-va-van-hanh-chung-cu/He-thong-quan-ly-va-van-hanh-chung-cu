@@ -484,13 +484,64 @@ export class NotificationService {
   }
 
   /**
+   * Duyệt cursor theo batch để đánh dấu toàn bộ Notification chưa đọc <= cutoff.
+   * Không có giới hạn cứng 5.000 dòng và không nạp toàn bộ danh sách vào RAM.
+   */
+  private static async markNotificationsReadInBatches(
+    prisma: PrismaClient,
+    userId: number,
+    audienceWhere: Record<string, any>,
+    cutoff: Date,
+    serverNow: Date,
+    batchSize = 1000
+  ): Promise<number> {
+    let lastId = 0;
+    let totalMarked = 0;
+
+    while (true) {
+      const batch = await prisma.notification.findMany({
+        where: {
+          AND: [
+            audienceWhere,
+            { id: { gt: lastId } },
+            { createdAt: { lte: cutoff } },
+            { reads: { none: { userId } } },
+          ],
+        },
+        select: { id: true },
+        orderBy: { id: 'asc' },
+        take: batchSize,
+      });
+
+      if (batch.length === 0) break;
+
+      const res = await prisma.notificationRead.createMany({
+        data: batch.map((n) => ({
+          userId,
+          notificationId: n.id,
+          readAt: serverNow,
+        })),
+        skipDuplicates: true,
+      });
+      totalMarked += res.count;
+      lastId = batch[batch.length - 1].id;
+
+      if (batch.length < batchSize) break;
+    }
+
+    return totalMarked;
+  }
+
+  /**
    * Đánh dấu tất cả Notification thuộc audience có createdAt <= cutoff là đã đọc.
+   * Không giới hạn 5.000 bản ghi; xử lý cursor theo batch O(1000) RAM, an toàn concurrency.
    * Không đánh dấu thông báo được tạo SAU cutoff!
    */
   static async markAllNotificationsRead(
     user: AuthUser,
     beforeIso?: string | null,
-    prisma: PrismaClient = defaultPrisma
+    prisma: PrismaClient = defaultPrisma,
+    batchSize = 1000
   ) {
     const principal = await resolvePrincipalFromDb(user, prisma);
     const serverNow = new Date();
@@ -503,30 +554,14 @@ export class NotificationService {
     }
 
     const audienceWhere = buildNotificationAudienceWhere(principal);
-    const unreadRows = await prisma.notification.findMany({
-      where: {
-        AND: [
-          audienceWhere,
-          { createdAt: { lte: cutoff } },
-          { reads: { none: { userId: user.id } } },
-        ],
-      },
-      select: { id: true },
-      take: 5000,
-    });
-
-    let markedCount = 0;
-    if (unreadRows.length > 0) {
-      const res = await prisma.notificationRead.createMany({
-        data: unreadRows.map((n) => ({
-          userId: user.id,
-          notificationId: n.id,
-          readAt: serverNow,
-        })),
-        skipDuplicates: true,
-      });
-      markedCount = res.count;
-    }
+    const markedCount = await this.markNotificationsReadInBatches(
+      prisma,
+      user.id,
+      audienceWhere,
+      cutoff,
+      serverNow,
+      batchSize
+    );
 
     emitNotificationReadAllSync({
       userId: user.id,
@@ -587,12 +622,14 @@ export class NotificationService {
   }
 
   /**
-   * Đánh dấu tất cả Notification + Activity thuộc scope <= cutoff là đã đọc
+   * Đánh dấu tất cả Notification + Activity thuộc scope <= cutoff là đã đọc.
+   * Xử lý toàn bộ Notification qua cursor-batch (không giới hạn 5.000 dòng).
    */
   static async markAllActivitiesRead(
     user: AuthUser,
     beforeIso?: string | null,
-    prisma: PrismaClient = defaultPrisma
+    prisma: PrismaClient = defaultPrisma,
+    batchSize = 1000
   ) {
     const principal = await resolvePrincipalFromDb(user, prisma);
     const serverNow = new Date();
@@ -605,18 +642,15 @@ export class NotificationService {
     }
 
     const audienceWhere = buildNotificationAudienceWhere(principal);
-    const [unreadNotifs, activityItems] = await Promise.all([
-      prisma.notification.findMany({
-        where: {
-          AND: [
-            audienceWhere,
-            { createdAt: { lte: cutoff } },
-            { reads: { none: { userId: user.id } } },
-          ],
-        },
-        select: { id: true },
-        take: 5000,
-      }),
+    const [notifMarkedCount, activityItems] = await Promise.all([
+      this.markNotificationsReadInBatches(
+        prisma,
+        user.id,
+        audienceWhere,
+        cutoff,
+        serverNow,
+        batchSize
+      ),
       getRecentActivityForUser(
         {
           id: user.id,
@@ -630,32 +664,30 @@ export class NotificationService {
       ),
     ]);
 
-    const rowsToInsert: Array<{
+    const activityRows: Array<{
       userId: number;
-      notificationId?: number;
-      activityKey?: string;
+      activityKey: string;
       readAt: Date;
     }> = [];
 
-    for (const n of unreadNotifs) {
-      rowsToInsert.push({ userId: user.id, notificationId: n.id, readAt: serverNow });
-    }
     for (const item of activityItems) {
       if (item.type === 'NOTIFICATION_POSTED' || item.isRead) continue;
       const itemTime = new Date(item.createdAt).getTime();
       if (!Number.isNaN(itemTime) && itemTime <= cutoff.getTime()) {
-        rowsToInsert.push({ userId: user.id, activityKey: item.id, readAt: serverNow });
+        activityRows.push({ userId: user.id, activityKey: item.id, readAt: serverNow });
       }
     }
 
-    let markedCount = 0;
-    if (rowsToInsert.length > 0) {
+    let activityMarkedCount = 0;
+    if (activityRows.length > 0) {
       const res = await prisma.notificationRead.createMany({
-        data: rowsToInsert,
+        data: activityRows,
         skipDuplicates: true,
       });
-      markedCount = res.count;
+      activityMarkedCount = res.count;
     }
+
+    const markedCount = notifMarkedCount + activityMarkedCount;
 
     emitNotificationReadAllSync({
       userId: user.id,
@@ -669,12 +701,13 @@ export class NotificationService {
 
   /**
    * Import một lần trạng thái đọc legacy từ localStorage của CHÍNH user đang đăng nhập.
-   * Chỉ giao với notification/activity hợp lệ thuộc audience của caller; hoàn toàn idempotent.
+   * Chỉ giao với notification/activity hợp lệ thuộc audience của caller; duyệt cursor-batch hoàn toàn idempotent.
    */
   static async importLegacyActivityReadState(
     user: AuthUser,
     input: { readIds: string[]; lastReadAt: Date | null },
-    prisma: PrismaClient = defaultPrisma
+    prisma: PrismaClient = defaultPrisma,
+    batchSize = 1000
   ) {
     const principal = await resolvePrincipalFromDb(user, prisma);
     const serverNow = new Date();
@@ -684,58 +717,78 @@ export class NotificationService {
         : null;
 
     const audienceWhere = buildNotificationAudienceWhere(principal);
-    const [authorizedNotifs, activityItems] = await Promise.all([
-      prisma.notification.findMany({
-        where: audienceWhere,
-        select: { id: true, createdAt: true },
-        take: 1000,
-      }),
-      getRecentActivityForUser(
-        {
-          id: user.id,
-          role: principal.role as Role,
-          department: (principal.department as StaffDepartment | null) ?? null,
-          roomId: principal.roomId ?? null,
-          permissions: user.permissions,
-        },
-        50,
-        prisma
-      ),
-    ]);
-
     const readIdSet = new Set(input.readIds);
-    const notifMap = new Map(authorizedNotifs.map((n) => [n.id, n]));
-    const rows: Array<{ userId: number; notificationId?: number; activityKey?: string; readAt: Date }> = [];
+    let importedCount = 0;
+    const authorizedNotifIds = new Set<number>();
 
-    for (const n of authorizedNotifs) {
-      const byId = readIdSet.has(`notif-${n.id}`);
-      const byCursor = clampedLastReadAt ? n.createdAt.getTime() <= clampedLastReadAt.getTime() : false;
-      if (byId || byCursor) {
-        rows.push({ userId: user.id, notificationId: n.id, readAt: serverNow });
+    // Cursor-batch qua toàn bộ notification thuộc audience (không bỏ sót khi > 1.000)
+    let lastId = 0;
+    while (true) {
+      const batch = await prisma.notification.findMany({
+        where: { AND: [audienceWhere, { id: { gt: lastId } }] },
+        select: { id: true, createdAt: true },
+        orderBy: { id: 'asc' },
+        take: batchSize,
+      });
+      if (batch.length === 0) break;
+
+      const batchRows: Array<{ userId: number; notificationId: number; readAt: Date }> = [];
+      for (const n of batch) {
+        authorizedNotifIds.add(n.id);
+        const byId = readIdSet.has(`notif-${n.id}`);
+        const byCursor = clampedLastReadAt
+          ? n.createdAt.getTime() <= clampedLastReadAt.getTime()
+          : false;
+        if (byId || byCursor) {
+          batchRows.push({ userId: user.id, notificationId: n.id, readAt: serverNow });
+        }
       }
+
+      if (batchRows.length > 0) {
+        const res = await prisma.notificationRead.createMany({
+          data: batchRows,
+          skipDuplicates: true,
+        });
+        importedCount += res.count;
+      }
+
+      lastId = batch[batch.length - 1].id;
+      if (batch.length < batchSize) break;
     }
 
+    const activityItems = await getRecentActivityForUser(
+      {
+        id: user.id,
+        role: principal.role as Role,
+        department: (principal.department as StaffDepartment | null) ?? null,
+        roomId: principal.roomId ?? null,
+        permissions: user.permissions,
+      },
+      50,
+      prisma
+    );
+
+    const activityRows: Array<{ userId: number; activityKey: string; readAt: Date }> = [];
     for (const item of activityItems) {
       if (item.type === 'NOTIFICATION_POSTED') {
         const nid = item.notificationId;
-        if (nid && notifMap.has(nid)) continue;
+        if (nid && authorizedNotifIds.has(nid)) continue;
       }
       const itemTime = new Date(item.createdAt).getTime();
       const byId = readIdSet.has(item.id);
       const byCursor =
         clampedLastReadAt && !Number.isNaN(itemTime) ? itemTime <= clampedLastReadAt.getTime() : false;
       if (byId || byCursor) {
-        rows.push({ userId: user.id, activityKey: item.id, readAt: serverNow });
+        activityRows.push({ userId: user.id, activityKey: item.id, readAt: serverNow });
       }
     }
 
-    let importedCount = 0;
-    if (rows.length > 0) {
+    if (activityRows.length > 0) {
       const res = await prisma.notificationRead.createMany({
-        data: rows,
+        data: activityRows,
         skipDuplicates: true,
       });
-      importedCount = res.count;
+      importedCount += res.count;
     }
 
     return { importedCount };

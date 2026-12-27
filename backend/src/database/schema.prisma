@@ -194,10 +194,20 @@ enum InvoiceAdjustmentStatus {
 enum ExpenseVoucherStatus {
   DRAFT
   PENDING_APPROVAL
+  PENDING_BQT_APPROVAL
   APPROVED
   PAID
   REJECTED
   VOIDED
+}
+
+// 3n. Trạng thái job xuất báo cáo bất đồng bộ (Prompt 9/10)
+enum ReportExportJobStatus {
+  PENDING
+  RUNNING
+  COMPLETED
+  FAILED
+  EXPIRED
 }
 
 // 3n. Trạng thái ngân sách
@@ -678,6 +688,7 @@ model User {
   recordedSecurityLogs       SecurityLog[]       @relation("RecordedSecurityLogs")
   reviewedSecurityLogs       SecurityLog[]       @relation("ReviewedSecurityLogs")
   handoverRecipientLogs      SecurityLog[]       @relation("HandoverRecipientLogs")
+  reportExportJobs           ReportExportJob[]   @relation("RequestedReportExportJobs")
 
   @@index([role, department, isActive])
   @@index([role, isApproved])
@@ -972,21 +983,50 @@ model MediaAsset {
 // 9. BẢNG KHÓA IDEMPOTENCY CHỐNG GỬI LẶP BỀN VỮNG
 // ==========================================
 model IdempotencyRecord {
-  id             Int      @id @default(autoincrement())
-  userId         Int
-  endpoint       String
-  idempotencyKey String
-  requestHash    String
-  statusCode     Int?
-  responseBody   Json?
-  state          String   @default("IN_PROGRESS")
-  expiresAt      DateTime
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  id              Int       @id @default(autoincrement())
+  userId          Int
+  endpoint        String
+  idempotencyKey  String
+  requestHash     String
+  statusCode      Int?
+  responseBody    Json?
+  state           String    @default("IN_PROGRESS")
+  leaseOwnerId    String?
+  leaseExpiresAt  DateTime?
+  lastHeartbeatAt DateTime?
+  expiresAt       DateTime
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
 
   @@unique([userId, endpoint, idempotencyKey])
   @@index([expiresAt])
   @@index([state, expiresAt])
+  @@index([state, leaseExpiresAt])
+}
+
+// ==========================================
+// 9b. JOB XUẤT BÁO CÁO BẤT ĐỒNG BỘ CÓ KIỂM SOÁT (PROMPT 9/10)
+// ==========================================
+model ReportExportJob {
+  id            Int                   @id @default(autoincrement())
+  jobCode       String                @unique
+  reportType    String
+  format        String
+  filters       Json
+  status        ReportExportJobStatus @default(PENDING)
+  rowCount      Int                   @default(0)
+  fileName      String?
+  contentType   String?
+  payloadBytes  Bytes?
+  errorMessage  String?
+  requestedById Int
+  requestedBy   User                  @relation("RequestedReportExportJobs", fields: [requestedById], references: [id], onDelete: Restrict)
+  createdAt     DateTime              @default(now())
+  completedAt   DateTime?
+  expiresAt     DateTime
+
+  @@index([requestedById, createdAt])
+  @@index([status, expiresAt])
 }
 
 // ==========================================
