@@ -20,6 +20,7 @@ import prisma from '../../database/prisma';
 import {
   extractUser,
   hasRequestPermission,
+  requireAnyPermissions,
   requireAuth,
   requirePermissions,
 } from '../../common/middleware/auth';
@@ -524,7 +525,7 @@ router.post('/runs/:id/claim', requirePermissions('maintenance.execute'), async 
   }
 });
 
-router.put('/runs/:id', requirePermissions('maintenance.execute'), async (req: Request, res: Response) => {
+router.put('/runs/:id', requireAnyPermissions('maintenance.execute', 'maintenance.assign'), async (req: Request, res: Response) => {
   try {
     const id = parsePositiveInt(req.params.id);
     if (!id) return res.status(400).json({ success: false, data: null, message: 'ID không hợp lệ.' });
@@ -676,13 +677,13 @@ async function transitionRun(
   }
 }
 
-router.post('/runs/:id/start', requirePermissions('maintenance.execute'), (req, res) =>
+router.post('/runs/:id/start', requireAnyPermissions('maintenance.execute', 'maintenance.assign'), (req, res) =>
   transitionRun(req, res, MaintenanceRunStatus.IN_PROGRESS, WorkOrderStatus.IN_PROGRESS, 'PM_RUN_STARTED')
 );
-router.post('/runs/:id/complete', requirePermissions('maintenance.execute'), (req, res) =>
+router.post('/runs/:id/complete', requireAnyPermissions('maintenance.execute', 'maintenance.assign'), (req, res) =>
   transitionRun(req, res, MaintenanceRunStatus.COMPLETED, WorkOrderStatus.COMPLETED, 'PM_RUN_COMPLETED')
 );
-router.post('/runs/:id/fail', requirePermissions('maintenance.execute'), (req, res) =>
+router.post('/runs/:id/fail', requireAnyPermissions('maintenance.execute', 'maintenance.assign'), (req, res) =>
   transitionRun(req, res, MaintenanceRunStatus.FAILED, WorkOrderStatus.FAILED, 'PM_RUN_FAILED')
 );
 router.post('/runs/:id/cancel', requirePermissions('maintenance.assign'), (req, res) =>
@@ -820,7 +821,7 @@ router.post('/work-orders/:id/assign', requirePermissions('maintenance.assign'),
   }
 });
 
-router.put('/work-orders/:id/status', requirePermissions('maintenance.execute'), async (req: Request, res: Response) => {
+router.put('/work-orders/:id/status', requireAnyPermissions('maintenance.execute', 'maintenance.assign'), async (req: Request, res: Response) => {
   try {
     const id = parsePositiveInt(req.params.id);
     const nextStatus = req.body?.status ? String(req.body.status).trim().toUpperCase() : '';
