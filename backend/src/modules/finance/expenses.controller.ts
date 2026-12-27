@@ -8,7 +8,6 @@
 import { Request, Response, Router } from 'express';
 import {
   AuditSeverity,
-  BudgetStatus,
   ContractStatus,
   ExpenseVoucherStatus,
   PaymentMethod,
@@ -25,7 +24,6 @@ import { sanitizeForLog } from '../../common/middleware/error-handler';
 import { parsePositiveInt } from '../../common/utils/validation';
 import { buildAuditContextFromRequest, writeAuditLog } from '../audit/audit.service';
 import {
-  assertMakerChecker,
   assertPeriodOpen,
   dateToPeriod,
   isValidPeriod,
@@ -33,6 +31,11 @@ import {
   parseStrictDecimal,
   roundVndHalfUp,
 } from './finance.policy';
+import {
+  approveExpenseVoucher,
+  rejectExpenseVoucher,
+  submitExpenseVoucher,
+} from './expense-approval.service';
 
 const router = Router();
 router.use(extractUser);
@@ -312,34 +315,15 @@ router.post('/:id/submit', requirePermissions('expenses.create'), async (req: Re
     if (!id) return res.status(400).json({ success: false, data: null, message: 'Mã phiếu chi không hợp lệ.' });
 
     const auditCtx = buildAuditContextFromRequest(req);
-    const updated = await prisma.$transaction(async (tx) => {
-      const existing = await tx.expenseVoucher.findUnique({ where: { id } });
-      if (!existing) throw new Error('NOT_FOUND: Không tìm thấy phiếu chi.');
-      await assertPeriodOpen(existing.period, tx);
-      if (existing.status !== ExpenseVoucherStatus.DRAFT) {
-        throw new Error(`INVALID_STATE: Chỉ phiếu chi DRAFT mới được trình duyệt (Hiện tại: ${existing.status}).`);
-      }
+    const { row, requiresBqtApproval } = await submitExpenseVoucher(id, req.user!, auditCtx, prisma);
 
-      const row = await tx.expenseVoucher.update({
-        where: { id },
-        data: { status: ExpenseVoucherStatus.PENDING_APPROVAL },
-      });
-      await writeAuditLog(
-        {
-          ...auditCtx,
-          action: 'EXPENSE_VOUCHER_SUBMITTED',
-          entityType: 'ExpenseVoucher',
-          entityId: id,
-          severity: AuditSeverity.INFO,
-          beforeData: { status: existing.status },
-          afterData: { status: row.status },
-        },
-        tx
-      );
-      return row;
+    return res.json({
+      success: true,
+      data: row,
+      message: requiresBqtApproval
+        ? 'Phiếu chi vượt ngưỡng, đã chuyển sang trạng thái chờ BQT phê duyệt.'
+        : 'Đã trình duyệt phiếu chi thành công.',
     });
-
-    return res.json({ success: true, data: updated, message: 'Đã trình duyệt phiếu chi thành công.' });
   } catch (err: any) {
     const msg = String(err?.message || '');
     if (msg.startsWith('NOT_FOUND:')) return res.status(404).json({ success: false, data: null, message: msg.slice(10).trim() });
@@ -351,7 +335,7 @@ router.post('/:id/submit', requirePermissions('expenses.create'), async (req: Re
   }
 });
 
-// POST /api/finance/expenses/:id/approve (Maker-Checker + threshold + budget remaining check)
+// POST /api/finance/expenses/:id/approve (Maker-Checker + threshold + budget remaining check + row lock)
 router.post('/:id/approve', requirePermissions('expenses.approve'), async (req: Request, res: Response) => {
   try {
     const id = parsePositiveInt(req.params.id);
@@ -359,88 +343,7 @@ router.post('/:id/approve', requirePermissions('expenses.approve'), async (req: 
     const allowOverBudget = req.body?.allowOverBudget === true;
 
     const auditCtx = buildAuditContextFromRequest(req);
-    const updated = await prisma.$transaction(async (tx) => {
-      const existing = await tx.expenseVoucher.findUnique({ where: { id } });
-      if (!existing) throw new Error('NOT_FOUND: Không tìm thấy phiếu chi.');
-      await assertPeriodOpen(existing.period, tx);
-      if (existing.status !== ExpenseVoucherStatus.PENDING_APPROVAL) {
-        throw new Error(`INVALID_STATE: Chỉ phiếu chi PENDING_APPROVAL mới được duyệt (Hiện tại: ${existing.status}).`);
-      }
-
-      await assertMakerChecker({
-        createdById: existing.createdById,
-        approverUser: req.user!,
-        amount: new Prisma.Decimal(existing.amount),
-        thresholdKey: 'expenseAdminMax',
-        entityLabel: `phiếu chi ${existing.voucherNumber}`,
-        dbClient: tx,
-      });
-
-      // Kiểm tra ngân sách đã duyệt nếu có cấu hình cho period + category (hoặc ANNUAL)
-      const fiscalYear = Number(existing.period.slice(0, 4));
-      const budget =
-        (await tx.budget.findFirst({
-          where: {
-            fiscalYear,
-            period: existing.period,
-            category: existing.category,
-            status: BudgetStatus.APPROVED,
-          },
-        })) ||
-        (await tx.budget.findFirst({
-          where: {
-            fiscalYear,
-            period: 'ANNUAL',
-            category: existing.category,
-            status: BudgetStatus.APPROVED,
-          },
-        }));
-
-      let budgetWarning: string | null = null;
-      if (budget) {
-        const committedAgg = await tx.expenseVoucher.aggregate({
-          where: {
-            id: { not: id },
-            category: existing.category,
-            status: { in: [ExpenseVoucherStatus.APPROVED, ExpenseVoucherStatus.PAID] },
-            period: budget.period === 'ANNUAL' ? { startsWith: `${fiscalYear}-` } : existing.period,
-          },
-          _sum: { amount: true },
-        });
-        const used = new Prisma.Decimal(committedAgg._sum.amount || 0);
-        const projected = used.plus(new Prisma.Decimal(existing.amount));
-        const limit = new Prisma.Decimal(budget.approvedAmount);
-        if (projected.gt(limit)) {
-          budgetWarning = `Vượt ngân sách hạng mục [${existing.category}] kỳ ${budget.period}: dự chi ${projected.toFixed(0)} / hạn mức ${limit.toFixed(0)} VND.`;
-          if (!allowOverBudget) {
-            throw new Error(`BUDGET_EXCEEDED: ${budgetWarning}`);
-          }
-        }
-      }
-
-      const row = await tx.expenseVoucher.update({
-        where: { id },
-        data: {
-          status: ExpenseVoucherStatus.APPROVED,
-          approvedById: req.user!.id,
-          approvedAt: new Date(),
-        },
-      });
-      await writeAuditLog(
-        {
-          ...auditCtx,
-          action: 'EXPENSE_VOUCHER_APPROVED',
-          entityType: 'ExpenseVoucher',
-          entityId: id,
-          severity: budgetWarning ? AuditSeverity.CRITICAL : AuditSeverity.WARNING,
-          reason: budgetWarning || null,
-          beforeData: { status: existing.status },
-          afterData: { status: row.status, amount: row.amount.toFixed(2), approvedById: row.approvedById },
-        },
-        tx
-      );
-      return row;
-    });
+    const updated = await approveExpenseVoucher(id, req.user!, allowOverBudget, auditCtx, prisma);
 
     return res.json({ success: true, data: updated, message: 'Phê duyệt phiếu chi thành công.' });
   } catch (err: any) {
@@ -463,43 +366,18 @@ router.post('/:id/reject', requirePermissions('expenses.approve'), async (req: R
     const id = parsePositiveInt(req.params.id);
     if (!id) return res.status(400).json({ success: false, data: null, message: 'Mã phiếu chi không hợp lệ.' });
     const rejectionReason = typeof req.body?.rejectionReason === 'string' ? req.body.rejectionReason.trim() : '';
-    if (rejectionReason.length < 3) {
-      return res.status(400).json({ success: false, data: null, message: 'Vui lòng nhập lý do từ chối.' });
-    }
 
     const auditCtx = buildAuditContextFromRequest(req);
-    const updated = await prisma.$transaction(async (tx) => {
-      const existing = await tx.expenseVoucher.findUnique({ where: { id } });
-      if (!existing) throw new Error('NOT_FOUND: Không tìm thấy phiếu chi.');
-      await assertPeriodOpen(existing.period, tx);
-      if (existing.status !== ExpenseVoucherStatus.PENDING_APPROVAL) {
-        throw new Error(`INVALID_STATE: Chỉ phiếu chi PENDING_APPROVAL mới được từ chối (Hiện tại: ${existing.status}).`);
-      }
-
-      const row = await tx.expenseVoucher.update({
-        where: { id },
-        data: { status: ExpenseVoucherStatus.REJECTED, rejectionReason: rejectionReason.slice(0, 500) },
-      });
-      await writeAuditLog(
-        {
-          ...auditCtx,
-          action: 'EXPENSE_VOUCHER_REJECTED',
-          entityType: 'ExpenseVoucher',
-          entityId: id,
-          severity: AuditSeverity.WARNING,
-          reason: rejectionReason,
-          beforeData: { status: existing.status },
-          afterData: { status: row.status },
-        },
-        tx
-      );
-      return row;
-    });
+    const updated = await rejectExpenseVoucher(id, req.user!, rejectionReason, auditCtx, prisma);
 
     return res.json({ success: true, data: updated, message: 'Đã từ chối phiếu chi.' });
   } catch (err: any) {
     const msg = String(err?.message || '');
+    if (msg.startsWith('BAD_INPUT:')) return res.status(400).json({ success: false, data: null, message: msg.slice(10).trim() });
     if (msg.startsWith('NOT_FOUND:')) return res.status(404).json({ success: false, data: null, message: msg.slice(10).trim() });
+    if (msg.startsWith('MAKER_CHECKER_VIOLATION:') || msg.startsWith('THRESHOLD_APPROVAL_REQUIRED:')) {
+      return res.status(403).json({ success: false, data: null, message: msg.split(':').slice(1).join(':').trim() });
+    }
     if (msg.startsWith('INVALID_STATE:') || msg.startsWith('PERIOD_LOCKED:')) {
       return res.status(409).json({ success: false, data: null, message: msg.split(':').slice(1).join(':').trim() });
     }

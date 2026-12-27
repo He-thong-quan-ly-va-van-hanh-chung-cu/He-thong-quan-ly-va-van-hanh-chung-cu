@@ -78,7 +78,12 @@ router.get('/summary', requirePermissions('invoices.view_all'), async (req: Requ
         where: { ...expenseWhere, status: { in: [ExpenseVoucherStatus.APPROVED, ExpenseVoucherStatus.PAID] } },
         _sum: { amount: true },
       }),
-      prisma.expenseVoucher.count({ where: { ...expenseWhere, status: ExpenseVoucherStatus.PENDING_APPROVAL } }),
+      prisma.expenseVoucher.count({
+        where: {
+          ...expenseWhere,
+          status: { in: [ExpenseVoucherStatus.PENDING_APPROVAL, ExpenseVoucherStatus.PENDING_BQT_APPROVAL] },
+        },
+      }),
       prisma.invoiceAdjustment.count({ where: { status: 'PENDING_APPROVAL' } }),
       prisma.paymentReversal.count({ where: { status: 'PENDING_APPROVAL' } }),
       prisma.utilityReading.count({ where: { status: 'PENDING_APPROVAL' } }),

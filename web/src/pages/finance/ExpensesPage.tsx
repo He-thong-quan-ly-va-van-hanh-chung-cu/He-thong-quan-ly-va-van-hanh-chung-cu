@@ -6,7 +6,6 @@ import { useAuth } from '../../contexts/AuthContext';
 import { formatResidentMoney } from '../../utils/residentPortal';
 import {
   AlertBanner,
-  Badge,
   Button,
   Card,
   CardContent,
@@ -14,6 +13,7 @@ import {
   CardTitle,
   FeatureHeader,
   LoadingSpinner,
+  StatusBadge,
 } from '../../components/common';
 
 interface ExpenseVoucher {
@@ -196,9 +196,7 @@ export const ExpensesPage: React.FC = () => {
                       </td>
                       <td className="py-2.5 px-3 font-bold">{formatResidentMoney(v.amount)}</td>
                       <td className="py-2.5 px-3">
-                        <Badge variant={v.status === 'PAID' ? 'success' : v.status === 'APPROVED' ? 'sky' : v.status === 'PENDING_APPROVAL' ? 'warning' : v.status === 'REJECTED' || v.status === 'VOIDED' ? 'danger' : 'neutral'}>
-                          {v.status}
-                        </Badge>
+                        <StatusBadge status={v.status} />
                       </td>
                       <td className="py-2.5 px-3 text-right">
                         <div className="flex flex-wrap gap-1.5 justify-end">
@@ -207,15 +205,19 @@ export const ExpensesPage: React.FC = () => {
                               Trình duyệt
                             </Button>
                           )}
-                          {v.status === 'PENDING_APPROVAL' && canApprove && (
+                          {(v.status === 'PENDING_APPROVAL' || v.status === 'PENDING_BQT_APPROVAL') && canApprove && (
                             <>
                               <Button
                                 size="sm"
                                 variant="primary"
-                                disabled={v.createdById === currentUserId}
+                                disabled={v.createdById === currentUserId || (v.status === 'PENDING_BQT_APPROVAL' && !hasPermission('finance.approve'))}
                                 onClick={() => void act(API_ENDPOINTS.FINANCE.EXPENSE_APPROVE(v.id), 'Đã duyệt phiếu chi.')}
                               >
-                                {v.createdById === currentUserId ? 'Chờ duyệt' : 'Duyệt'}
+                                {v.createdById === currentUserId
+                                  ? 'Chờ duyệt'
+                                  : v.status === 'PENDING_BQT_APPROVAL' && !hasPermission('finance.approve')
+                                    ? 'Chờ BQT'
+                                    : 'Duyệt'}
                               </Button>
                               <Button
                                 size="sm"

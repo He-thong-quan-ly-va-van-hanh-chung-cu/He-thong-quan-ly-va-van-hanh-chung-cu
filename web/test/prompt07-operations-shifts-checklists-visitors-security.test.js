@@ -16,9 +16,9 @@ import { MENU_ITEMS } from '../src/constants/menu.ts';
 import { validateSignaturePayloadForPurpose } from '../src/utils/mediaUpload.ts';
 
 describe('Prompt 7/10 — Operations, Shifts, Checklists, Visitors & Security Logs', () => {
-  it('P7-01: MENU_ITEMS có 40 mục (33 nhân sự + 7 cư dân), cấm RESIDENT ở 4 mục Prompt 7', () => {
-    assert.strictEqual(MENU_ITEMS.length, 40);
-    assert.strictEqual(MENU_ITEMS.filter((m) => !m.roles.includes('RESIDENT')).length, 33);
+  it('P7-01: MENU_ITEMS có 42 mục (35 nhân sự + 7 cư dân), cấm RESIDENT ở 4 mục Prompt 7', () => {
+    assert.strictEqual(MENU_ITEMS.length, 42);
+    assert.strictEqual(MENU_ITEMS.filter((m) => !m.roles.includes('RESIDENT')).length, 35);
     assert.strictEqual(MENU_ITEMS.filter((m) => m.roles.includes('RESIDENT')).length, 7);
 
     const byPath = new Map(MENU_ITEMS.map((m) => [m.path, m]));

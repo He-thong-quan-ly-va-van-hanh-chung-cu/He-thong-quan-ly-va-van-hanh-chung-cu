@@ -25,13 +25,17 @@ const TicketDispatchPage = React.lazy(() =>
 const FeedbackManagementPage = React.lazy(() =>
   import('./FeedbackManagementPage').then((m) => ({ default: m.FeedbackManagementPage }))
 );
+const BqtOversightPage = React.lazy(() =>
+  import('./BqtOversightPage').then((m) => ({ default: m.BqtOversightPage }))
+);
 
 export const DashboardPage: React.FC = () => {
   const user = getStoredUser();
   const isBql =
     user?.role === 'STAFF' &&
     (user?.department === 'RECEPTION' || user?.department === 'OPERATIONS');
-  const isAdmin = user?.role === 'ADMIN' || user?.role === 'BQT';
+  const isBqt = user?.role === 'BQT';
+  const isAdmin = user?.role === 'ADMIN';
   const isMountedRef = useRef<boolean>(true);
   const fetchSeqRef = useRef<number>(0);
 
@@ -63,7 +67,15 @@ export const DashboardPage: React.FC = () => {
     setErrorMsg('');
 
     try {
-      if (isAdmin) {
+      if (isBqt) {
+    return (
+      <Suspense fallback={<LoadingSpinner text="Đang tải bảng giám sát BQT..." />}>
+        <BqtOversightPage embedded />
+      </Suspense>
+    );
+  }
+
+  if (isAdmin) {
         const summaryRes = (await axiosClient.get(
           API_ENDPOINTS.AUTH.ADMIN_USERS_SUMMARY
         )) as unknown as ApiEnvelope<AdminSystemSummary>;
@@ -155,6 +167,14 @@ export const DashboardPage: React.FC = () => {
     setActiveModal(null);
     loadDashboardData();
   };
+
+  if (isBqt) {
+    return (
+      <Suspense fallback={<LoadingSpinner text="Đang tải bảng giám sát BQT..." />}>
+        <BqtOversightPage embedded />
+      </Suspense>
+    );
+  }
 
   if (isAdmin) {
     return (

@@ -129,6 +129,12 @@ const AccountingPeriodsPage = React.lazy(() =>
 const UtilityMetersPage = React.lazy(() =>
   import('../pages/finance/UtilityMetersPage').then((m) => ({ default: m.UtilityMetersPage }))
 );
+const ReportsCenterPage = React.lazy(() =>
+  import('../pages/ReportsCenterPage').then((m) => ({ default: m.ReportsCenterPage }))
+);
+const BqtOversightPage = React.lazy(() =>
+  import('../pages/BqtOversightPage').then((m) => ({ default: m.BqtOversightPage }))
+);
 
 export const AppRoutes: React.FC = () => {
   return (
@@ -366,6 +372,28 @@ export const AppRoutes: React.FC = () => {
             }
           >
             <Route path="/emergency" element={<EmergencyCenterPage />} />
+          </Route>
+
+          <Route
+            element={
+              <RequirePermission
+                allowedRoles={['BQT', 'ADMIN']}
+                requiredAnyPermissions={['finance.approve', 'reports.view']}
+              />
+            }
+          >
+            <Route path="/bqt" element={<BqtOversightPage />} />
+          </Route>
+
+          <Route
+            element={
+              <RequirePermission
+                allowedRoles={['ADMIN', 'BQT', 'STAFF']}
+                requiredAnyPermissions={['reports.view']}
+              />
+            }
+          >
+            <Route path="/reports" element={<ReportsCenterPage />} />
           </Route>
 
           <Route
