@@ -15,33 +15,58 @@ if (!process.env.CLOUDINARY_CLOUD_NAME) {
 /**
  * Danh sách mục đích tải lên được whitelist toàn hệ thống
  */
-export const WHITELISTED_PURPOSES = ['tickets', 'materials', 'announcements'] as const;
+export const WHITELISTED_PURPOSES = ['tickets', 'materials', 'announcements', 'utility_readings', 'documents', 'assets', 'checklists', 'security_logs'] as const;
 export type MediaPurpose = typeof WHITELISTED_PURPOSES[number];
 
 /**
- * Phân quyền vai trò được phép yêu cầu từng mục đích tải lên
+ * Mã quyền yêu cầu theo từng mục đích tải lên (Permission-based RBAC)
+ */
+export const PURPOSE_REQUIRED_PERMISSIONS: Record<MediaPurpose, string> = {
+  tickets: 'media.upload_tickets',
+  materials: 'media.upload_materials',
+  announcements: 'media.upload_announcements',
+  utility_readings: 'media.upload_utility_readings',
+  documents: 'media.upload_documents',
+  assets: 'media.upload_assets',
+  checklists: 'checklists.execute',
+  security_logs: 'security_logs.create',
+};
+
+/**
+ * Giữ bản đồ tham chiếu cũ cho tài liệu/test (ánh xạ theo enum Role hiện tại)
  */
 export const PURPOSE_ROLE_PERMISSIONS: Record<MediaPurpose, Role[]> = {
-  tickets: [Role.RESIDENT, Role.BQL, Role.ADMIN],
-  materials: [Role.TECHNICIAN, Role.BQL, Role.ADMIN],
-  announcements: [Role.BQL, Role.ADMIN],
+  tickets: [Role.RESIDENT, Role.STAFF, Role.ADMIN],
+  materials: [Role.STAFF, Role.ADMIN],
+  announcements: [Role.STAFF, Role.ADMIN],
+  utility_readings: [Role.STAFF, Role.ADMIN],
+  documents: [Role.ADMIN, Role.STAFF],
+  assets: [Role.ADMIN, Role.STAFF],
+  checklists: [Role.ADMIN, Role.STAFF],
+  security_logs: [Role.ADMIN, Role.STAFF],
 };
 
 /**
  * Chính sách Delivery Type theo mục đích:
  * - announcements: 'upload' (Công khai qua CDN cho toàn cư dân)
- * - tickets & materials: 'authenticated' (Riêng tư, chống xem trực tiếp nếu không có Signed URL)
+ * - tickets, materials, utility_readings, documents: 'authenticated' (Riêng tư, chống xem trực tiếp nếu không có Signed URL)
  */
 export const DELIVERY_TYPE_BY_PURPOSE: Record<MediaPurpose, 'upload' | 'authenticated'> = {
   announcements: 'upload',
   tickets: 'authenticated',
   materials: 'authenticated',
+  utility_readings: 'authenticated',
+  documents: 'authenticated',
+  assets: 'authenticated',
+  checklists: 'authenticated',
+  security_logs: 'authenticated',
 };
 
 /**
- * Giới hạn dung lượng tệp V1
+ * Giới hạn dung lượng tệp
  * - Ảnh: tối đa 5 MB
  * - Video: tối đa 20 MB
+ * - Tài liệu tòa nhà (PDF/ảnh): tối đa 10 MB
  */
 export const MEDIA_LIMITS = {
   IMAGE: {
@@ -51,6 +76,104 @@ export const MEDIA_LIMITS = {
   VIDEO: {
     MAX_BYTES: 20 * 1024 * 1024, // 20,971,520 bytes
     ALLOWED_FORMATS: ['mp4', 'mov'],
+  },
+  DOCUMENT: {
+    MAX_BYTES: 10 * 1024 * 1024, // 10,485,760 bytes
+    ALLOWED_FORMATS: ['pdf', 'jpg', 'jpeg', 'png', 'webp'],
+  },
+};
+
+export interface MediaPurposePolicy {
+  purpose: MediaPurpose;
+  allowedResourceTypes: Array<'image' | 'video' | 'raw'>;
+  allowedFormatsByType: Partial<Record<'image' | 'video' | 'raw', string[]>>;
+  maxBytesByType: Partial<Record<'image' | 'video' | 'raw', number>>;
+  deliveryType: 'upload' | 'authenticated';
+  requiredPermission: string;
+  allowsTicketId: boolean;
+  cleanupEligible: boolean;
+}
+
+export const MEDIA_PURPOSE_POLICIES: Record<MediaPurpose, MediaPurposePolicy> = {
+  tickets: {
+    purpose: 'tickets',
+    allowedResourceTypes: ['image', 'video'],
+    allowedFormatsByType: { image: MEDIA_LIMITS.IMAGE.ALLOWED_FORMATS, video: MEDIA_LIMITS.VIDEO.ALLOWED_FORMATS },
+    maxBytesByType: { image: MEDIA_LIMITS.IMAGE.MAX_BYTES, video: MEDIA_LIMITS.VIDEO.MAX_BYTES },
+    deliveryType: 'authenticated',
+    requiredPermission: PURPOSE_REQUIRED_PERMISSIONS.tickets,
+    allowsTicketId: true,
+    cleanupEligible: true,
+  },
+  materials: {
+    purpose: 'materials',
+    allowedResourceTypes: ['image', 'video'],
+    allowedFormatsByType: { image: MEDIA_LIMITS.IMAGE.ALLOWED_FORMATS, video: MEDIA_LIMITS.VIDEO.ALLOWED_FORMATS },
+    maxBytesByType: { image: MEDIA_LIMITS.IMAGE.MAX_BYTES, video: MEDIA_LIMITS.VIDEO.MAX_BYTES },
+    deliveryType: 'authenticated',
+    requiredPermission: PURPOSE_REQUIRED_PERMISSIONS.materials,
+    allowsTicketId: true,
+    cleanupEligible: true,
+  },
+  announcements: {
+    purpose: 'announcements',
+    allowedResourceTypes: ['image', 'video'],
+    allowedFormatsByType: { image: MEDIA_LIMITS.IMAGE.ALLOWED_FORMATS, video: MEDIA_LIMITS.VIDEO.ALLOWED_FORMATS },
+    maxBytesByType: { image: MEDIA_LIMITS.IMAGE.MAX_BYTES, video: MEDIA_LIMITS.VIDEO.MAX_BYTES },
+    deliveryType: 'upload',
+    requiredPermission: PURPOSE_REQUIRED_PERMISSIONS.announcements,
+    allowsTicketId: false,
+    cleanupEligible: false,
+  },
+  utility_readings: {
+    purpose: 'utility_readings',
+    allowedResourceTypes: ['image'],
+    allowedFormatsByType: { image: MEDIA_LIMITS.IMAGE.ALLOWED_FORMATS },
+    maxBytesByType: { image: MEDIA_LIMITS.IMAGE.MAX_BYTES },
+    deliveryType: 'authenticated',
+    requiredPermission: PURPOSE_REQUIRED_PERMISSIONS.utility_readings,
+    allowsTicketId: false,
+    cleanupEligible: true,
+  },
+  documents: {
+    purpose: 'documents',
+    allowedResourceTypes: ['raw', 'image'],
+    allowedFormatsByType: { raw: ['pdf'], image: MEDIA_LIMITS.IMAGE.ALLOWED_FORMATS },
+    maxBytesByType: { raw: MEDIA_LIMITS.DOCUMENT.MAX_BYTES, image: MEDIA_LIMITS.DOCUMENT.MAX_BYTES },
+    deliveryType: 'authenticated',
+    requiredPermission: PURPOSE_REQUIRED_PERMISSIONS.documents,
+    allowsTicketId: false,
+    cleanupEligible: true,
+  },
+  assets: {
+    purpose: 'assets',
+    allowedResourceTypes: ['image'],
+    allowedFormatsByType: { image: MEDIA_LIMITS.IMAGE.ALLOWED_FORMATS },
+    maxBytesByType: { image: MEDIA_LIMITS.IMAGE.MAX_BYTES },
+    deliveryType: 'authenticated',
+    requiredPermission: PURPOSE_REQUIRED_PERMISSIONS.assets,
+    allowsTicketId: false,
+    cleanupEligible: true,
+  },
+  checklists: {
+    purpose: 'checklists',
+    allowedResourceTypes: ['image'],
+    allowedFormatsByType: { image: MEDIA_LIMITS.IMAGE.ALLOWED_FORMATS },
+    maxBytesByType: { image: MEDIA_LIMITS.IMAGE.MAX_BYTES },
+    deliveryType: 'authenticated',
+    requiredPermission: PURPOSE_REQUIRED_PERMISSIONS.checklists,
+    allowsTicketId: false,
+    cleanupEligible: true,
+  },
+  security_logs: {
+    purpose: 'security_logs',
+    allowedResourceTypes: ['image', 'video'],
+    allowedFormatsByType: { image: MEDIA_LIMITS.IMAGE.ALLOWED_FORMATS, video: MEDIA_LIMITS.VIDEO.ALLOWED_FORMATS },
+    maxBytesByType: { image: MEDIA_LIMITS.IMAGE.MAX_BYTES, video: MEDIA_LIMITS.VIDEO.MAX_BYTES },
+    deliveryType: 'authenticated',
+    requiredPermission: PURPOSE_REQUIRED_PERMISSIONS.security_logs,
+    allowsTicketId: false,
+    cleanupEligible: true,
   },
 };
 

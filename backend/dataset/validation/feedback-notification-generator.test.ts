@@ -5,7 +5,7 @@
 // =========================================================================
 
 import assert from 'assert';
-import { Role } from '@prisma/client';
+import { Role, StaffDepartment } from '@prisma/client';
 import { generateRooms, GeneratedRoom } from '../seed/generators/room.generator';
 import { generateUsers, GeneratedUser } from '../seed/generators/user.generator';
 import {
@@ -252,44 +252,44 @@ runTest('3.1 authorId của Notification tham chiếu đúng tài khoản ADMIN 
       const author = userMap.get(n.authorId);
       assert.ok(author, `Notification ${n.id} có authorId ${n.authorId} không tồn tại`);
       assert.ok(
-        author.role === Role.ADMIN || author.role === Role.BQL,
-        `Notification ${n.id} người đăng có vai trò ${author.role}, không phải ADMIN/BQL`
+        author.role === Role.ADMIN ||
+          (author.role === Role.STAFF &&
+            (author.department === StaffDepartment.RECEPTION ||
+              author.department === StaffDepartment.OPERATIONS)),
+        `Notification ${n.id} người đăng có vai trò ${author.role}/${author.department ?? 'NONE'}, không phải ADMIN/STAFF(RECEPTION|OPERATIONS)`
       );
     }
   }
 });
 
-runTest('3.2 targetRoom bắt buộc là roomNumber (String) hoặc TECHNICIAN, TUYỆT ĐỐI không phải roomId số nguyên', () => {
+runTest('3.2 targetScope/targetRoom chuẩn hóa: không dùng magic string TECHNICIAN, ROOM khớp roomNumber', () => {
   for (const n of notifications) {
-    if (n.targetRoom === 'TECHNICIAN') {
-      assert.strictEqual(n.targetRoomId, null, 'Thông báo gửi Ban Kỹ Thuật phải có targetRoomId = null');
+    assert.notStrictEqual(n.targetRoom, 'TECHNICIAN', 'Không dùng magic string TECHNICIAN trong targetRoom');
+    if (n.targetScope === 'DEPARTMENT') {
+      assert.strictEqual(n.targetDepartment, 'TECHNICAL', 'DEPARTMENT notification phải gán targetDepartment=TECHNICAL');
+      assert.strictEqual(n.targetRoom, null, 'DEPARTMENT notification phải có targetRoom = null');
+      assert.strictEqual(n.targetRoomId, null, 'DEPARTMENT notification phải có targetRoomId = null');
       continue;
     }
-    if (n.targetRoom !== null) {
+    if (n.targetScope === 'ROOM') {
       assert.strictEqual(typeof n.targetRoom, 'string', `targetRoom phải là string`);
       assert.ok(
-        roomNumbers.has(n.targetRoom),
+        roomNumbers.has(n.targetRoom!),
         `Notification ${n.id} targetRoom [${n.targetRoom}] không khớp với bất kỳ roomNumber nào trong tòa nhà`
       );
-      // Đảm bảo không bị nhầm lẫn truyền id nguyên bản như "1", "2" nếu roomNumber thực tế là "101", "102"
-      assert.ok(
-        n.targetRoom.length >= 3,
-        `targetRoom [${n.targetRoom}] có dấu hiệu là roomId chứ không phải roomNumber thực tế`
-      );
+      assert.ok(n.targetRoom!.length >= 3, `targetRoom [${n.targetRoom}] có dấu hiệu là roomId chứ không phải roomNumber`);
     }
   }
 });
 
-runTest('3.3 Có đầy đủ cả 3 phạm vi: toàn tòa nhà (null), riêng phòng và riêng Ban Kỹ Thuật (TECHNICIAN)', () => {
-  const generalNotifs = notifications.filter((n) => n.targetRoom === null);
-  const specificNotifs = notifications.filter(
-    (n) => n.targetRoom !== null && n.targetRoom !== 'TECHNICIAN'
-  );
-  const techNotifs = notifications.filter((n) => n.targetRoom === 'TECHNICIAN');
+runTest('3.3 Có đầy đủ cả 3 phạm vi: BUILDING, ROOM và DEPARTMENT (TECHNICAL)', () => {
+  const generalNotifs = notifications.filter((n) => n.targetScope === 'BUILDING');
+  const specificNotifs = notifications.filter((n) => n.targetScope === 'ROOM');
+  const techNotifs = notifications.filter((n) => n.targetScope === 'DEPARTMENT' && n.targetDepartment === 'TECHNICAL');
 
-  assert.ok(generalNotifs.length > 0, 'Phải có thông báo chung toàn tòa nhà (targetRoom = null)');
-  assert.ok(specificNotifs.length > 0, 'Phải có thông báo gửi riêng theo phòng (targetRoom !== null)');
-  assert.ok(techNotifs.length > 0, 'Phải có thông báo gửi riêng cho Ban Kỹ Thuật (targetRoom = TECHNICIAN)');
+  assert.ok(generalNotifs.length > 0, 'Phải có thông báo chung toàn tòa nhà (BUILDING)');
+  assert.ok(specificNotifs.length > 0, 'Phải có thông báo gửi riêng theo phòng (ROOM)');
+  assert.ok(techNotifs.length > 0, 'Phải có thông báo gửi riêng cho bộ phận Kỹ thuật (DEPARTMENT:TECHNICAL)');
 });
 
 runTest('3.4 Notification không chứa trường updatedAt (chuẩn Prisma schema)', () => {
@@ -379,8 +379,15 @@ runTest('5.2 Thiếu vai trò bắt buộc (RESIDENT cho Feedback, ADMIN/BQL cho
   const noResidents = sampleUsers.filter((u) => u.role !== Role.RESIDENT);
   assert.throws(() => generateFeedbacks(noResidents, sampleRooms), /Không tìm thấy User nào có vai trò RESIDENT/);
 
-  const noManagers = sampleUsers.filter((u) => u.role !== Role.ADMIN && u.role !== Role.BQL);
-  assert.throws(() => generateNotifications(noManagers, sampleRooms), /Không tìm thấy User nào có vai trò ADMIN hoặc BQL/);
+  const noManagers = sampleUsers.filter(
+    (u) =>
+      u.role !== Role.ADMIN &&
+      !(
+        u.role === Role.STAFF &&
+        (u.department === StaffDepartment.RECEPTION || u.department === StaffDepartment.OPERATIONS)
+      )
+  );
+  assert.throws(() => generateNotifications(noManagers, sampleRooms), /Không tìm thấy User nào có vai trò ADMIN/);
 });
 
 runTest('5.3 Tham số count không hợp lệ (NaN, số âm, số thực) phải ném lỗi', () => {

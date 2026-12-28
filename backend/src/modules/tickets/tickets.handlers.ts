@@ -2,8 +2,9 @@
 // SHARED TICKET ROUTE HANDLERS (Dùng chung cho /api/tickets & /api/technician/tickets)
 // =========================================================================
 import { Request, Response } from 'express';
-import { TicketStatus, Role } from '@prisma/client';
+import { AuditSeverity, TicketStatus, Role } from '@prisma/client';
 import prisma from '../../database/prisma';
+import { hasRequestPermission } from '../../common/middleware/auth';
 import { sanitizeForLog } from '../../common/middleware/error-handler';
 import {
   isValidMediaUrl,
@@ -15,11 +16,19 @@ import {
   TICKET_MEDIA_ASSETS_INCLUDE,
   attachTicketMediaUrls,
   isValidTicketStatus,
+  isValidTicketType,
+  isValidTicketPriority,
   canTransitionTicketStatus,
   expandTicketCategoryFilterTerms,
 } from './tickets.validator';
 import { verifyTicketMediaOwnership } from '../media/media.service';
 import { emitActivityEvent } from '../notifications/notifications.socket';
+import { buildAuditContextFromRequest, writeAuditLog } from '../audit/audit.service';
+import { createRepairInvoiceFromAcceptedQuoteTx } from '../invoices/invoices.repair.service';
+import { recordTicketHistory } from './tickets.history';
+import { attachSlaInfo } from './tickets.sla';
+import { hasAcceptedQuoteForTicket } from './tickets.quotes.service';
+import { TicketPriority, TicketType } from '@prisma/client';
 
 const TICKET_STATUS_VI: Record<string, string> = {
   PENDING: 'Chờ tiếp nhận',
@@ -27,7 +36,40 @@ const TICKET_STATUS_VI: Record<string, string> = {
   IN_PROGRESS: 'Đang sửa chữa',
   COMPLETED: 'Chờ nghiệm thu',
   CLOSED: 'Đã đóng',
+  CANCELLED: 'Đã hủy',
 };
+
+const ACTIVE_TECH_CONTACT_STATUSES: Set<TicketStatus> = new Set([
+  TicketStatus.ASSIGNED,
+  TicketStatus.IN_PROGRESS,
+  TicketStatus.COMPLETED,
+]);
+
+function projectResidentPiiForViewer(
+  ticket: any,
+  currentUser: NonNullable<Request['user']>
+): any {
+  if (!ticket?.resident) return ticket;
+  const { roomId: _omitRoomId, ...resident } = ticket.resident;
+  const isOwner = currentUser.role === Role.RESIDENT && ticket.residentId === currentUser.id;
+  if (isOwner || hasRequestPermission(currentUser, 'residents.view_contact')) {
+    return { ...ticket, resident };
+  }
+  const isAssignedActiveTech =
+    currentUser.role === Role.STAFF &&
+    ticket.technicianId === currentUser.id &&
+    ACTIVE_TECH_CONTACT_STATUSES.has(ticket.status);
+  if (isAssignedActiveTech) {
+    return {
+      ...ticket,
+      resident: { id: resident.id, fullName: resident.fullName, phone: resident.phone },
+    };
+  }
+  return {
+    ...ticket,
+    resident: { id: resident.id, fullName: resident.fullName },
+  };
+}
 
 // =========================================================================
 // 1. LẤY DANH SÁCH PHIẾU BÁO HỎNG (Có phân trang, bộ lọc và phân quyền xem)
@@ -37,6 +79,9 @@ export async function listTicketsHandler(req: Request, res: Response) {
   try {
     const {
       status,
+      ticketType,
+      priority,
+      overdue,
       category,
       roomId,
       residentId,
@@ -57,7 +102,7 @@ export async function listTicketsHandler(req: Request, res: Response) {
     const currentUser = req.user!; // Đã được bảo vệ bởi requireAuth
     const isTechnicianRoute = req.baseUrl.includes('technician');
 
-    // 1. Phân quyền xem dữ liệu nghiêm ngặt theo vai trò (Record-Level Access Control)
+    // 1. Phân quyền xem dữ liệu nghiêm ngặt theo permission + record-level scope
     if (currentUser.role === Role.RESIDENT) {
       // Chặn cư dân truy cập trái phép route alias của Thợ kỹ thuật
       if (isTechnicianRoute) {
@@ -69,11 +114,22 @@ export async function listTicketsHandler(req: Request, res: Response) {
       }
       // Cư dân TUYỆT ĐỐI CHỈ xem phiếu do chính mình tạo (ngăn chặn rò rỉ dữ liệu sự cố phòng khác, bất kể query params)
       where.residentId = currentUser.id;
-    } else if (currentUser.role === Role.TECHNICIAN) {
-      // Thợ kỹ thuật chỉ xem các phiếu được phân công cho chính mình (không thể tự nâng quyền qua query technicianId)
-      where.technicianId = currentUser.id;
-    } else if (currentUser.role === Role.ADMIN || currentUser.role === Role.BQL) {
-      // BQL & Admin có quyền lọc theo cư dân hoặc thợ cụ thể (kể cả trên /api/tickets và route alias /api/technician/tickets)
+    } else if (isTechnicianRoute) {
+      if (hasRequestPermission(currentUser, 'workorders.view_all')) {
+        const parsedResidentId = parsePositiveInt(residentId);
+        if (parsedResidentId) where.residentId = parsedResidentId;
+        const parsedTechnicianId = parsePositiveInt(technicianId);
+        if (parsedTechnicianId) where.technicianId = parsedTechnicianId;
+      } else if (hasRequestPermission(currentUser, 'workorders.view')) {
+        where.technicianId = currentUser.id;
+      } else {
+        return res.status(403).json({
+          success: false,
+          data: null,
+          message: 'Bạn không có quyền truy cập danh sách công việc kỹ thuật.',
+        });
+      }
+    } else if (hasRequestPermission(currentUser, 'tickets.view_all')) {
       const parsedResidentId = parsePositiveInt(residentId);
       if (parsedResidentId) {
         where.residentId = parsedResidentId;
@@ -82,13 +138,50 @@ export async function listTicketsHandler(req: Request, res: Response) {
       if (parsedTechnicianId) {
         where.technicianId = parsedTechnicianId;
       }
+    } else if (hasRequestPermission(currentUser, 'quotes.create')) {
+      // Kế toán có quyền lập báo giá xem các phiếu sửa chữa có phí (không kèm PII liên hệ)
+      where.ticketType = TicketType.PAID_REPAIR;
+    } else if (hasRequestPermission(currentUser, 'workorders.view')) {
+      // Nhân sự kỹ thuật chỉ xem các phiếu được phân công cho mình;
+      // nếu có quotes.estimate được xem thêm phiếu PAID_REPAIR đang PENDING để ước tính kỹ thuật
+      if (hasRequestPermission(currentUser, 'quotes.estimate')) {
+        where.AND = [
+          ...(Array.isArray(where.AND) ? where.AND : []),
+          {
+            OR: [
+              { technicianId: currentUser.id },
+              { ticketType: TicketType.PAID_REPAIR, status: TicketStatus.PENDING },
+            ],
+          },
+        ];
+      } else {
+        where.technicianId = currentUser.id;
+      }
+    } else {
+      return res.status(403).json({
+        success: false,
+        data: null,
+        message: 'Bạn không có quyền xem danh sách phiếu sự cố.',
+      });
     }
 
     // 2. Áp dụng các bộ lọc truy vấn an toàn
     if (status && isValidTicketStatus(status)) {
       where.status = status;
     }
-    const andConditions: any[] = [];
+    if (ticketType && isValidTicketType(ticketType)) {
+      where.ticketType = ticketType as TicketType;
+    }
+    if (priority && isValidTicketPriority(priority)) {
+      where.priority = priority as TicketPriority;
+    }
+    if (String(overdue || '').trim().toLowerCase() === 'true') {
+      where.slaDueAt = { lt: new Date() };
+      if (!where.status) {
+        where.status = { in: [TicketStatus.PENDING, TicketStatus.ASSIGNED, TicketStatus.IN_PROGRESS] };
+      }
+    }
+    const andConditions: any[] = Array.isArray(where.AND) ? [...where.AND] : [];
     if (category) {
       const categoryTerms = expandTicketCategoryFilterTerms(String(category));
       if (categoryTerms.length === 1) {
@@ -156,7 +249,7 @@ export async function listTicketsHandler(req: Request, res: Response) {
 
     res.json({
       success: true,
-      data: tickets.map((t) => attachTicketMediaUrls(t)),
+      data: tickets.map((t) => attachSlaInfo(projectResidentPiiForViewer(attachTicketMediaUrls(t), currentUser))),
       pagination: {
         page: pageNum,
         limit: limitNum,
@@ -199,53 +292,55 @@ export async function getTicketDetailHandler(req: Request, res: Response) {
 
     // KIỂM TRA PHÂN QUYỀN TRUY CẬP TỪNG BẢN GHI (Record-Level Access Control):
     const currentUser = req.user!;
+    const isTechnicianRoute = req.baseUrl.includes('technician');
     let responseTicket: any = ticket;
     if (currentUser.role === Role.RESIDENT) {
-      // Cư dân chỉ được xem nếu chính mình tạo HOẶC là đồng cư dân hiện đang cùng căn hộ với người tạo
-      const isOwner = ticket.residentId === currentUser.id;
-      const isActiveCoResident = !!(
-        ticket.roomId &&
-        currentUser.roomId &&
-        ticket.roomId === currentUser.roomId &&
-        ticket.resident?.roomId === ticket.roomId
-      );
-      if (!isOwner && !isActiveCoResident) {
+      if (isTechnicianRoute) {
         return res.status(403).json({
           success: false,
           data: null,
-          message: 'Bạn không có quyền xem thông tin phiếu sự cố của căn hộ khác.',
+          message: 'Cư dân không có quyền truy cập công việc của Thợ kỹ thuật.',
         });
       }
-      if (!isOwner && ticket.resident) {
-        responseTicket = {
-          ...ticket,
-          resident: { id: ticket.resident.id, fullName: ticket.resident.fullName },
-        };
-      } else if (ticket.resident) {
-        const { roomId: _omitRoomId, ...safeResident } = ticket.resident;
-        responseTicket = { ...ticket, resident: safeResident };
+      // Prompt 3 §9: Cư dân CHỈ được xem Ticket do chính tài khoản đó tạo (không tự chia sẻ cùng phòng)
+      if (ticket.residentId !== currentUser.id) {
+        return res.status(403).json({
+          success: false,
+          data: null,
+          message: 'Bạn không có quyền xem thông tin phiếu sự cố của cư dân hoặc căn hộ khác.',
+        });
       }
-    } else if (currentUser.role === Role.TECHNICIAN) {
-      // Thợ kỹ thuật CHỈ có quyền xem chi tiết phiếu được phân công trực tiếp cho mình
-      if (ticket.technicianId !== currentUser.id) {
+      responseTicket = projectResidentPiiForViewer(ticket, currentUser);
+    } else if (
+      hasRequestPermission(currentUser, 'tickets.view_all') ||
+      (isTechnicianRoute && hasRequestPermission(currentUser, 'workorders.view_all')) ||
+      (hasRequestPermission(currentUser, 'quotes.create') && ticket.ticketType === TicketType.PAID_REPAIR)
+    ) {
+      responseTicket = projectResidentPiiForViewer(ticket, currentUser);
+    } else if (hasRequestPermission(currentUser, 'workorders.view')) {
+      const canViewPendingEstimate =
+        hasRequestPermission(currentUser, 'quotes.estimate') &&
+        ticket.ticketType === TicketType.PAID_REPAIR &&
+        ticket.status === TicketStatus.PENDING;
+      if (ticket.technicianId !== currentUser.id && !canViewPendingEstimate) {
         return res.status(403).json({
           success: false,
           data: null,
           message: 'Thợ kỹ thuật chỉ có quyền xem chi tiết các phiếu sự cố được phân công trực tiếp cho mình.',
         });
       }
-      if (ticket.resident) {
-        const { roomId: _omitRoomId, ...safeResident } = ticket.resident;
-        responseTicket = { ...ticket, resident: safeResident };
-      }
-    } else if (ticket.resident) {
-      const { roomId: _omitRoomId, ...safeResident } = ticket.resident;
-      responseTicket = { ...ticket, resident: safeResident };
+      responseTicket = projectResidentPiiForViewer(ticket, currentUser);
+    } else {
+      return res.status(403).json({
+        success: false,
+        data: null,
+        message: 'Bạn không có quyền xem chi tiết phiếu sự cố này.',
+      });
     }
 
     res.json({
       success: true,
-      data: attachTicketMediaUrls(responseTicket),
+      data: attachSlaInfo(attachTicketMediaUrls(responseTicket)),
       message: 'Chi tiết phiếu sự cố và tiến độ xử lý',
     });
   } catch (error: any) {
@@ -298,7 +393,16 @@ export async function updateTicketStatusHandler(req: Request, res: Response) {
       const isAssignedTech = ticket.technicianId === currentUser.id;
       const isCreator = ticket.residentId === currentUser.id;
 
-      // 1. KIỂM TRA PHÂN QUYỀN & STATE MACHINE TRƯỚC MỌI THAO TÁC KHÁC (P0 F-01)
+      // 1. KIỂM TRA PHÂN QUYỀN & STATE MACHINE TRƯỚC MỌI THAO TÁC KHÁC (P0 F-01 + RBAC)
+      const isTechnicianRoute = req.baseUrl.includes('technician');
+      if (isTechnicianRoute && !hasRequestPermission(currentUser, 'workorders.update')) {
+        throw new Error('FORBIDDEN: Bạn không có quyền cập nhật tiến độ công việc kỹ thuật.');
+      }
+
+      const canManage = hasRequestPermission(currentUser, 'tickets.assign');
+      const canReopen = hasRequestPermission(currentUser, 'tickets.reopen');
+      const canWorkOrderUpdate = hasRequestPermission(currentUser, 'workorders.update');
+
       const transitionCheck = canTransitionTicketStatus(
         ticket.status,
         status as TicketStatus,
@@ -308,6 +412,10 @@ export async function updateTicketStatusHandler(req: Request, res: Response) {
         {
           hasTechnician: ticket.technicianId !== null,
           hasCompletedMediaUrl: Boolean(completedMediaUrl),
+          userDepartment: currentUser.department ?? null,
+          canManage,
+          canReopen,
+          canWorkOrderUpdate,
         }
       );
 
@@ -316,6 +424,22 @@ export async function updateTicketStatusHandler(req: Request, res: Response) {
           throw new Error(`FORBIDDEN: ${transitionCheck.reason || 'Bạn không có quyền thao tác trên phiếu sự cố này.'}`);
         }
         throw new Error(`INVALID_TRANSITION: ${transitionCheck.reason || 'Bước chuyển trạng thái không hợp lệ.'}`);
+      }
+
+      // Chặn bắt đầu/phân công/hoàn thành sửa chữa có phí (PAID_REPAIR) khi chưa có báo giá ACCEPTED
+      if (
+        ticket.ticketType === TicketType.PAID_REPAIR &&
+        status !== ticket.status &&
+        (status === TicketStatus.ASSIGNED ||
+          status === TicketStatus.IN_PROGRESS ||
+          status === TicketStatus.COMPLETED)
+      ) {
+        const accepted = await hasAcceptedQuoteForTicket(ticketId, tx);
+        if (!accepted) {
+          throw new Error(
+            'QUOTE_ACCEPTANCE_REQUIRED: Yêu cầu sửa chữa có phí (PAID_REPAIR) bắt buộc phải có báo giá được cư dân chấp nhận (ACCEPTED) trước khi triển khai.'
+          );
+        }
       }
 
       // 2. Xác minh quyền sở hữu ảnh nghiệm thu sau khi đã qua kiểm tra quyền bản ghi
@@ -335,7 +459,43 @@ export async function updateTicketStatusHandler(req: Request, res: Response) {
         completedMediaAssetId = mediaOwnership.assetId;
       }
 
-      const updateData: any = { status: status as TicketStatus };
+      const isNoOp = ticket.status === status && !completedMediaUrl;
+      if (isNoOp) {
+        const unchanged = await tx.ticket.findUnique({
+          where: { id: ticketId },
+          include: {
+            room: true,
+            resident: { select: { id: true, fullName: true, phone: true } },
+            technician: { select: { id: true, fullName: true, phone: true } },
+          },
+        });
+        return { ticket: unchanged as any, changed: false };
+      }
+
+      const now = new Date();
+      const updateData: any = { status: status as TicketStatus, lastActivityAt: now };
+
+      if (status === TicketStatus.ASSIGNED && !ticket.assignedAt) {
+        updateData.assignedAt = now;
+      }
+      if (status === TicketStatus.IN_PROGRESS && !ticket.startedAt) {
+        updateData.startedAt = now;
+      }
+      if (status === TicketStatus.COMPLETED) {
+        updateData.completedAt = now;
+      }
+      if (status === TicketStatus.CLOSED) {
+        updateData.closedAt = now;
+      }
+      if (status === TicketStatus.CANCELLED) {
+        updateData.cancelledAt = now;
+        const cancelReason =
+          typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 500) : '';
+        if (cancelReason) updateData.cancellationReason = cancelReason;
+      }
+      if (currentUser.role !== Role.RESIDENT && !ticket.firstResponseAt && status !== ticket.status) {
+        updateData.firstResponseAt = now;
+      }
 
       // Thu hồi phân công về PENDING -> xóa sạch technicianId cũ để không còn quyền truy cập dư thừa
       if (ticket.status === TicketStatus.ASSIGNED && status === TicketStatus.PENDING) {
@@ -346,6 +506,7 @@ export async function updateTicketStatusHandler(req: Request, res: Response) {
       if (ticket.status === TicketStatus.CLOSED && status === TicketStatus.IN_PROGRESS) {
         updateData.rating = null;
         updateData.ratingComment = null;
+        updateData.closedAt = null;
       }
 
       if (completedMediaUrl) {
@@ -383,45 +544,101 @@ export async function updateTicketStatusHandler(req: Request, res: Response) {
         }
       }
 
-      return updatedTicket;
+      if (ticket.status !== status) {
+        const isReopen = ticket.status === TicketStatus.CLOSED && status === TicketStatus.IN_PROGRESS;
+        const isCancel = status === TicketStatus.CANCELLED;
+        await recordTicketHistory(tx, {
+          ticketId,
+          actorUserId: currentUser.id,
+          eventType: isReopen ? 'TICKET_REOPENED' : isCancel ? 'TICKET_CANCELLED' : 'STATUS_CHANGED',
+          fromStatus: ticket.status,
+          toStatus: status as TicketStatus,
+          content: isReopen
+            ? 'Mở lại phiếu đã đóng để xử lý tiếp.'
+            : isCancel
+              ? `Phiếu đã chuyển sang trạng thái Đã hủy.${updateData.cancellationReason ? ` Lý do: ${updateData.cancellationReason}` : ''}`
+              : `Chuyển trạng thái từ ${TICKET_STATUS_VI[ticket.status] || ticket.status} sang ${TICKET_STATUS_VI[status] || status}.`,
+          isInternal: false,
+        });
+
+        await writeAuditLog(
+          {
+            ...buildAuditContextFromRequest(req),
+            action: isReopen ? 'TICKET_REOPEN' : isCancel ? 'TICKET_CANCELLED' : 'TICKET_STATUS_UPDATE',
+            entityType: 'Ticket',
+            entityId: ticketId,
+            severity: isReopen || isCancel ? AuditSeverity.WARNING : AuditSeverity.INFO,
+            beforeData: { status: ticket.status, technicianId: ticket.technicianId, ...(isReopen ? { rating: ticket.rating } : {}) },
+            afterData: { status: updatedTicket.status, technicianId: updatedTicket.technicianId, ...(isReopen ? { rating: null } : {}) },
+          },
+          tx
+        );
+
+        // Nếu phiếu PAID_REPAIR chuyển từ COMPLETED -> CLOSED, tự lập hóa đơn sửa chữa PENDING_APPROVAL (idempotent)
+        if (
+          ticket.ticketType === TicketType.PAID_REPAIR &&
+          ticket.status === TicketStatus.COMPLETED &&
+          status === TicketStatus.CLOSED
+        ) {
+          await createRepairInvoiceFromAcceptedQuoteTx(tx, {
+            ticketId,
+            actorUserId: currentUser.id,
+            auditCtx: buildAuditContextFromRequest(req),
+          });
+        }
+      }
+
+      return { ticket: updatedTicket, changed: true };
     });
 
-    try {
-      const roomLabel = updated.room?.roomNumber ? `Phòng ${updated.room.roomNumber}` : 'Khu vực chung';
-      const updatedIso = updated.updatedAt ? new Date(updated.updatedAt).toISOString() : new Date().toISOString();
-      const statusLabel = TICKET_STATUS_VI[status] || status;
-      emitActivityEvent(
-        {
-          staffAll: true,
-          userIds: [updated.residentId, ...(updated.technicianId ? [updated.technicianId] : [])],
-        },
-        {
-          id: `ticket-${updated.id}-${updatedIso}`,
-          type: 'TICKET_UPDATED',
-          title: `Cập nhật phiếu #${updated.id}: ${String(updated.title || updated.category || '').slice(0, 55)}`,
-          description: `${roomLabel} · ${statusLabel}`,
-          detail: `${roomLabel} · Trạng thái: ${statusLabel}`,
-          createdAt: updatedIso,
-          actorUserId: currentUser.id,
-          targetPathByRole: {
-            ADMIN: '/dashboard',
-            BQL: '/tickets/dispatch',
-            TECHNICIAN: '/technician/tasks',
-            RESIDENT: '/resident/tickets',
+    if (updated.changed) {
+      try {
+        const t = updated.ticket;
+        const roomLabel = t.room?.roomNumber ? `Phòng ${t.room.roomNumber}` : 'Khu vực chung';
+        const updatedIso = t.updatedAt ? new Date(t.updatedAt).toISOString() : new Date().toISOString();
+        const statusLabel = TICKET_STATUS_VI[status] || status;
+        emitActivityEvent(
+          {
+            staffAll: true,
+            userIds: [t.residentId, ...(t.technicianId ? [t.technicianId] : [])],
           },
-        }
-      );
-    } catch {
-      // Non-blocking activity emission
+          {
+            id: `ticket-${t.id}-${updatedIso}`,
+            type: 'TICKET_UPDATED',
+            title: `Cập nhật phiếu #${t.id}: ${String(t.title || t.category || '').slice(0, 55)}`,
+            description: `${roomLabel} · ${statusLabel}`,
+            detail: `${roomLabel} · Trạng thái: ${statusLabel}`,
+            createdAt: updatedIso,
+            actorUserId: currentUser.id,
+            targetPathByRole: {
+              ADMIN: '/tickets',
+              STAFF: '/tickets',
+              RESIDENT: '/resident/tickets',
+              BQT: '/tickets',
+            },
+          }
+        );
+      } catch {
+        // Non-blocking activity emission
+      }
     }
 
-    res.json({ success: true, data: updated, message: `Cập nhật trạng thái thành công: ${status}` });
+    res.json({
+      success: true,
+      data: attachSlaInfo(projectResidentPiiForViewer(updated.ticket, currentUser)),
+      message: updated.changed ? `Cập nhật trạng thái thành công: ${status}` : `Trạng thái hiện tại không đổi: ${status}`,
+    });
   } catch (error: any) {
     if (error.message?.startsWith('FORBIDDEN:')) {
       return res.status(403).json({ success: false, data: null, message: error.message.replace(/^[A-Z0-9_]+:\s*/, '') });
     }
-    if (error.message?.startsWith('ASSET_CLAIM_FAILED:')) {
-      return res.status(409).json({ success: false, data: null, message: error.message.replace(/^[A-Z0-9_]+:\s*/, '') });
+    if (error.message?.startsWith('ASSET_CLAIM_FAILED:') || error.message?.startsWith('QUOTE_ACCEPTANCE_REQUIRED:')) {
+      return res.status(409).json({
+        success: false,
+        data: null,
+        code: error.message.startsWith('QUOTE_ACCEPTANCE_REQUIRED:') ? 'QUOTE_ACCEPTANCE_REQUIRED' : undefined,
+        message: error.message.replace(/^[A-Z0-9_]+:\s*/, ''),
+      });
     }
     if (error.message?.startsWith('NOT_FOUND:')) {
       return res.status(404).json({ success: false, data: null, message: error.message.replace(/^[A-Z0-9_]+:\s*/, '') });
@@ -467,17 +684,20 @@ export async function addTicketMaterialsHandler(req: Request, res: Response) {
         throw new Error('NOT_FOUND: Không tìm thấy phiếu sự cố.');
       }
 
-      // 1. Phân quyền: Chỉ thợ được chỉ định hoặc Ban quản lý mới được kê khai vật tư
-      if (currentUser.role === Role.TECHNICIAN && ticket.technicianId !== currentUser.id) {
+      // 1. Phân quyền: Bắt buộc có quyền workorders.materials và (nếu không phải điều phối viên) phải là thợ được phân công
+      if (!hasRequestPermission(currentUser, 'workorders.materials')) {
+        throw new Error('FORBIDDEN: Bạn không có quyền kê khai vật tư thay thế (cần quyền workorders.materials).');
+      }
+      if (currentUser.role === Role.RESIDENT || currentUser.role === Role.BQT) {
+        throw new Error('FORBIDDEN: Bạn không có quyền kê khai vật tư kỹ thuật.');
+      }
+      if (!hasRequestPermission(currentUser, 'tickets.assign') && ticket.technicianId !== currentUser.id) {
         throw new Error('FORBIDDEN: Bạn không được chỉ định phụ trách phiếu này nên không thể kê khai vật tư.');
       }
-      if (currentUser.role === Role.RESIDENT) {
-        throw new Error('FORBIDDEN: Cư dân không có quyền kê khai vật tư kỹ thuật.');
-      }
 
-      // 2. Trạng thái: Chỉ được kê khai khi đang sửa hoặc mới xong chưa đóng
-      if (ticket.status === TicketStatus.CLOSED) {
-        throw new Error('LOCKED: Phiếu đã nghiệm thu đóng hoàn tất (CLOSED). Danh mục vật tư đã bị khóa và không thể chỉnh sửa.');
+      // 2. Trạng thái: Chỉ được kê khai khi đang sửa hoặc mới xong chưa đóng/hủy
+      if (ticket.status === TicketStatus.CLOSED || ticket.status === TicketStatus.CANCELLED) {
+        throw new Error(`LOCKED: Phiếu đã kết thúc (${ticket.status}). Danh mục vật tư đã bị khóa và không thể chỉnh sửa.`);
       }
       if (ticket.status !== TicketStatus.IN_PROGRESS && ticket.status !== TicketStatus.COMPLETED) {
         throw new Error(`INVALID_STATUS: Chỉ có thể kê khai vật tư khi phiếu đang ở trạng thái [IN_PROGRESS] hoặc [COMPLETED] (Hiện tại: ${ticket.status}).`);

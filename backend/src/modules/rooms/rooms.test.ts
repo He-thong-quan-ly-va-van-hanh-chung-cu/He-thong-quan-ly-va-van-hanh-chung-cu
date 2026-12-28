@@ -6,7 +6,7 @@
 
 import express from 'express';
 import jwt from 'jsonwebtoken';
-import { Role, RoomStatus } from '@prisma/client';
+import { Role, StaffDepartment, RoomStatus } from '@prisma/client';
 import roomsRouter from './rooms.controller';
 import rootRouter from '../../app.module';
 import {
@@ -16,6 +16,8 @@ import {
   validateRoomIdParam,
 } from './rooms.validator';
 import prisma from '../../database/prisma';
+import { installUnitTestRbacStubs, signMockSessionJwt } from '../../test/mock-rbac';
+installUnitTestRbacStubs(prisma);
 import { getJwtSecret } from '../../common/middleware/auth';
 
 const rootApp = express();
@@ -64,7 +66,7 @@ function invokeRootApp(options: {
     const headers: Record<string, string> = { ...(options.headers || {}) };
     if (options.user) {
       const secret = getJwtSecret();
-      const token = jwt.sign(options.user, secret, { expiresIn: '1h', algorithm: 'HS256' });
+      const token = signMockSessionJwt(options.user, secret, { expiresIn: '1h', algorithm: 'HS256' });
       headers['authorization'] = `Bearer ${token}`;
     }
 
@@ -154,7 +156,7 @@ function invokeRoomsRouter(options: {
     const headers: Record<string, string> = { ...(options.headers || {}) };
     if (options.user) {
       const secret = getJwtSecret();
-      const token = jwt.sign(options.user, secret, { expiresIn: '1h', algorithm: 'HS256' });
+      const token = signMockSessionJwt(options.user, secret, { expiresIn: '1h', algorithm: 'HS256' });
       headers['authorization'] = `Bearer ${token}`;
     }
 
@@ -313,6 +315,7 @@ async function runRoomsTests() {
   const originalFindUnique = prisma.room.findUnique;
   const originalUpdate = prisma.room.update;
   const originalUserCount = prisma.user.count;
+  const originalUserFindMany = prisma.user.findMany;
   const originalUserFindUnique = prisma.user.findUnique;
   const originalTransaction = (prisma as any).$transaction;
   const originalQueryRaw = (prisma as any).$queryRaw;
@@ -431,8 +434,8 @@ async function runRoomsTests() {
     (prisma.user as any).findUnique = async (args: any) => {
       const id = args?.where?.id;
       if (id === 1) return { id: 1, role: Role.ADMIN, username: 'admin1', fullName: 'Admin', roomId: null, isApproved: true };
-      if (id === 2) return { id: 2, role: Role.BQL, username: 'bql1', fullName: 'BQL', roomId: null, isApproved: true };
-      if (id === 3) return { id: 3, role: Role.TECHNICIAN, username: 'tech1', fullName: 'Tech', roomId: null, isApproved: true };
+      if (id === 2) return { id: 2, role: Role.STAFF, department: StaffDepartment.RECEPTION, username: 'bql1', fullName: 'BQL', roomId: null, isApproved: true };
+      if (id === 3) return { id: 3, role: Role.STAFF, department: StaffDepartment.TECHNICAL, username: 'tech1', fullName: 'Tech', roomId: null, isApproved: true };
       if (id === 10) return { id: 10, role: Role.RESIDENT, username: 'res10', fullName: 'Resident', roomId: 1, isApproved: true };
       return null;
     };
@@ -443,6 +446,21 @@ async function runRoomsTests() {
       if (roomId === 2) return 0;
       if (roomId === 3) return 1;
       return 0;
+    };
+
+    (prisma.user as any).findMany = async (args: any) => {
+      const where = args?.where || {};
+      const roomIds = Array.isArray(where.roomId?.in)
+        ? where.roomId.in
+        : typeof where.roomId === 'number'
+          ? [where.roomId]
+          : [];
+      const rows: Array<{ id: number; roomId: number }> = [];
+      for (const rid of roomIds) {
+        if (rid === 1) rows.push({ id: 101, roomId: 1 }, { id: 102, roomId: 1 });
+        if (rid === 3) rows.push({ id: 103, roomId: 3 });
+      }
+      return rows;
     };
 
     // -------------------------------------------------------------------------
@@ -457,7 +475,7 @@ async function runRoomsTests() {
     const techGet = await invokeRoomsRouter({
       method: 'GET',
       url: '/',
-      user: { id: 3, role: Role.TECHNICIAN },
+      user: { id: 3, role: Role.STAFF, department: StaffDepartment.TECHNICAL },
     });
     assert(techGet.statusCode === 403, 'GET /api/rooms chặn Thợ kỹ thuật (403 Forbidden)');
 
@@ -471,7 +489,7 @@ async function runRoomsTests() {
     const bqlGet = await invokeRoomsRouter({
       method: 'GET',
       url: '/',
-      user: { id: 2, role: Role.BQL },
+      user: { id: 2, role: Role.STAFF, department: StaffDepartment.RECEPTION },
     });
     assert(bqlGet.statusCode === 200, 'GET /api/rooms cho phép BQL (200 OK)');
 
@@ -493,7 +511,7 @@ async function runRoomsTests() {
     const techPost = await invokeRoomsRouter({
       method: 'POST',
       url: '/',
-      user: { id: 3, role: Role.TECHNICIAN },
+      user: { id: 3, role: Role.STAFF, department: StaffDepartment.TECHNICAL },
       body: { roomNumber: '201', floor: 2, area: 80.0 },
     });
     assert(techPost.statusCode === 403, 'POST /api/rooms chặn Thợ kỹ thuật (403 Forbidden)');
@@ -518,7 +536,7 @@ async function runRoomsTests() {
     const techPut = await invokeRoomsRouter({
       method: 'PUT',
       url: '/1',
-      user: { id: 3, role: Role.TECHNICIAN },
+      user: { id: 3, role: Role.STAFF, department: StaffDepartment.TECHNICAL },
       body: { area: 85.0 },
       params: { id: '1' },
     });
@@ -541,7 +559,7 @@ async function runRoomsTests() {
     const listRes = await invokeRoomsRouter({
       method: 'GET',
       url: '/',
-      user: { id: 2, role: Role.BQL },
+      user: { id: 2, role: Role.STAFF, department: StaffDepartment.RECEPTION },
     });
     assert(listRes.statusCode === 200, 'Lấy danh mục căn hộ thành công (200 OK)');
     assert(Array.isArray(listRes.body?.data), 'Response data là một mảng danh sách căn hộ');
@@ -553,7 +571,7 @@ async function runRoomsTests() {
     const invalidQueryRes = await invokeRoomsRouter({
       method: 'GET',
       url: '/?page=-1',
-      user: { id: 2, role: Role.BQL },
+      user: { id: 2, role: Role.STAFF, department: StaffDepartment.RECEPTION },
     });
     assert(invalidQueryRes.statusCode === 400, 'Query không hợp lệ trả về 400 Bad Request');
 
@@ -565,10 +583,10 @@ async function runRoomsTests() {
     const createSuccess = await invokeRoomsRouter({
       method: 'POST',
       url: '/',
-      user: { id: 1, role: Role.ADMIN },
+      user: { id: 2, role: Role.STAFF, department: StaffDepartment.RECEPTION },
       body: { roomNumber: '201', floor: 2, area: 80.0, users: ['hacked'] }, // Chống mass assignment
     });
-    assert(createSuccess.statusCode === 201, 'ADMIN tạo căn hộ mới thành công (201 Created)');
+    assert(createSuccess.statusCode === 201, 'STAFF/RECEPTION tạo căn hộ mới thành công (201 Created)');
     assert(createSuccess.body?.data?.roomNumber === '201', 'Trả về đúng số phòng vừa tạo');
     assert(createSuccess.body?.data?.status === RoomStatus.VACANT, 'Mặc định trạng thái là VACANT');
     assert(createSuccess.body?.data?.residentCount === 0, 'Căn hộ mới tạo có residentCount = 0');
@@ -577,7 +595,7 @@ async function runRoomsTests() {
     const createBql = await invokeRoomsRouter({
       method: 'POST',
       url: '/',
-      user: { id: 2, role: Role.BQL },
+      user: { id: 2, role: Role.STAFF, department: StaffDepartment.RECEPTION },
       body: { roomNumber: '202', floor: 2, area: 75.0, status: 'MAINTENANCE' },
     });
     assert(createBql.statusCode === 201, 'BQL tạo căn hộ với trạng thái khởi tạo MAINTENANCE thành công');
@@ -586,7 +604,7 @@ async function runRoomsTests() {
     const createOccupied = await invokeRoomsRouter({
       method: 'POST',
       url: '/',
-      user: { id: 1, role: Role.ADMIN },
+      user: { id: 2, role: Role.STAFF, department: StaffDepartment.RECEPTION },
       body: { roomNumber: '203', floor: 2, area: 75.0, status: 'OCCUPIED' },
     });
     assert(createOccupied.statusCode === 400, 'Chặn tạo căn hộ mới với trạng thái OCCUPIED (400 Bad Request)');
@@ -595,7 +613,7 @@ async function runRoomsTests() {
     const duplicatePreCheck = await invokeRoomsRouter({
       method: 'POST',
       url: '/',
-      user: { id: 1, role: Role.ADMIN },
+      user: { id: 2, role: Role.STAFF, department: StaffDepartment.RECEPTION },
       body: { roomNumber: '101', floor: 1, area: 75.0 }, // 101 đã tồn tại
     });
     assert(duplicatePreCheck.statusCode === 409, 'Trùng số phòng (Pre-check) trả về 409 Conflict');
@@ -604,7 +622,7 @@ async function runRoomsTests() {
     const duplicateP2002 = await invokeRoomsRouter({
       method: 'POST',
       url: '/',
-      user: { id: 1, role: Role.ADMIN },
+      user: { id: 2, role: Role.STAFF, department: StaffDepartment.RECEPTION },
       body: { roomNumber: 'duplicate_P2002', floor: 1, area: 75.0 },
     });
     assert(duplicateP2002.statusCode === 409, 'Bắt lỗi Prisma P2002 unique constraint trả về 409 Conflict');
@@ -613,7 +631,7 @@ async function runRoomsTests() {
     const genericDbError = await invokeRoomsRouter({
       method: 'POST',
       url: '/',
-      user: { id: 1, role: Role.ADMIN },
+      user: { id: 2, role: Role.STAFF, department: StaffDepartment.RECEPTION },
       body: { roomNumber: 'db_error', floor: 1, area: 75.0 },
     });
     assert(genericDbError.statusCode === 500, 'Lỗi database khác trả về 500 Internal Server Error (không nhầm 409)');
@@ -627,7 +645,7 @@ async function runRoomsTests() {
     const updateNormal = await invokeRoomsRouter({
       method: 'PUT',
       url: '/2',
-      user: { id: 2, role: Role.BQL },
+      user: { id: 2, role: Role.STAFF, department: StaffDepartment.RECEPTION },
       body: { area: 70.0, floor: 1 },
       params: { id: '2' },
     });
@@ -637,7 +655,7 @@ async function runRoomsTests() {
     const updateNotFound = await invokeRoomsRouter({
       method: 'PUT',
       url: '/9999',
-      user: { id: 1, role: Role.ADMIN },
+      user: { id: 2, role: Role.STAFF, department: StaffDepartment.RECEPTION },
       body: { area: 70.0 },
       params: { id: '9999' },
     });
@@ -647,7 +665,7 @@ async function runRoomsTests() {
     const updateDuplicateNumber = await invokeRoomsRouter({
       method: 'PUT',
       url: '/2', // Phòng 2 muốn đổi số phòng sang '101' vốn của phòng 1
-      user: { id: 1, role: Role.ADMIN },
+      user: { id: 2, role: Role.STAFF, department: StaffDepartment.RECEPTION },
       body: { roomNumber: '101' },
       params: { id: '2' },
     });
@@ -657,7 +675,7 @@ async function runRoomsTests() {
     const guardVacantFail = await invokeRoomsRouter({
       method: 'PUT',
       url: '/1',
-      user: { id: 2, role: Role.BQL },
+      user: { id: 2, role: Role.STAFF, department: StaffDepartment.RECEPTION },
       body: { status: 'VACANT' },
       params: { id: '1' },
     });
@@ -671,7 +689,7 @@ async function runRoomsTests() {
     const guardOccupiedFail = await invokeRoomsRouter({
       method: 'PUT',
       url: '/2',
-      user: { id: 2, role: Role.BQL },
+      user: { id: 2, role: Role.STAFF, department: StaffDepartment.RECEPTION },
       body: { status: 'OCCUPIED' },
       params: { id: '2' },
     });
@@ -681,7 +699,7 @@ async function runRoomsTests() {
     const guardMaintSuccess = await invokeRoomsRouter({
       method: 'PUT',
       url: '/1',
-      user: { id: 1, role: Role.ADMIN },
+      user: { id: 2, role: Role.STAFF, department: StaffDepartment.RECEPTION },
       body: { status: 'MAINTENANCE' },
       params: { id: '1' },
     });
@@ -706,14 +724,14 @@ async function runRoomsTests() {
     const rootTech = await invokeRootApp({
       method: 'GET',
       url: '/api/rooms',
-      user: { id: 3, role: Role.TECHNICIAN },
+      user: { id: 3, role: Role.STAFF, department: StaffDepartment.TECHNICAL },
     });
     assert(rootTech.statusCode === 403, 'Root App: GET /api/rooms với role TECHNICIAN nhận HTTP 403 Forbidden');
 
     const rootBql = await invokeRootApp({
       method: 'GET',
       url: '/api/rooms',
-      user: { id: 2, role: Role.BQL },
+      user: { id: 2, role: Role.STAFF, department: StaffDepartment.RECEPTION },
     });
     assert(rootBql.statusCode === 200, 'Root App: GET /api/rooms với role BQL nhận HTTP 200 OK');
     assert(Array.isArray(rootBql.body?.data), 'Root App: Trả về danh sách căn hộ');
@@ -721,15 +739,15 @@ async function runRoomsTests() {
     const rootAdminPost = await invokeRootApp({
       method: 'POST',
       url: '/api/rooms',
-      user: { id: 1, role: Role.ADMIN },
+      user: { id: 2, role: Role.STAFF, department: StaffDepartment.RECEPTION },
       body: { roomNumber: '301', floor: 3, area: 90.0 },
     });
-    assert(rootAdminPost.statusCode === 201, 'Root App: POST /api/rooms với role ADMIN nhận HTTP 201 Created');
+    assert(rootAdminPost.statusCode === 201, 'Root App: POST /api/rooms với STAFF/RECEPTION nhận HTTP 201 Created');
 
     const rootBqlPut = await invokeRootApp({
       method: 'PUT',
       url: '/api/rooms/2',
-      user: { id: 2, role: Role.BQL },
+      user: { id: 2, role: Role.STAFF, department: StaffDepartment.RECEPTION },
       body: { area: 72.0 },
     });
     assert(rootBqlPut.statusCode === 200, 'Root App: PUT /api/rooms/:id với role BQL nhận HTTP 200 OK');
@@ -740,6 +758,7 @@ async function runRoomsTests() {
     prisma.room.findUnique = originalFindUnique;
     prisma.room.update = originalUpdate;
     prisma.user.count = originalUserCount;
+    prisma.user.findMany = originalUserFindMany;
     prisma.user.findUnique = originalUserFindUnique;
     (prisma as any).$transaction = originalTransaction;
     (prisma as any).$queryRaw = originalQueryRaw;

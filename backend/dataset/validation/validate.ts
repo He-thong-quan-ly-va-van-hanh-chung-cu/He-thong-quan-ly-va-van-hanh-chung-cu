@@ -6,7 +6,7 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
-import { PrismaClient, Prisma, Role } from '@prisma/client';
+import { PrismaClient, Prisma, Role, StaffDepartment } from '@prisma/client';
 import { DATASET_CONFIG } from '../config/dataset.config';
 import { generateEntireDataset, sanitizeDatabaseUrl } from '../seed/index';
 import { DEFAULT_DEMO_PASSWORD, hashPasswordSync } from '../seed/utils/password';
@@ -277,8 +277,14 @@ export function validateDataset(
   try {
     const usersList = Array.isArray(snapshot?.users) ? snapshot.users : [];
     const adminCount = usersList.filter((u) => u?.role === Role.ADMIN).length;
-    const bqlCount = usersList.filter((u) => u?.role === Role.BQL).length;
-    const techCount = usersList.filter((u) => u?.role === Role.TECHNICIAN).length;
+    const bqlCount = usersList.filter(
+      (u) =>
+        u?.role === Role.STAFF &&
+        (u?.department === StaffDepartment.RECEPTION || u?.department === StaffDepartment.OPERATIONS)
+    ).length;
+    const techCount = usersList.filter(
+      (u) => u?.role === Role.STAFF && u?.department === StaffDepartment.TECHNICAL
+    ).length;
     const residentCount = usersList.filter((u) => u?.role === Role.RESIDENT).length;
 
     modelCounts = {

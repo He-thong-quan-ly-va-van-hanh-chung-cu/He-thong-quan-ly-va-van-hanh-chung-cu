@@ -5,7 +5,7 @@
 // Nguyên tắc: Chạy Safety Guard kiểm tra fail-closed TRƯỚC TIÊN,
 //             tuyệt đối không static import Prisma/Router trước khi Guard hoàn thành.
 // =========================================================================
-import { runSafetyGuard, ResourceTracker } from './integration-setup';
+import { runSafetyGuard, runCleanupSafetyGuard, ResourceTracker } from './integration-setup';
 
 async function main() {
   console.log('\n===================================================================');
@@ -15,7 +15,8 @@ async function main() {
   // BƯỚC 1: CHẠY SAFETY GUARD KIỂM TRA MÔI TRƯỜNG & KẾT NỐI (FAIL-CLOSED)
   console.log('🛡️  BƯỚC 1: Thực thi Safety Guard kiểm tra an toàn kết nối...');
   const prisma = await runSafetyGuard();
-  console.log('✅ Safety Guard xác thực thành công: Đang kết nối tới đúng PostgreSQL test container (apartment_test)!\n');
+  const cleanupPrisma = await runCleanupSafetyGuard();
+  console.log('✅ Safety Guard xác thực thành công: Đang kết nối tới đúng PostgreSQL test container (apartment_test) với runtime role (test_app_user) & cleanup role cô lập (test_cleanup_user)!\n');
 
   const tracker = new ResourceTracker();
   let totalPassed = 0;
@@ -85,6 +86,110 @@ async function main() {
 
     totalPassed += mediaResult.passed;
     totalFailed += mediaResult.failed;
+
+    // BƯỚC 2I: DYNAMIC IMPORT VÀ CHẠY RBAC / SESSIONS / AUDIT LOG / BUILDING CONFIG INTEGRATION TESTS
+    console.log('📦 BƯỚC 2I: Nạp và chạy phân hệ RBAC, Sessions, AuditLog & Settings Integration Tests...');
+    const { runRbacIntegrationTests } = await import('../modules/rbac/rbac.integration.test');
+    const rbacResult = await runRbacIntegrationTests(prisma, tracker);
+
+    totalPassed += rbacResult.passed;
+    totalFailed += rbacResult.failed;
+
+    // BƯỚC 2J: DYNAMIC IMPORT VÀ CHẠY EMERGENCY SOS/FIRE & QUOTE CONCURRENCY INTEGRATION TESTS
+    console.log('📦 BƯỚC 2J: Nạp và chạy phân hệ Emergency SOS/Fire & Ticket Quotes Integration Tests...');
+    const { runEmergencyIntegrationTests } = await import('../modules/emergency/emergency.integration.test');
+    const emergencyResult = await runEmergencyIntegrationTests(prisma, tracker);
+
+    totalPassed += emergencyResult.passed;
+    totalFailed += emergencyResult.failed;
+
+    // BƯỚC 2K: DYNAMIC IMPORT VÀ CHẠY BILLING CORE, FINANCE, TARIFFS, METERS & PHASE 0 INTEGRATION TESTS
+    console.log('📦 BƯỚC 2K: Nạp và chạy phân hệ Finance, Billing Core, Utility Meters & Phase 0 Integration Tests...');
+    const { runFinanceIntegrationTests } = await import('../modules/finance/finance.integration.test');
+    const financeResult = await runFinanceIntegrationTests(prisma, tracker);
+
+    totalPassed += financeResult.passed;
+    totalFailed += financeResult.failed;
+
+    // BƯỚC 2L: DYNAMIC IMPORT VÀ CHẠY APARTMENTS, HOUSEHOLDS, VEHICLES, PARKING & DOCUMENTS (PROMPT 5/10)
+    console.log('📦 BƯỚC 2L: Nạp và chạy phân hệ Apartments, Households, Vehicles, Parking & Documents Integration Tests...');
+    const { runApartmentsLifecycleIntegrationTests } = await import(
+      '../modules/apartments-lifecycle/apartments-lifecycle.integration.test'
+    );
+    const aptResult = await runApartmentsLifecycleIntegrationTests(prisma, tracker);
+
+    totalPassed += aptResult.passed;
+    totalFailed += aptResult.failed;
+
+    // BƯỚC 2M: DYNAMIC IMPORT VÀ CHẠY ASSETS, PM MAINTENANCE, INVENTORY, VENDORS & CONTRACTS (PROMPT 6/10)
+    console.log('📦 BƯỚC 2M: Nạp và chạy phân hệ Assets, Maintenance, Inventory, Vendors & Contracts Integration Tests...');
+    const { runOperationsP6IntegrationTests } = await import(
+      '../modules/operations-p6/operations-p6.integration.test'
+    );
+    const opsResult = await runOperationsP6IntegrationTests(prisma, tracker);
+
+    totalPassed += opsResult.passed;
+    totalFailed += opsResult.failed;
+
+    // BƯỚC 2N: DYNAMIC IMPORT VÀ CHẠY SHIFTS, CHECKLISTS, VISITORS, SECURITY LOGS & JOBS (PROMPT 7/10)
+    console.log('📦 BƯỚC 2N: Nạp và chạy phân hệ Operations P7 (Shifts, Checklists, Visitors, SecurityLogs & Jobs)...');
+    const { runOperationsP7IntegrationTests } = await import(
+      '../modules/operations-p7/operations-p7.integration.test'
+    );
+    const opsP7Result = await runOperationsP7IntegrationTests(prisma, tracker);
+
+    totalPassed += opsP7Result.passed;
+    totalFailed += opsP7Result.failed;
+
+    // BƯỚC 2O: DYNAMIC IMPORT VÀ CHẠY NOTIFICATION CENTER, REALTIME READ SYNC, MEDIA & CLEANUP (PROMPT 8/10)
+    console.log('📦 BƯỚC 2O: Nạp và chạy phân hệ Prompt 8 (NotificationRead, Audience, Cleanup & Indexes)...');
+    const { runPrompt08IntegrationTests } = await import(
+      '../modules/notifications/prompt08.integration.test'
+    );
+    const p8Result = await runPrompt08IntegrationTests(prisma, tracker);
+
+    totalPassed += p8Result.passed;
+    totalFailed += p8Result.failed;
+
+    // BƯỚC 2P: DYNAMIC IMPORT VÀ CHẠY REPORTS, EXPORTS, BQT, MARK-ALL & IDEMPOTENCY LEASE (PROMPT 9/10)
+    console.log('📦 BƯỚC 2P: Nạp và chạy phân hệ Prompt 9 (Reports, Exports, BQT Oversight, Mark-All >5k & Lease)...');
+    const { runPrompt09IntegrationTests } = await import(
+      '../modules/reports/prompt09.integration.test'
+    );
+    const p9Result = await runPrompt09IntegrationTests(prisma, tracker);
+
+    totalPassed += p9Result.passed;
+    totalFailed += p9Result.failed;
+
+    // BƯỚC 2Q: DYNAMIC IMPORT VÀ CHẠY REPORTING PERF & EXPLAIN ANALYZE (PROMPT 10/10)
+    console.log('📦 BƯỚC 2Q: Nạp và chạy kiểm thử hiệu năng Báo cáo (5k Invoices / 10k Payments / 5k Tickets + EXPLAIN)...');
+    const { runReportsPerfIntegrationTests } = await import(
+      '../modules/reports/reports.perf.integration.test'
+    );
+    const perfResult = await runReportsPerfIntegrationTests(prisma, tracker);
+
+    totalPassed += perfResult.passed;
+    totalFailed += perfResult.failed;
+
+    // BƯỚC 2R: DYNAMIC IMPORT VÀ CHẠY EXPENSE CONCURRENCY, BUDGET OVERRIDE RBAC & PAY/VOID ATOMICITY
+    console.log('📦 BƯỚC 2R: Nạp và chạy kiểm thử đồng thời Phiếu chi & Ghi đè Ngân sách...');
+    const { runExpenseConcurrencyIntegrationTests } = await import(
+      '../modules/finance/expense-concurrency.integration.test'
+    );
+    const ecResult = await runExpenseConcurrencyIntegrationTests(prisma, tracker);
+
+    totalPassed += ecResult.passed;
+    totalFailed += ecResult.failed;
+
+    // BƯỚC 2S: DYNAMIC IMPORT VÀ CHẠY ONE-PASS FINAL HARDENING (GROUPS 1–9)
+    console.log('📦 BƯỚC 2S: Nạp và chạy Suite 19/19 (One-Pass Final Hardening)...');
+    const { runOnePassHardeningIntegrationTests } = await import(
+      '../modules/finance/one-pass-hardening.integration.test'
+    );
+    const ophResult = await runOnePassHardeningIntegrationTests(prisma, tracker);
+
+    totalPassed += ophResult.passed;
+    totalFailed += ophResult.failed;
   } catch (testError: any) {
     console.error('❌ Ngoại lệ nghiêm trọng trong quá trình chạy test:', testError);
     totalFailed++;
@@ -92,7 +197,7 @@ async function main() {
     // BƯỚC 3: DỌN DẸP TOÀN BỘ FIXTURE DỮ LIỆU ĐÃ TẠO THEO THỨ TỰ KHÓA NGOẠI
     console.log('🧹 BƯỚC 3: Thực hiện dọn dẹp dữ liệu fixtures (Cleanup)...');
     try {
-      const cleanupSummary = await tracker.cleanup(prisma);
+      const cleanupSummary = await tracker.cleanup(prisma, cleanupPrisma);
       console.log(
         `✅ Cleanup hoàn tất: Đã xóa an toàn ${cleanupSummary.cleanedPayments} Payments, ${cleanupSummary.cleanedInvoices} Invoices, ${cleanupSummary.cleanedMediaAssets} MediaAssets, ${cleanupSummary.cleanedTickets} Tickets, ${cleanupSummary.cleanedFeedbacks} Feedbacks, ${cleanupSummary.cleanedNotifications} Notifications, ${cleanupSummary.cleanedUsers} Users, và ${cleanupSummary.cleanedRooms} Rooms do test tạo ra.`
       );
@@ -101,9 +206,14 @@ async function main() {
       totalFailed++;
     }
 
-    // Đóng kết nối Prisma
+    // Đóng kết nối Prisma (runtime & cleanup cô lập)
     try {
       await prisma.$disconnect();
+    } catch {
+      // Bỏ qua lỗi đóng kết nối
+    }
+    try {
+      await cleanupPrisma.$disconnect();
     } catch {
       // Bỏ qua lỗi đóng kết nối
     }

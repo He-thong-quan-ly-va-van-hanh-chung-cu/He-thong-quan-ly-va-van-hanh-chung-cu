@@ -3,6 +3,8 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   formatRelativeTimeVi,
   getActivityTypeLabel,
+  getNotificationPriorityMeta,
+  isSafeInternalTargetPath,
 } from '../utils/activityNotifications';
 import { useActivityNotifications } from '../utils/useActivityNotifications';
 
@@ -23,13 +25,37 @@ export const NotificationsCenterPage: React.FC = () => {
   } = useActivityNotifications(50);
 
   const [selectedId, setSelectedId] = useState<string>(urlSelectedId);
+  const [readFilter, setReadFilter] = useState<'ALL' | 'UNREAD' | 'READ'>('ALL');
+  const [priorityFilter, setPriorityFilter] = useState<string>('ALL');
+  const [entityFilter, setEntityFilter] = useState<string>('ALL');
 
-  // Đồng bộ lựa chọn khi URL ?selected=... thay đổi hoặc khi dữ liệu tải xong
+  const entityTypes = useMemo(() => {
+    const set = new Set<string>();
+    items.forEach((it) => {
+      if (it.entityType) set.add(it.entityType);
+    });
+    return Array.from(set).sort();
+  }, [items]);
+
+  const filteredItems = useMemo(() => {
+    return items.filter((item) => {
+      if (readFilter === 'UNREAD' && !isUnread(item)) return false;
+      if (readFilter === 'READ' && isUnread(item)) return false;
+      if (priorityFilter !== 'ALL' && String(item.priority || 'NORMAL').toUpperCase() !== priorityFilter) {
+        return false;
+      }
+      if (entityFilter !== 'ALL' && (item.entityType || 'Notification') !== entityFilter) {
+        return false;
+      }
+      return true;
+    });
+  }, [entityFilter, isUnread, items, priorityFilter, readFilter]);
+
   useEffect(() => {
-    if (items.length === 0) return;
+    if (filteredItems.length === 0) return;
 
     if (urlSelectedId) {
-      const matched = items.find((item) => item.id === urlSelectedId);
+      const matched = filteredItems.find((item) => item.id === urlSelectedId);
       if (matched) {
         setSelectedId(matched.id);
         if (markedUrlIdRef.current !== matched.id) {
@@ -41,17 +67,17 @@ export const NotificationsCenterPage: React.FC = () => {
     }
 
     setSelectedId((prev) => {
-      if (prev && items.some((item) => item.id === prev)) {
+      if (prev && filteredItems.some((item) => item.id === prev)) {
         return prev;
       }
-      return items[0].id;
+      return filteredItems[0].id;
     });
-  }, [items, markAsRead, urlSelectedId]);
+  }, [filteredItems, markAsRead, urlSelectedId]);
 
   const selectedItem = useMemo(() => {
-    if (items.length === 0) return null;
-    return items.find((item) => item.id === selectedId) ?? items[0];
-  }, [items, selectedId]);
+    if (filteredItems.length === 0) return null;
+    return filteredItems.find((item) => item.id === selectedId) ?? filteredItems[0];
+  }, [filteredItems, selectedId]);
 
   const handleSelectItem = (itemId: string) => {
     setSelectedId(itemId);
@@ -61,15 +87,16 @@ export const NotificationsCenterPage: React.FC = () => {
   };
 
   const canNavigateTarget = Boolean(
-    selectedItem?.targetPath && selectedItem.targetPath !== '/notifications'
+    selectedItem?.targetPath &&
+      selectedItem.targetPath !== '/notifications' &&
+      isSafeInternalTargetPath(selectedItem.targetPath)
   );
 
   return (
     <div className="space-y-4">
-      {/* Tiêu đề trang */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Thông báo</h1>
+          <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Trung tâm Thông báo</h1>
           {unreadCount > 0 && (
             <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-100 text-rose-700">
               {unreadCount} chưa đọc
@@ -77,7 +104,7 @@ export const NotificationsCenterPage: React.FC = () => {
           )}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {unreadCount > 0 && (
             <button
               type="button"
@@ -100,21 +127,65 @@ export const NotificationsCenterPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Khung 2 cột kiểu Moodle Notifications */}
+      {/* Bộ lọc server-synced */}
+      <div className="bg-white rounded-xl border border-slate-200 p-3 flex flex-wrap items-center gap-2.5">
+        <div className="inline-flex rounded-lg border border-slate-200 overflow-hidden text-xs font-semibold">
+          {(['ALL', 'UNREAD', 'READ'] as const).map((tab) => (
+            <button
+              key={tab}
+              type="button"
+              onClick={() => setReadFilter(tab)}
+              className={`px-3 py-1.5 transition ${
+                readFilter === tab ? 'bg-sky-600 text-white' : 'bg-white text-slate-600 hover:bg-slate-50'
+              }`}
+            >
+              {tab === 'ALL' ? 'Tất cả' : tab === 'UNREAD' ? 'Chưa đọc' : 'Đã đọc'}
+            </button>
+          ))}
+        </div>
+
+        <select
+          aria-label="Lọc theo mức độ ưu tiên"
+          value={priorityFilter}
+          onChange={(e) => setPriorityFilter(e.target.value)}
+          className="text-xs font-medium rounded-lg border border-slate-200 px-2.5 py-1.5 bg-white text-slate-700"
+        >
+          <option value="ALL">Mọi mức ưu tiên</option>
+          <option value="URGENT">Khẩn cấp</option>
+          <option value="HIGH">Cao</option>
+          <option value="NORMAL">Bình thường</option>
+          <option value="LOW">Thấp</option>
+        </select>
+
+        <select
+          aria-label="Lọc theo phân hệ"
+          value={entityFilter}
+          onChange={(e) => setEntityFilter(e.target.value)}
+          className="text-xs font-medium rounded-lg border border-slate-200 px-2.5 py-1.5 bg-white text-slate-700"
+        >
+          <option value="ALL">Mọi phân hệ</option>
+          {entityTypes.map((et) => (
+            <option key={et} value={et}>
+              {et}
+            </option>
+          ))}
+        </select>
+      </div>
+
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden grid grid-cols-1 md:grid-cols-[320px_1fr] lg:grid-cols-[360px_1fr] min-h-[540px]">
-        {/* Cột trái: Danh sách thông báo */}
         <aside
           aria-label="Danh sách thông báo"
           className="border-b md:border-b-0 md:border-r border-slate-200 max-h-[360px] md:max-h-[680px] overflow-y-auto divide-y divide-slate-200"
         >
-          {loading && items.length === 0 ? (
+          {loading && filteredItems.length === 0 ? (
             <div className="p-6 text-center text-sm text-slate-500">Đang tải thông báo...</div>
-          ) : items.length === 0 ? (
-            <div className="p-6 text-center text-sm text-slate-500">Chưa có thông báo nào.</div>
+          ) : filteredItems.length === 0 ? (
+            <div className="p-6 text-center text-sm text-slate-500">Không có thông báo phù hợp bộ lọc.</div>
           ) : (
-            items.map((item) => {
+            filteredItems.map((item) => {
               const isSelected = selectedItem?.id === item.id;
               const unread = isUnread(item);
+              const prio = getNotificationPriorityMeta(item.priority);
               return (
                 <button
                   key={item.id}
@@ -125,27 +196,36 @@ export const NotificationsCenterPage: React.FC = () => {
                     isSelected
                       ? 'bg-sky-600 text-white'
                       : unread
-                      ? 'bg-sky-50/50 border-l-4 border-l-sky-500 text-slate-900 hover:bg-sky-50'
-                      : 'bg-white text-slate-800 hover:bg-slate-50'
+                        ? 'bg-sky-50/50 border-l-4 border-l-sky-500 text-slate-900 hover:bg-sky-50'
+                        : 'bg-white text-slate-800 hover:bg-slate-50'
                   }`}
                 >
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <span
+                      className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                        isSelected ? 'bg-white/20 text-white' : prio.className
+                      }`}
+                    >
+                      {prio.label}
+                    </span>
+                    <span
+                      className={`text-[11px] font-medium ${
+                        isSelected ? 'text-sky-100' : 'text-slate-500'
+                      }`}
+                    >
+                      {formatRelativeTimeVi(item.createdAt)}
+                    </span>
+                  </div>
                   <div
                     className={`text-[13px] leading-snug line-clamp-2 ${
                       isSelected
                         ? 'font-semibold text-white'
                         : unread
-                        ? 'font-bold text-slate-900'
-                        : 'font-medium text-slate-800'
+                          ? 'font-bold text-slate-900'
+                          : 'font-medium text-slate-800'
                     }`}
                   >
                     {item.title}
-                  </div>
-                  <div
-                    className={`text-[11px] mt-1 font-medium ${
-                      isSelected ? 'text-sky-100' : 'text-slate-500'
-                    }`}
-                  >
-                    {formatRelativeTimeVi(item.createdAt)}
                   </div>
                 </button>
               );
@@ -153,7 +233,6 @@ export const NotificationsCenterPage: React.FC = () => {
           )}
         </aside>
 
-        {/* Cột phải: Chi tiết thông báo */}
         <section aria-label="Chi tiết thông báo" className="flex flex-col min-w-0 bg-white">
           {!selectedItem ? (
             <div className="flex-1 flex items-center justify-center p-10 text-sm text-slate-500">
@@ -161,7 +240,6 @@ export const NotificationsCenterPage: React.FC = () => {
             </div>
           ) : (
             <>
-              {/* Khung tiêu đề bên phải + nút Đi tới */}
               <div className="px-6 py-4 border-b border-slate-200 flex items-start justify-between gap-4 bg-white">
                 <div className="min-w-0">
                   <h2 className="text-lg font-semibold text-slate-900 leading-snug">
@@ -171,6 +249,9 @@ export const NotificationsCenterPage: React.FC = () => {
                     {formatRelativeTimeVi(selectedItem.createdAt)}
                     {selectedItem.createdAt && (
                       <span> · {new Date(selectedItem.createdAt).toLocaleString('vi-VN')}</span>
+                    )}
+                    {selectedItem.readAt && (
+                      <span> · Đã đọc lúc {new Date(selectedItem.readAt).toLocaleString('vi-VN')}</span>
                     )}
                   </div>
                 </div>
@@ -189,22 +270,30 @@ export const NotificationsCenterPage: React.FC = () => {
                 )}
               </div>
 
-              {/* Nội dung chi tiết thông báo */}
               <div className="p-6 flex-1 space-y-4 text-sm text-slate-700 leading-relaxed">
-                <div>
+                <div className="flex flex-wrap items-center gap-2">
                   <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-700 border border-slate-200">
                     {getActivityTypeLabel(selectedItem.type)}
                   </span>
+                  <span
+                    className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold ${
+                      getNotificationPriorityMeta(selectedItem.priority).className
+                    }`}
+                  >
+                    Mức ưu tiên: {getNotificationPriorityMeta(selectedItem.priority).label}
+                  </span>
+                  {selectedItem.entityType && (
+                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-50 text-slate-600 border border-slate-200">
+                      Phân hệ: {selectedItem.entityType}
+                    </span>
+                  )}
                 </div>
 
                 {selectedItem.description && (
-                  <p className="text-[15px] font-medium text-slate-800 whitespace-pre-wrap">
-                    {selectedItem.description}
-                  </p>
+                  <p className="font-medium text-slate-900">{selectedItem.description}</p>
                 )}
-
-                {selectedItem.detail && selectedItem.detail.trim() !== selectedItem.description.trim() && (
-                  <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-sm text-slate-700 whitespace-pre-wrap">
+                {selectedItem.detail && (
+                  <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-slate-800 whitespace-pre-wrap">
                     {selectedItem.detail}
                   </div>
                 )}

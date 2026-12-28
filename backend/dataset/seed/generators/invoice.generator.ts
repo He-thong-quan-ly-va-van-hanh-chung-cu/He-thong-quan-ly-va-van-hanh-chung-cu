@@ -4,7 +4,7 @@
 // Đặc tả: Sinh 400-600 Invoice, tính toán bằng Prisma.Decimal, unique [roomId, month]
 // =========================================================================
 
-import { InvoiceStatus, Prisma } from '@prisma/client';
+import { InvoiceKind, InvoiceStatus, InvoiceWorkflowStatus, Prisma } from '@prisma/client';
 import { DATASET_CONFIG } from '../../config/dataset.config';
 import { PRNG } from '../utils/random';
 import { toDecimal } from '../utils/decimal';
@@ -15,10 +15,16 @@ export interface GeneratedInvoice {
   id: number;
   roomId: number;
   month: string;
+  invoiceKind: InvoiceKind;
+  workflowStatus: InvoiceWorkflowStatus;
+  billingCycleKey: string;
   managementFee: Prisma.Decimal;
   parkingFee: Prisma.Decimal;
   waterFee: Prisma.Decimal;
+  electricFee: Prisma.Decimal;
+  repairFee: Prisma.Decimal;
   otherFee: Prisma.Decimal;
+  adjustmentTotal: Prisma.Decimal;
   totalAmount: Prisma.Decimal;
   paidAmount: Prisma.Decimal;
   dueDate: Date | null;
@@ -231,15 +237,25 @@ export function generateInvoicesAndPayments(
       ) * 1000;
       const waterFee = new Prisma.Decimal(waterVal).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
 
-      // 4. Tiền điện (lưu cột otherFee)
-      const otherVal = prng.nextInt(
+      // 4. Tiền điện (đã tách riêng cột electricFee, không dùng nhầm otherFee)
+      const electricVal = prng.nextInt(
         DATASET_CONFIG.FINANCIAL.OTHER_FEE_MIN / 1000,
         DATASET_CONFIG.FINANCIAL.OTHER_FEE_MAX / 1000
       ) * 1000;
-      const otherFee = new Prisma.Decimal(otherVal).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+      const electricFee = new Prisma.Decimal(electricVal).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+      const repairFee = toDecimal(0);
+      const otherFee = toDecimal(0);
+      const adjustmentTotal = toDecimal(0);
 
-      // 5. Tổng tiền = 4 khoản phí
-      const totalAmount = managementFee.plus(parkingFee).plus(waterFee).plus(otherFee).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+      // 5. Tổng tiền = 6 khoản phí + điều chỉnh
+      const totalAmount = managementFee
+        .plus(parkingFee)
+        .plus(waterFee)
+        .plus(electricFee)
+        .plus(repairFee)
+        .plus(otherFee)
+        .plus(adjustmentTotal)
+        .toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
 
       // Edge Case: Kiểm tra giới hạn PostgreSQL DECIMAL(12,2) bằng Prisma.Decimal chính xác
       if (totalAmount.greaterThan(MAX_DECIMAL_12_2)) {
@@ -252,10 +268,16 @@ export function generateInvoicesAndPayments(
         id: invoiceIdCounter++,
         roomId: room.id,
         month,
+        invoiceKind: InvoiceKind.MONTHLY,
+        workflowStatus: InvoiceWorkflowStatus.ISSUED,
+        billingCycleKey: `room_${room.id}_${month}`,
         managementFee,
         parkingFee,
         waterFee,
+        electricFee,
+        repairFee,
         otherFee,
+        adjustmentTotal,
         totalAmount,
         paidAmount: toDecimal(0), // Sẽ được cập nhật chính xác tuyệt đối qua generatePayments()
         dueDate: invoiceDueDate,

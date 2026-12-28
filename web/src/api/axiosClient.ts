@@ -87,6 +87,19 @@ export const axiosClient = axios.create({
 
 axiosClient.interceptors.request.use(
   (config) => {
+    const method = String(config.method || 'GET').toUpperCase();
+    if (
+      typeof navigator !== 'undefined' &&
+      navigator.onLine === false &&
+      method !== 'GET' &&
+      method !== 'HEAD'
+    ) {
+      return Promise.reject({
+        code: 'ERR_OFFLINE',
+        status: 0,
+        message: 'Thiết bị đang ngoại tuyến. Không thể thực hiện thao tác khi mất kết nối máy chủ.',
+      });
+    }
     const processed = applyRequestAuth(config as unknown as RequestAuthStampedConfig);
     attachSessionAbortSignal(processed);
     return processed as unknown as InternalAxiosRequestConfig;

@@ -11,11 +11,11 @@
 
 import express from 'express';
 import jwt from 'jsonwebtoken';
-import { Role } from '@prisma/client';
+import { Role, StaffDepartment } from '@prisma/client';
 import rootRouter from '../../app.module';
 import { hashPassword, comparePassword } from '../../common/utils/security';
 import { getJwtSecret } from '../../common/middleware/auth';
-import { ResourceTracker } from '../../test/integration-setup';
+import { createTestSessionToken, ResourceTracker } from '../../test/integration-setup';
 
 interface TestResult {
   name: string;
@@ -164,18 +164,8 @@ export async function runUsersIntegrationTests(
 
   const secret = getJwtSecret();
 
-  function makeToken(user: { id: number; role: Role; username: string; fullName: string; roomId?: number | null }): string {
-    return jwt.sign(
-      {
-        id: user.id,
-        role: user.role,
-        username: user.username,
-        fullName: user.fullName,
-        roomId: user.roomId || null,
-      },
-      secret,
-      { expiresIn: '1h', algorithm: 'HS256' }
-    );
+  async function makeToken(user: { id: number; role: Role; department?: StaffDepartment | null; username: string; fullName: string; roomId?: number | null }): Promise<string> {
+    return createTestSessionToken(prisma, user, secret, '1h');
   }
 
   try {
@@ -220,40 +210,43 @@ export async function runUsersIntegrationTests(
       },
     });
     tracker.trackUser(adminUser.id);
-    adminToken = makeToken(adminUser);
+    adminToken = await makeToken(adminUser);
 
     bqlUser = await prisma.user.create({
       data: {
         username: `bql_${RUN_KEY}`,
         password: defaultPasswordHash,
         fullName: 'Ban Quản Lý Test',
-        role: Role.BQL,
+        role: Role.STAFF,
+        department: StaffDepartment.RECEPTION,
         isApproved: true,
         roomId: null,
       },
     });
     tracker.trackUser(bqlUser.id);
-    bqlToken = makeToken(bqlUser);
+    bqlToken = await makeToken(bqlUser);
 
     techUser1 = await prisma.user.create({
       data: {
         username: `tch1_${RUN_KEY}`,
         password: defaultPasswordHash,
         fullName: 'Thợ Kỹ Thuật 1',
-        role: Role.TECHNICIAN,
+        role: Role.STAFF,
+        department: StaffDepartment.TECHNICAL,
         isApproved: true,
         roomId: null,
       },
     });
     tracker.trackUser(techUser1.id);
-    techToken = makeToken(techUser1);
+    techToken = await makeToken(techUser1);
 
     techUser2 = await prisma.user.create({
       data: {
         username: `tch2_${RUN_KEY}`,
         password: defaultPasswordHash,
         fullName: 'Thợ Kỹ Thuật 2',
-        role: Role.TECHNICIAN,
+        role: Role.STAFF,
+        department: StaffDepartment.TECHNICAL,
         isApproved: true,
         roomId: null,
       },
@@ -271,7 +264,7 @@ export async function runUsersIntegrationTests(
       },
     });
     tracker.trackUser(residentApproved.id);
-    residentToken = makeToken(residentApproved);
+    residentToken = await makeToken(residentApproved);
 
     residentPending1 = await prisma.user.create({
       data: {
@@ -341,13 +334,14 @@ export async function runUsersIntegrationTests(
       method: 'GET',
       url: '/api/admin/users',
       token: adminToken,
-      query: { role: Role.TECHNICIAN },
+      query: { role: Role.STAFF, department: StaffDepartment.TECHNICAL },
     });
-    assert(techFilterRes.statusCode === 200, 'TC-USR-02: Lọc danh sách theo role=TECHNICIAN thành công (HTTP 200 OK)');
+    assert(techFilterRes.statusCode === 200, 'TC-USR-02: Lọc danh sách theo role=STAFF&department=TECHNICAL thành công (HTTP 200 OK)');
     const techUsersOnly = techFilterRes.body?.data || [];
     assert(
-      techUsersOnly.length >= 2 && techUsersOnly.every((u: any) => u.role === Role.TECHNICIAN),
-      'TC-USR-02: Bộ lọc role tác động thực tế đến CSDL: Mọi tài khoản trả về đều có role TECHNICIAN'
+      techUsersOnly.length >= 2 &&
+        techUsersOnly.every((u: any) => u.role === Role.STAFF && u.department === StaffDepartment.TECHNICAL),
+      'TC-USR-02: Bộ lọc role/department tác động thực tế đến CSDL'
     );
 
     // TC-USR-03: Phân trang page & limit tác động thực tế đến PostgreSQL
@@ -379,8 +373,9 @@ export async function runUsersIntegrationTests(
     assert(bqlGetUsersRes.statusCode === 200, 'TC-USR-04: BQL truy cập GET /api/admin/users thành công (HTTP 200 OK)');
     const bqlViewedUsers = bqlGetUsersRes.body?.data || [];
     assert(
-      bqlViewedUsers.length >= 2 && bqlViewedUsers.every((u: any) => u.role === Role.TECHNICIAN),
-      'TC-USR-04: LEAST PRIVILEGE: BQL bị ép chặt chẽ chỉ xem TECHNICIAN, phớt lờ query role=ADMIN'
+      bqlViewedUsers.length >= 2 &&
+        bqlViewedUsers.every((u: any) => u.role === Role.STAFF && u.department === StaffDepartment.TECHNICAL),
+      'TC-USR-04: LEAST PRIVILEGE: STAFF/RECEPTION chỉ xem STAFF/TECHNICAL, phớt lờ query role=ADMIN'
     );
 
     // -----------------------------------------------------------------------
@@ -401,13 +396,14 @@ export async function runUsersIntegrationTests(
         username: newBqlUsername,
         password: newBqlPassword,
         fullName: 'BQL Mới Tạo',
-        role: Role.BQL,
+        role: Role.STAFF,
+        department: StaffDepartment.RECEPTION,
         phone: '0901234567',
         email: newBqlEmail,
       },
     });
     assert(createBqlRes.statusCode === 201, 'TC-USR-05: Admin tạo tài khoản BQL thành công (HTTP 201 Created)');
-    assert(createBqlRes.body?.data?.role === Role.BQL, 'TC-USR-05: Đúng vai trò BQL');
+    assert(createBqlRes.body?.data?.role === Role.STAFF, 'TC-USR-05: Đúng vai trò STAFF/RECEPTION');
     assert(createBqlRes.body?.data?.isApproved === true, 'TC-USR-05: Nhân viên nội bộ do Admin tạo được kích hoạt isApproved=true ngay');
     assert(createBqlRes.body?.data?.password === undefined, 'TC-USR-05: BẢO MẬT: Response tạo nhân viên KHÔNG chứa password hay hash');
 
@@ -431,7 +427,8 @@ export async function runUsersIntegrationTests(
         username: newTechUsername,
         password: 'TechPassword123!',
         fullName: 'Thợ Mới Tạo',
-        role: Role.TECHNICIAN,
+        role: Role.STAFF,
+        department: StaffDepartment.TECHNICAL,
       },
     });
     assert(createTechRes.statusCode === 201, 'TC-USR-06: Admin tạo tài khoản TECHNICIAN thành công (HTTP 201 Created)');
@@ -439,7 +436,7 @@ export async function runUsersIntegrationTests(
     if (createdTechId) tracker.trackUser(createdTechId);
 
     const dbTechUser = await prisma.user.findUnique({ where: { id: createdTechId } });
-    assert(dbTechUser?.role === Role.TECHNICIAN, 'TC-USR-06: CSDL PostgreSQL ghi nhận bền vững đúng vai trò TECHNICIAN');
+    assert(dbTechUser?.role === Role.STAFF && dbTechUser?.department === StaffDepartment.TECHNICAL, 'TC-USR-06: CSDL PostgreSQL ghi nhận bền vững đúng vai trò STAFF/TECHNICAL');
 
     // TC-USR-07: Chống trùng lặp Unique Constraints (P2002)
     const duplicateUsernameRes = await invokeUsersApi({
@@ -450,12 +447,14 @@ export async function runUsersIntegrationTests(
         username: newBqlUsername, // Trùng username vừa tạo
         password: 'AnotherPassword123!',
         fullName: 'Trùng Username',
-        role: Role.TECHNICIAN,
+        role: Role.STAFF,
+        department: StaffDepartment.TECHNICAL,
       },
     });
     assert(duplicateUsernameRes.statusCode === 409, 'TC-USR-07: Trùng username trả về HTTP 409 Conflict an toàn (Bắt lỗi P2002)');
     assert(
-      duplicateUsernameRes.body?.message?.includes('Tên đăng nhập đã tồn tại'),
+      duplicateUsernameRes.body?.message?.includes('Tên đăng nhập hoặc email đã tồn tại') ||
+        duplicateUsernameRes.body?.message?.includes('Tên đăng nhập đã tồn tại'),
       'TC-USR-07: Thông báo lỗi trùng tên đăng nhập rõ ràng'
     );
 
@@ -467,7 +466,8 @@ export async function runUsersIntegrationTests(
         username: `unique_${RUN_KEY}`,
         password: 'AnotherPassword123!',
         fullName: 'Trùng Email',
-        role: Role.TECHNICIAN,
+        role: Role.STAFF,
+        department: StaffDepartment.TECHNICAL,
         email: newBqlEmail, // Trùng email vừa tạo
       },
     });
@@ -512,7 +512,8 @@ export async function runUsersIntegrationTests(
         username: 'ab', // Quá ngắn
         password: '123', // Quá yếu
         fullName: '',
-        role: Role.TECHNICIAN,
+        role: Role.STAFF,
+        department: StaffDepartment.TECHNICAL,
       },
     });
     assert(weakPayloadRes.statusCode === 400, 'TC-USR-08: Chặn payload không hợp lệ (username ngắn, password yếu) (HTTP 400 Bad Request)');
@@ -629,13 +630,20 @@ export async function runUsersIntegrationTests(
     assert(dbApprovedResident1?.roomId === testRoom2.id, 'TC-USR-13: CHỐNG MASS ASSIGNMENT: roomId của cư dân không bị thay đổi');
     assert(dbApprovedResident1?.password === defaultPasswordHash, 'TC-USR-13: CHỐNG MASS ASSIGNMENT: password của cư dân không bị ghi đè');
 
-    // TC-USR-14: Admin duyệt cư dân qua Compatibility Alias: PUT /api/admin/users/:id/approve
-    const aliasApproveRes = await invokeUsersApi({
+    // TC-USR-14: BQL (RECEPTION) duyệt cư dân qua Compatibility Alias; ADMIN mặc định thiếu residents.approve bị 403
+    const adminAliasBlocked = await invokeUsersApi({
       method: 'PUT',
       url: `/api/admin/users/${residentPending2.id}/approve`,
       token: adminToken,
     });
-    assert(aliasApproveRes.statusCode === 200, 'TC-USR-14: Admin duyệt cư dân thành công qua Compatibility Alias (HTTP 200 OK)');
+    assert(adminAliasBlocked.statusCode === 403, 'TC-USR-14: ADMIN mặc định (thiếu residents.approve) bị chặn 403 qua Alias');
+
+    const aliasApproveRes = await invokeUsersApi({
+      method: 'PUT',
+      url: `/api/admin/users/${residentPending2.id}/approve`,
+      token: bqlToken,
+    });
+    assert(aliasApproveRes.statusCode === 200, 'TC-USR-14: BQL (RECEPTION) duyệt cư dân thành công qua Compatibility Alias (HTTP 200 OK)');
     const dbApprovedResident2 = await prisma.user.findUnique({ where: { id: residentPending2.id } });
     assert(dbApprovedResident2?.isApproved === true, 'TC-USR-14: CSDL PostgreSQL xác nhận cư dân duyệt qua Alias được cập nhật isApproved = true');
     assert(

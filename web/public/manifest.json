@@ -1,0 +1,32 @@
+{
+  "name": "Hệ Thống Quản Lý Và Vận Hành Chung Cư",
+  "short_name": "QL Chung Cư",
+  "description": "Cổng thông tin quản lý, vận hành và dịch vụ cư dân chung cư (chỉ cache static shell an toàn, không lưu dữ liệu nhạy cảm offline).",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "theme_color": "#0f172a",
+  "background_color": "#f8fafc",
+  "lang": "vi",
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

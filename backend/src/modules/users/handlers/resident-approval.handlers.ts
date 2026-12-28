@@ -1,9 +1,11 @@
 import { Request, Response } from 'express';
-import { Role, RoomStatus } from '@prisma/client';
+import { AuditSeverity, Role, RoomStatus } from '@prisma/client';
 import prisma from '../../../database/prisma';
 import { sanitizeForLog } from '../../../common/middleware/error-handler';
 import { validateUserIdParam } from '../users.validator';
 import { disconnectUserSockets } from '../../notifications/notifications.socket';
+import { buildAuditContextFromRequest, writeAuditLog } from '../../audit/audit.service';
+import { recomputeRoomOccupancyTx } from '../../rooms/rooms.occupancy.service';
 
 // =========================================================================
 // SERVICE FUNCTION CHUNG CHO THAO TÁC DUYỆT TÀI KHOẢN CƯ DÂN
@@ -68,11 +70,15 @@ export async function approveResidentHandler(req: Request, res: Response) {
 
       const currentRoom = await tx.room.findUnique({
         where: { id: user.roomId },
-        select: { id: true, status: true },
+        select: { id: true, status: true, isArchived: true },
       });
 
       if (!currentRoom) {
         throw new Error('ROOM_NOT_FOUND');
+      }
+
+      if (currentRoom.isArchived) {
+        throw new Error('ROOM_ARCHIVED');
       }
 
       if (currentRoom.status === RoomStatus.MAINTENANCE) {
@@ -113,16 +119,24 @@ export async function approveResidentHandler(req: Request, res: Response) {
         },
       });
 
-      // 4. Nếu căn hộ đang là VACANT, cập nhật thành OCCUPIED khi cư dân đầu tiên được duyệt
-      if (currentRoom.status === RoomStatus.VACANT) {
-        await tx.room.update({
-          where: { id: user.roomId },
-          data: { status: RoomStatus.OCCUPIED },
-        });
-        if (updated.room) {
-          updated.room.status = RoomStatus.OCCUPIED;
-        }
+      // 4. Đồng bộ trạng thái phòng qua shared occupancy service
+      const occ = await recomputeRoomOccupancyTx(tx, user.roomId, { alreadyLocked: true });
+      if (occ && updated.room) {
+        updated.room.status = occ.status;
       }
+
+      await writeAuditLog(
+        {
+          ...buildAuditContextFromRequest(req),
+          action: 'RESIDENT_APPROVE',
+          entityType: 'User',
+          entityId: userId,
+          severity: AuditSeverity.INFO,
+          beforeData: { isApproved: false, roomId: user.roomId },
+          afterData: { isApproved: true, roomId: updated.roomId },
+        },
+        tx
+      );
 
       return {
         idempotent: false,
@@ -192,6 +206,14 @@ export async function approveResidentHandler(req: Request, res: Response) {
         success: false,
         data: null,
         message: 'Không tìm thấy căn hộ tương ứng với cư dân.',
+      });
+    }
+
+    if (error?.message === 'ROOM_ARCHIVED') {
+      return res.status(409).json({
+        success: false,
+        data: null,
+        message: 'Không thể phê duyệt cư dân vào căn hộ đã lưu trữ.',
       });
     }
 
@@ -307,32 +329,32 @@ export async function revokeResidentApprovalHandler(req: Request, res: Response)
         },
       });
 
-      if (user.roomId) {
-        const remainingApproved = await tx.user.count({
-          where: {
-            roomId: user.roomId,
-            role: Role.RESIDENT,
-            isApproved: true,
-            id: { not: userId },
-          },
+      if (typeof (tx as any)?.userSession?.updateMany === 'function') {
+        await tx.userSession.updateMany({
+          where: { userId, revokedAt: null },
+          data: { revokedAt: new Date(), revokeReason: 'APPROVAL_REVOKED' },
         });
+      }
 
-        if (remainingApproved === 0) {
-          const roomRecord = await tx.room.findUnique({
-            where: { id: user.roomId },
-            select: { id: true, status: true },
-          });
-          if (roomRecord && roomRecord.status !== RoomStatus.MAINTENANCE) {
-            await tx.room.update({
-              where: { id: user.roomId },
-              data: { status: RoomStatus.VACANT },
-            });
-            if (updated.room) {
-              updated.room.status = RoomStatus.VACANT;
-            }
-          }
+      if (user.roomId) {
+        const occ = await recomputeRoomOccupancyTx(tx, user.roomId, { alreadyLocked: true });
+        if (occ && updated.room) {
+          updated.room.status = occ.status;
         }
       }
+
+      await writeAuditLog(
+        {
+          ...buildAuditContextFromRequest(req),
+          action: 'RESIDENT_REVOKE',
+          entityType: 'User',
+          entityId: userId,
+          severity: AuditSeverity.WARNING,
+          beforeData: { isApproved: true, roomId: user.roomId },
+          afterData: { isApproved: false, roomId: updated.roomId },
+        },
+        tx
+      );
 
       return { idempotent: false, data: updated };
     });

@@ -4,8 +4,16 @@
 // Đặc tả: Milestone 10 — Kiểm toán người phát thông báo và mục tiêu phòng
 // =========================================================================
 
-import { Role } from '@prisma/client';
+import { Role, StaffDepartment } from '@prisma/client';
 import { CheckResult, DatasetSnapshot } from './types';
+
+function isAnnouncementAuthor(u: { role: Role; department?: StaffDepartment | null }): boolean {
+  return (
+    u.role === Role.ADMIN ||
+    (u.role === Role.STAFF &&
+      (u.department === StaffDepartment.RECEPTION || u.department === StaffDepartment.OPERATIONS))
+  );
+}
 
 export { CheckResult };
 
@@ -50,23 +58,22 @@ export function validateNotificationIntegrity(snapshot: DatasetSnapshot): CheckR
       const author = userMap.get(n.authorId);
       if (!author) {
         errors.push(`Thông báo #${n.id} tham chiếu authorId ${n.authorId} không tồn tại.`);
-      } else if (author.role !== Role.ADMIN && author.role !== Role.BQL) {
+      } else if (!isAnnouncementAuthor(author)) {
         errors.push(
-          `Thông báo #${n.id} có tác giả #${author.id} mang vai trò ${author.role} (không phải ADMIN hoặc BQL).`
+          `Thông báo #${n.id} có tác giả #${author.id} mang vai trò ${author.role}/${author.department ?? 'NONE'} (không phải ADMIN hoặc nhân sự BQL RECEPTION/OPERATIONS).`
         );
       }
     }
 
-    // 3. Kiểm tra mục tiêu phòng (targetRoom)
-    // targetRoom = null: gửi toàn chung cư (hợp lệ)
-    // targetRoom = 'TECHNICIAN': gửi riêng Ban Kỹ Thuật (hợp lệ)
-    // targetRoom khác: bắt buộc phải khớp roomNumber thực tế (ví dụ "101", "A-201"), không phải Room.id!
-    if (n.targetRoom !== null && n.targetRoom !== 'TECHNICIAN') {
-      if (!roomNumberSet.has(n.targetRoom)) {
-        errors.push(
-          `Thông báo #${n.id} có targetRoom '${n.targetRoom}' không tồn tại trong danh sách số phòng căn hộ thực tế.`
-        );
-      }
+    // 3. Kiểm tra targetScope & targetRoom (không cho phép magic string TECHNICIAN / INTERNAL_CONTRACTS)
+    if (n.targetRoom === 'TECHNICIAN' || n.targetRoom === 'INTERNAL_CONTRACTS') {
+      errors.push(
+        `Thông báo #${n.id} dùng magic string legacy '${n.targetRoom}' trong targetRoom (phải dùng targetScope).`
+      );
+    } else if (n.targetRoom !== null && !roomNumberSet.has(n.targetRoom)) {
+      errors.push(
+        `Thông báo #${n.id} có targetRoom '${n.targetRoom}' không tồn tại trong danh sách số phòng căn hộ thực tế.`
+      );
     }
   }
 

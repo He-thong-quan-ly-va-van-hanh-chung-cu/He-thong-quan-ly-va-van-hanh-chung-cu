@@ -15,11 +15,11 @@
 
 import express from 'express';
 import jwt from 'jsonwebtoken';
-import { Role } from '@prisma/client';
+import { Role, StaffDepartment } from '@prisma/client';
 import rootRouter from '../../app.module';
 import { hashPassword } from '../../common/utils/security';
 import { getJwtSecret } from '../../common/middleware/auth';
-import { ResourceTracker } from '../../test/integration-setup';
+import { createTestSessionToken, ResourceTracker } from '../../test/integration-setup';
 
 interface TestResult {
   name: string;
@@ -118,19 +118,8 @@ function invokeApi(options: {
   });
 }
 
-function makeToken(user: { id: number; role: Role; username: string; fullName: string; roomId?: number | null }): string {
-  const secret = getJwtSecret();
-  return jwt.sign(
-    {
-      id: user.id,
-      role: user.role,
-      username: user.username,
-      fullName: user.fullName,
-      roomId: user.roomId || null,
-    },
-    secret,
-    { algorithm: 'HS256', expiresIn: '1d' }
-  );
+async function makeToken(prisma: any, user: { id: number; role: Role; department?: StaffDepartment | null; username: string; fullName: string; roomId?: number | null }): Promise<string> {
+  return createTestSessionToken(prisma, user, getJwtSecret(), '1d');
 }
 
 export async function runNotificationsIntegrationTests(
@@ -189,31 +178,33 @@ export async function runNotificationsIntegrationTests(
     },
   });
   tracker.trackUser(adminUser.id);
-  const adminToken = makeToken(adminUser);
+  const adminToken = await makeToken(prisma, adminUser);
 
   const bqlUser = await prisma.user.create({
     data: {
       username: `n_bql_${ts}`,
       password: hashedPassword,
       fullName: 'BQL Test Notifications',
-      role: Role.BQL,
+      role: Role.STAFF,
+      department: StaffDepartment.RECEPTION,
       isApproved: true,
     },
   });
   tracker.trackUser(bqlUser.id);
-  const bqlToken = makeToken(bqlUser);
+  const bqlToken = await makeToken(prisma, bqlUser);
 
   const techUser = await prisma.user.create({
     data: {
       username: `n_tech_${ts}`,
       password: hashedPassword,
       fullName: 'Thợ Test Notifications',
-      role: Role.TECHNICIAN,
+      role: Role.STAFF,
+      department: StaffDepartment.TECHNICAL,
       isApproved: true,
     },
   });
   tracker.trackUser(techUser.id);
-  const techToken = makeToken(techUser);
+  const techToken = await makeToken(prisma, techUser);
 
   const res1User = await prisma.user.create({
     data: {
@@ -226,7 +217,7 @@ export async function runNotificationsIntegrationTests(
     },
   });
   tracker.trackUser(res1User.id);
-  const res1Token = makeToken(res1User);
+  const res1Token = await makeToken(prisma, res1User);
 
   const res2User = await prisma.user.create({
     data: {
@@ -239,7 +230,7 @@ export async function runNotificationsIntegrationTests(
     },
   });
   tracker.trackUser(res2User.id);
-  const res2Token = makeToken(res2User);
+  const res2Token = await makeToken(prisma, res2User);
 
   // -------------------------------------------------------------
   // TEST CASES
@@ -309,9 +300,23 @@ export async function runNotificationsIntegrationTests(
     tracker.trackNotification(targetedNotif2Id);
   });
 
-  // 3b. Tạo thông báo riêng cho Ban Kỹ Thuật
+  // 3b. Tạo thông báo riêng cho Ban Kỹ Thuật bằng targetScope=DEPARTMENT (và chặn magic string cũ)
   let techNotifId: number;
-  await runTest('BQL tạo thông báo riêng cho Ban Kỹ Thuật thành công trên PostgreSQL', async () => {
+  await runTest('BQL tạo thông báo riêng cho Ban Kỹ Thuật (DEPARTMENT:TECHNICAL) và chặn magic string TECHNICIAN', async () => {
+    const legacyRes = await invokeApi({
+      method: 'POST',
+      url: '/api/notifications',
+      token: bqlToken,
+      body: {
+        title: `Legacy tech ${ts}`,
+        content: 'Kiểm tra từ chối magic string cũ.',
+        targetRoom: 'TECHNICIAN',
+      },
+    });
+    if (legacyRes.statusCode !== 400) {
+      throw new Error(`Expected legacy targetRoom='TECHNICIAN' to return 400, got ${legacyRes.statusCode}`);
+    }
+
     const res = await invokeApi({
       method: 'POST',
       url: '/api/notifications',
@@ -319,12 +324,15 @@ export async function runNotificationsIntegrationTests(
       body: {
         title: `Lịch kiểm tra kỹ thuật ${ts}`,
         content: 'Đội kỹ thuật kiểm tra hệ thống bơm nước lúc 8h sáng mai.',
-        targetRoom: 'TECHNICIAN',
+        targetScope: 'DEPARTMENT',
+        targetDepartment: 'TECHNICAL',
       },
     });
 
     if (res.statusCode !== 201) throw new Error(`Expected 201, got ${res.statusCode}: ${JSON.stringify(res.body)}`);
-    if (res.body.data.targetRoom !== 'TECHNICIAN') throw new Error('targetRoom phải là TECHNICIAN');
+    if (res.body.data.targetScope !== 'DEPARTMENT') throw new Error('targetScope phải là DEPARTMENT');
+    if (res.body.data.targetDepartment !== 'TECHNICAL') throw new Error('targetDepartment phải là TECHNICAL');
+    if (res.body.data.targetRoom !== null) throw new Error('targetRoom phải là null');
     if (res.body.data.targetRoomId !== null) throw new Error('targetRoomId phải là null');
 
     techNotifId = res.body.data.id;
@@ -363,11 +371,18 @@ export async function runNotificationsIntegrationTests(
     if (res.statusCode !== 403) throw new Error(`Expected 403, got ${res.statusCode}`);
   });
 
-  // 6. BQL xem danh sách thông báo và nhận được cả thông báo chung lẫn riêng
-  await runTest('BQL xem danh sách thông báo nhận đầy đủ thông báo chung và riêng', async () => {
+  // 6. BQL xem danh sách thông báo quản trị qua view=managed (và cư dân bị 403)
+  await runTest('BQL xem danh sách thông báo qua view=managed (cư dân bị chặn 403)', async () => {
+    const resDenied = await invokeApi({
+      method: 'GET',
+      url: '/api/notifications?view=managed',
+      token: res1Token,
+    });
+    if (resDenied.statusCode !== 403) throw new Error(`Expected RESIDENT view=managed 403, got ${resDenied.statusCode}`);
+
     const res = await invokeApi({
       method: 'GET',
-      url: '/api/notifications?limit=50',
+      url: '/api/notifications?view=managed&limit=50',
       token: bqlToken,
     });
 
@@ -386,7 +401,7 @@ export async function runNotificationsIntegrationTests(
   await runTest('BQL lọc thông báo theo targetRoom phòng 1 chính xác', async () => {
     const res = await invokeApi({
       method: 'GET',
-      url: `/api/notifications?targetRoom=${encodeURIComponent(room1.roomNumber)}`,
+      url: `/api/notifications?view=managed&targetRoom=${encodeURIComponent(room1.roomNumber)}`,
       token: bqlToken,
     });
 
@@ -421,8 +436,8 @@ export async function runNotificationsIntegrationTests(
     if (hasTechNotif) throw new Error('LỖ HỔNG BẢO MẬT: Cư dân 1 nhìn thấy thông báo nội bộ Ban Kỹ Thuật!');
   });
 
-  // 9. DATA ISOLATION: Thợ kỹ thuật chỉ nhận thông báo từ BQL gửi riêng cho Ban Kỹ Thuật
-  await runTest('DATA ISOLATION: Thợ kỹ thuật chỉ nhận thông báo từ BQL gửi riêng cho BKT, không thấy thông báo tòa nhà hoặc căn hộ', async () => {
+  // 9. DATA ISOLATION: Thợ kỹ thuật nhận BUILDING + DEPARTMENT:TECHNICAL, KHÔNG thấy thông báo căn hộ
+  await runTest('DATA ISOLATION: Thợ kỹ thuật nhận BUILDING + DEPARTMENT:TECHNICAL, chặn thông báo căn hộ riêng', async () => {
     const res = await invokeApi({
       method: 'GET',
       url: '/api/notifications?limit=50',
@@ -438,8 +453,9 @@ export async function runNotificationsIntegrationTests(
     const hasTechNotif = items.some((n) => n.id === techNotifId);
 
     if (!hasTechNotif) throw new Error('Thợ kỹ thuật không nhận được thông báo từ BQL gửi cho Ban Kỹ Thuật');
-    if (hasCommon || hasNotif1 || hasNotif2) {
-      throw new Error('LỖ HỔNG BẢO MẬT: Thợ kỹ thuật nhìn thấy thông báo chung tòa nhà hoặc riêng căn hộ của cư dân!');
+    if (!hasCommon) throw new Error('Thợ kỹ thuật phải nhận được thông báo chung BUILDING theo policy thống nhất');
+    if (hasNotif1 || hasNotif2) {
+      throw new Error('LỖ HỔNG BẢO MẬT: Thợ kỹ thuật nhìn thấy thông báo riêng căn hộ của cư dân!');
     }
   });
 

@@ -11,6 +11,12 @@ Tài liệu này cung cấp quy trình chuẩn để một nhà phát triển m�
 - **Docker & Docker Compose**: Docker Desktop (Windows/macOS) hoặc Docker Engine (Linux) đang hoạt động.
 - **Git**: Để quản lý mã nguồn.
 
+> **Cập nhật Prompt 10/10 + Final Logic Hardening (Migration #10 — 13 migrations, 53 bảng, 52 sequences, 62 CHECK constraints, 156 mã quyền):**
+> - **Unit tests (32 suites):** `npm test` (bổ sung `npm run test:client-ip` 14/14, `npm run test:redis-policy` 13/13, `npm run test:bqt` 11/11, `npm run test:owasp` 29/29, `npm run test:smtp` 9/9).
+> - **Integration tests (18 suites PG16 + Redis 7):** Bổ sung Suite 17/17 (`reports.perf.integration.test.ts` — 5k invoices/10k payments/5k tickets + `EXPLAIN ANALYZE`), Suite 18/18 (`expense-concurrency.integration.test.ts` — budget override RBAC, advisory lock monthly/annual, atomic `pay`/`void`/`approve`), `npm run test:redis` (13/13 trên `redis:7-alpine`, `DEF-13`), và real async export worker (`FOR UPDATE SKIP LOCKED`).
+> - **Live & Drill Scripts:** `npm run test:media:live` (13/13 PASS với Cloudinary thật trong `apartment/test`), `npm run test:smtp:live` (`BLOCKED`/`CONFIGURED` khi thiếu SMTP creds), và `backend/scripts/backup/seed-backup-drill.mjs` + `backend/scripts/{backup,restore}/*.sh` (`REQUIRE_NON_EMPTY=true`, xem [BACKUP_RESTORE_RUNBOOK.md](../docs/operations/BACKUP_RESTORE_RUNBOOK.md)).
+> - **CLI Scheduled Jobs (mặc định dry-run):** `npm run job:export-worker`, `npm run job:media-cleanup`, `npm run job:expired-records-cleanup` (gồm cả `ReportExportJob` hết hạn), `npm run job:maintenance`, `npm run job:contract-reminders`. Xem [docs/operations/SCHEDULED_JOBS.md](../docs/operations/SCHEDULED_JOBS.md) và [docs/operations/DEPLOYMENT_RUNBOOK.md](../docs/operations/DEPLOYMENT_RUNBOOK.md).
+
 ---
 
 ## 2. Cài đặt Dependencies & Sinh Prisma Client
@@ -97,7 +103,10 @@ docker compose -f docker-compose.test.yml -p apartment-test ps
 Hệ thống quản lý phiên bản cơ sở dữ liệu qua thư mục chuẩn `src/database/migrations`:
 - `0_init`: Migration đường cơ sở (Baseline) bao gồm 5 Enums, 7 bảng nghiệp vụ (`Room`, `User`, `Ticket`, `Invoice`, `Payment`, `Feedback`, `Notification`), 15 indexes và 9 foreign keys.
 - `20261023000000_add_media_asset`: Migration gia tăng bổ sung bảng `MediaAsset`, các indexes và foreign keys.
-- `20261209000000_hardening_security_idempotency_constraints`: Migration gia cố bảo mật và toàn vẹn dữ liệu — bổ sung `User.isActive`, `User.tokenVersion`, `Feedback.repliedById`, `Notification.targetRoomId`, bảng `IdempotencyRecord` (nâng tổng cộng lên 9 Prisma models), cùng các `CHECK` constraints tài chính/trạng thái ở tầng PostgreSQL.
+- `20261209000000_hardening_security_idempotency_constraints`: Migration gia cố bảo mật và toàn vẹn dữ liệu — bổ sung `User.isActive`, `User.tokenVersion`, `Feedback.repliedById`, `Notification.targetRoomId`, bảng `IdempotencyRecord`, cùng các `CHECK` constraints tài chính/trạng thái ở tầng PostgreSQL.
+- `20261226000000_rbac_staff_org_sessions_audit_config` → `20261228000000_apartments_households_vehicles_documents`: RBAC/Sessions/AuditLog/BuildingConfig (P2), Unified Tickets/Quotes/EmergencyAlert (P3), Billing Core/Finance/Utility Meters (P4), Apartments/Households/Vehicles/Documents (P5).
+- `20261229000000_assets_maintenance_inventory_vendors_contracts`: Migration #5 (Prompt 6) — **9 model mới**, `BuildingConfig.timezone` (`Asia/Ho_Chi_Minh`), `MediaAsset.assetId` (`purpose: 'assets'`), `ExpenseVoucher.{vendorId, contractId}` (**42 bảng, 41 sequences, 47 CHECKs, 125 mã quyền**).
+- `20261230000000_operations_shifts_checklists_visitors_security`: Migration #6 (Prompt 7) — **8 model mới** (`ShiftSchedule`, `ShiftAssignment`, `ChecklistTemplate`, `ChecklistTemplateItem`, `ChecklistRun`, `ChecklistRunItem`, `VisitorLog`, `SecurityLog`), **8 CHECK constraints mới** (**50 bảng, 49 sequences, 55 CHECKs, 150 mã quyền**). Trên CI/test role `test_app_user`, cả **3 bảng append-only** (`AuditLog`, `StockTransaction`, `SecurityLog`) đều bị `REVOKE UPDATE, DELETE, TRUNCATE`; dọn fixture integration test dùng role cô lập `test_cleanup_user` qua `TEST_CLEANUP_DATABASE_URL` (không bao giờ dùng trong HTTP runtime). Xem hướng dẫn chạy scheduled jobs Prompt 6 (`npm run job:maintenance`, `npm run job:contract-reminders`) tại [docs/operations/SCHEDULED_JOBS.md](../docs/operations/SCHEDULED_JOBS.md).
 
 > [!IMPORTANT]
 > **Quy tắc an toàn sống còn:**
@@ -162,7 +171,7 @@ Unit tests không yêu cầu kết nối cơ sở dữ liệu thật (chạy ho�
 cd backend
 npm test
 ```
-*Kỳ vọng:* Toàn bộ các phân hệ (Tickets, Feedback, Invoices, Auth, Users, Rooms, Notifications, Media Upload), Global Error Handler và Test Harnesses đều đạt PASS 100%.
+*Kỳ vọng:* Toàn bộ **18** backend unit suites (gồm Tickets, Feedback, Invoices, Auth, Users, Rooms, Notifications, Media, RBAC, Emergency, Finance, Apartments Lifecycle, Assets, Maintenance, Inventory, Vendors/Contracts, Error Handler, Resource Tracker) đạt PASS 100%.
 
 ---
 

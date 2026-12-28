@@ -4,9 +4,9 @@
 // Mục tiêu: Xác thực luồng cấp chữ ký, phân quyền theo Ticket và liên kết media
 // =========================================================================
 import express from 'express';
-import { Role, TicketStatus } from '@prisma/client';
+import { Role, StaffDepartment, TicketStatus } from '@prisma/client';
 import rootRouter from '../../app.module';
-import { ResourceTracker } from '../../test/integration-setup';
+import { createTestSessionToken, ResourceTracker } from '../../test/integration-setup';
 import { getJwtSecret } from '../../common/middleware/auth';
 import jwt from 'jsonwebtoken';
 import { v2 as cloudinary } from 'cloudinary';
@@ -129,8 +129,8 @@ export async function runMediaIntegrationTests(
   console.log('============================================================\n');
 
   const secret = getJwtSecret();
-  function signToken(payload: { id: number; role: Role; username: string; fullName: string; roomId?: number | null }) {
-    return jwt.sign(payload, secret, { expiresIn: '1h' });
+  async function signToken(payload: { id: number; role: Role; department?: StaffDepartment | null; username: string; fullName: string; roomId?: number | null }) {
+    return createTestSessionToken(prisma, payload, secret, '1h');
   }
 
   // Thiết lập biến môi trường test Cloudinary tạm thời
@@ -186,7 +186,8 @@ export async function runMediaIntegrationTests(
         username: `tech_media_${Date.now()}`,
         password: 'hashed_password_sample',
         fullName: 'Thợ Kỹ Thuật Test',
-        role: Role.TECHNICIAN,
+        role: Role.STAFF,
+      department: StaffDepartment.TECHNICAL,
         isApproved: true,
       },
     });
@@ -198,7 +199,8 @@ export async function runMediaIntegrationTests(
         username: `tech_other_${Date.now()}`,
         password: 'hashed_password_sample',
         fullName: 'Thợ Khác Test',
-        role: Role.TECHNICIAN,
+        role: Role.STAFF,
+      department: StaffDepartment.TECHNICAL,
         isApproved: true,
       },
     });
@@ -218,22 +220,24 @@ export async function runMediaIntegrationTests(
     });
     tracker.trackTicket(testTicket.id);
 
-    const tokenResident1 = signToken({
+    const tokenResident1 = await signToken({
       id: resident1.id,
       role: Role.RESIDENT,
       username: resident1.username,
       fullName: resident1.fullName,
       roomId: testRoom.id,
     });
-    const tokenTechAssigned = signToken({
+    const tokenTechAssigned = await signToken({
       id: techAssigned.id,
-      role: Role.TECHNICIAN,
+      role: Role.STAFF,
+      department: StaffDepartment.TECHNICAL,
       username: techAssigned.username,
       fullName: techAssigned.fullName,
     });
-    const tokenTechOther = signToken({
+    const tokenTechOther = await signToken({
       id: techOther.id,
-      role: Role.TECHNICIAN,
+      role: Role.STAFF,
+      department: StaffDepartment.TECHNICAL,
       username: techOther.username,
       fullName: techOther.fullName,
     });
@@ -445,7 +449,7 @@ export async function runMediaIntegrationTests(
     });
     tracker.trackUser(concurrentUser.id);
 
-    const tokenConcurrentUser = signToken({
+    const tokenConcurrentUser = await signToken({
       id: concurrentUser.id,
       role: Role.RESIDENT,
       username: concurrentUser.username,
@@ -499,10 +503,10 @@ export async function runMediaIntegrationTests(
     if (resConcurrent1.body?.data?.id) tracker.trackTicket(resConcurrent1.body.data.id);
     if (resConcurrent2.body?.data?.id) tracker.trackTicket(resConcurrent2.body.data.id);
 
-    const statusCodes = [resConcurrent1.statusCode, resConcurrent2.statusCode].sort();
+    const statusCodes = [resConcurrent1.statusCode, resConcurrent2.statusCode].sort((a, b) => a - b);
     assertPass(
-      statusCodes[0] === 201 && statusCodes[1] === 409,
-      'CONCURRENCY INVARIANT: Đúng 1 request thành công (201) và 1 request thất bại (409 Conflict)'
+      statusCodes[0] === 201 && (statusCodes[1] === 409 || statusCodes[1] === 403),
+      `CONCURRENCY INVARIANT: Đúng 1 request thành công (201) và 1 request bị chặn (409 Conflict hoặc 403 Forbidden nếu request thắng đã commit trước) [Thực tế: ${resConcurrent1.statusCode}, ${resConcurrent2.statusCode}]`
     );
 
     // Kiểm tra CSDL: Bắt buộc chỉ có duy nhất 1 Ticket được tạo
@@ -551,7 +555,7 @@ export async function runMediaIntegrationTests(
       },
     });
     tracker.trackUser(resResident2.id);
-    const tokenResident2 = signToken({
+    const tokenResident2 = await signToken({
       id: resResident2.id,
       role: Role.RESIDENT,
       username: resResident2.username,

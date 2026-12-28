@@ -1,6 +1,6 @@
-import React, { useMemo } from 'react';
-import { NavLink, useLocation } from 'react-router-dom';
-import { MENU_ITEMS, AppRole, getRoleDisplayName, type MenuItem } from '../../constants/menu';
+import React, { useMemo, useState } from 'react';
+import { NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { AppRole, getMenuItemsForUser, getRoleDisplayName, type MenuItem } from '../../constants/menu';
 import { FEATURE_ACCENT_STYLES, getActorTheme, type FeatureAccent } from '../../constants/theme';
 import { useAuth } from '../../contexts/AuthContext';
 
@@ -11,8 +11,8 @@ export interface SidebarProps {
 
 const ROLE_DOT_CLASS: Record<AppRole, string> = {
   ADMIN: 'bg-rose-400',
-  BQL: 'bg-indigo-400',
-  TECHNICIAN: 'bg-emerald-400',
+  STAFF: 'bg-indigo-400',
+  BQT: 'bg-amber-400',
   RESIDENT: 'bg-sky-400',
 };
 
@@ -20,17 +20,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
   isMobileOpen = false,
   onCloseMobile,
 }) => {
-  const { activeUser, activeRole } = useAuth();
+  const { activeUser, activeRole, isTestMode, logoutActiveSlot, logoutAllSlots } = useAuth();
   const location = useLocation();
+  const navigate = useNavigate();
+  const [loggingOut, setLoggingOut] = useState(false);
+
   const userRole = (activeRole || '') as AppRole;
+  const userDept = activeUser?.department ?? null;
   const isDashboardSubRoute =
-    userRole === 'BQL' &&
+    userRole === 'STAFF' &&
     (location.pathname.startsWith('/tickets/dispatch') || location.pathname.startsWith('/feedback'));
 
-  const accessibleMenu = useMemo(
-    () => MENU_ITEMS.filter((item) => item.roles.includes(userRole)),
-    [userRole]
-  );
+  const accessibleMenu = useMemo(() => getMenuItemsForUser(activeUser), [activeUser]);
 
   const groupedMenu = useMemo(() => {
     const groups: { name: string; items: MenuItem[] }[] = [];
@@ -45,14 +46,32 @@ export const Sidebar: React.FC<SidebarProps> = ({
     return groups;
   }, [accessibleMenu]);
 
-  const actorTheme = getActorTheme(userRole);
-  const roleLabel = getRoleDisplayName(userRole);
+  const actorTheme = getActorTheme(userRole, userDept);
+  const roleLabel = getRoleDisplayName(userRole, userDept);
   const displayName = activeUser?.fullName || activeUser?.username || 'Chưa đăng nhập';
-  const dotClass = ROLE_DOT_CLASS[userRole] || 'bg-slate-400';
+  const dotClass =
+    userRole === 'STAFF' && userDept === 'TECHNICAL'
+      ? 'bg-emerald-400'
+      : ROLE_DOT_CLASS[userRole] || 'bg-slate-400';
+
+  const handleLogout = async () => {
+    if (loggingOut) return;
+    setLoggingOut(true);
+    try {
+      if (isTestMode) {
+        await logoutAllSlots();
+      } else {
+        await logoutActiveSlot();
+      }
+    } finally {
+      setLoggingOut(false);
+      onCloseMobile?.();
+      navigate('/login', { replace: true });
+    }
+  };
 
   return (
     <>
-      {/* 1. Backdrop làm mờ khi mở Drawer trên màn hình di động/tablet (< lg) */}
       {isMobileOpen && (
         <div
           className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm z-40 lg:hidden transition-opacity duration-300"
@@ -61,17 +80,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
         />
       )}
 
-      {/* 2. Container Sidebar (Cố định trên Desktop, Drawer trượt trên Mobile) */}
       <aside
         className={`fixed inset-y-0 left-0 z-50 w-72 lg:static lg:w-64 bg-slate-900 text-slate-100 min-h-screen flex flex-col shrink-0 transition-transform duration-300 ease-in-out shadow-xl lg:shadow-none ${
           isMobileOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
         }`}
       >
-        {/* Thanh màu nhận diện Actor ở đỉnh Sidebar */}
         <div className={`h-1.5 w-full shrink-0 ${actorTheme.sidebarTopAccent}`} />
 
         <div className="flex-1 flex flex-col p-4 min-h-0">
-          {/* Header Sidebar: Hiển thị trực tiếp tên người dùng & vai trò cho cả 4 actor */}
           <div
             className={`flex items-center justify-between mb-5 px-3 py-3 rounded-xl border ${actorTheme.sidebarHeaderBg}`}
           >
@@ -93,13 +109,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold border ${actorTheme.rolePillClass}`}
                   >
                     <span className={`w-1.5 h-1.5 rounded-full ${dotClass}`} aria-hidden="true" />
-                    <span>{roleLabel}</span>
+                    <span className="truncate max-w-[130px]">{roleLabel}</span>
                   </span>
                 </div>
               </div>
             </div>
 
-            {/* Nút đóng trên mobile */}
             <button
               type="button"
               onClick={onCloseMobile}
@@ -112,7 +127,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </button>
           </div>
 
-          {/* Danh sách mục điều hướng được phân nhóm và phân màu rõ ràng */}
           <nav className="flex-1 space-y-4 overflow-y-auto pr-0.5" aria-label="Điều hướng chức năng">
             {groupedMenu.map((group) => (
               <div key={group.name} className="space-y-1">
@@ -145,16 +159,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           return (
                             <>
                               <span className="flex items-center gap-2.5 min-w-0">
-                                {item.badgeIcon && (
-                                  <span
-                                    className={`w-7 h-7 rounded-lg flex items-center justify-center text-sm shrink-0 transition ${
-                                      effectiveActive ? 'bg-white/20 text-white' : accentStyle.navBadgeBg
-                                    }`}
-                                    aria-hidden="true"
-                                  >
-                                    {item.badgeIcon}
-                                  </span>
-                                )}
                                 <span className="truncate">{item.title}</span>
                               </span>
                               <span
@@ -173,6 +177,27 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </div>
             ))}
           </nav>
+
+          {/* Footer: Nút Đăng xuất luôn hiển thị rõ ràng */}
+          <div className="pt-4 mt-4 border-t border-slate-800">
+            <button
+              type="button"
+              onClick={() => void handleLogout()}
+              disabled={loggingOut}
+              data-testid="sidebar-logout-button"
+              className="w-full flex items-center justify-center gap-2 px-3 py-2.5 min-h-[44px] rounded-xl text-sm font-semibold text-rose-200 bg-rose-950/40 hover:bg-rose-900/60 border border-rose-500/30 transition disabled:opacity-60"
+            >
+              <svg className="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth="2"
+                  d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"
+                />
+              </svg>
+              <span>{loggingOut ? 'Đang đăng xuất...' : 'Đăng xuất'}</span>
+            </button>
+          </div>
         </div>
       </aside>
     </>

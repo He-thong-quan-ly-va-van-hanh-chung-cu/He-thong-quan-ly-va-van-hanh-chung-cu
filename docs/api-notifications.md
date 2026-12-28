@@ -1,6 +1,20 @@
 # TÀI LIỆU KỸ THUẬT & HỢP ĐỒNG API: PHÂN HỆ THÔNG BÁO TÒA NHÀ & SOCKET.IO REALTIME
-**Phiên bản:** 1.0 (V1 Baseline)
-**Tương thích:** Backend Express + Socket.IO, Web Portal Cư dân (`web/src/utils/useResidentNotificationSocket.ts`), Web Portal BQL (`web/src/pages/AnnouncementsPage.tsx` — REST API)
+**Phiên bản:** 2.0 (Prompt 8/10 — Server-Side Notification Center & Unified Audience Policy)
+**Tương thích:** Backend Express + Socket.IO, Web Portal (`RealtimeClient` singleton tại `web/src/utils/realtimeClient.ts`, `NotificationBell`, `NotificationsCenterPage`, `TechnicianNotificationsPage`, `ResidentNotificationsPage`, `AnnouncementsPage`)
+
+> **Cập nhật Prompt 8/10:**
+> - **Chính sách đối tượng nhận dùng chung (`notification-audience.policy.ts`):** REST API, Activity Feed, Socket.IO và Contract Reminders đều dùng chung `targetScope` (`BUILDING`, `ROOM`, `DEPARTMENT`, `ROLE`, `USER`, `MULTI`, `UNRESOLVED_LEGACY` fail-closed). **Cấm magic string `'TECHNICIAN'` / `'INTERNAL_CONTRACTS'` khi tạo mới (`400 Bad Request`).**
+> - **Trạng thái đã đọc trên PostgreSQL (`NotificationRead`):** `localStorage` không còn là nguồn sự thật của `unreadCount`. Đồng bộ realtime giữa nhiều tab/trình duyệt qua sự kiện `notification:read` và `notification:read-all` (chỉ phát vào `user:<userId>`).
+> - **Các endpoint mới:**
+>   - `GET /api/notifications?view=inbox|managed&priority=...&readStatus=all|read|unread&entityType=...&targetScope=...` (trả kèm `isRead`, `readAt`, `targetScope`, `priority`, `targetPath`, `audiences`)
+>   - `GET /api/notifications/unread-count` → `{ notificationUnreadCount, activityUnreadCount, unreadCount }`
+>   - `POST /api/notifications/:id/read` (kiểm tra audience theo DB principal, idempotent upsert)
+>   - `POST /api/notifications/read-all` (`before` cutoff ISO, không đánh dấu thông báo tạo sau cutoff)
+>   - `POST /api/notifications/activity/:activityKey/read`
+>   - `POST /api/notifications/activity/read-all`
+>   - `POST /api/notifications/activity/import-read-state` (one-time idempotent import từ key `localStorage` cũ của chính user, tối đa 120 keys)
+> - **Deep-link allowlist:** `targetPath` được kiểm duyệt chặt (chặn URL ngoài, `//`, `javascript:`, `data:`, `..`).
+> - **`DEPARTMENT:TECHNICAL`** chỉ phát tới `dept:TECHNICAL` (không phát tới `staff:all`); **`MULTI` (`INTERNAL_CONTRACTS`)** chỉ phát tới `ADMIN`/`BQT`/`ACCOUNTING`/`OPERATIONS`.
 
 ---
 

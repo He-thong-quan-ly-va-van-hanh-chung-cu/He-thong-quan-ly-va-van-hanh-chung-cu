@@ -6,7 +6,7 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
-import { Role } from '@prisma/client';
+import { Role, StaffDepartment } from '@prisma/client';
 import { DATASET_CONFIG } from '../../config/dataset.config';
 import { PRNG } from '../utils/random';
 import type { GeneratedRoom } from './room.generator';
@@ -142,7 +142,12 @@ export function generateFeedbacks(
   const roomMap = new Map<number, GeneratedRoom>(rooms.map((r) => [r.id, r]));
   const residentsWithRoom = residents.filter((r) => r.roomId !== null && roomMap.has(r.roomId));
   const residentsWithoutRoom = residents.filter((r) => r.roomId === null);
-  const managers = users.filter((u) => u.role === Role.BQL || u.role === Role.ADMIN);
+  const managers = users.filter(
+    (u) =>
+      u.role === Role.ADMIN ||
+      (u.role === Role.STAFF &&
+        (u.department === StaffDepartment.RECEPTION || u.department === StaffDepartment.OPERATIONS))
+  );
 
   // Neo thời gian tham chiếu: Tháng 10 năm 2026
   const BASE_YEAR = 2026;

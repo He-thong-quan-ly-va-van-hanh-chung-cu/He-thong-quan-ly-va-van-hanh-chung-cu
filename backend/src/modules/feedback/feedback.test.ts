@@ -4,13 +4,13 @@
 // Ghi chú: Sử dụng Mock Request/Response và Mock Prisma cho kiểm thử logic/RBAC
 // (Live PostgreSQL integration test sẽ thực hiện khi PostgreSQL database khởi động)
 // =========================================================================
-import { Role } from '@prisma/client';
+import { Role, StaffDepartment } from '@prisma/client';
 import {
   validateFeedbackInput,
   validateReplyInput,
   validateStatusInput,
 } from './feedback.validator';
-import { extractUser, requireAuth, requireRoles } from '../../common/middleware/auth';
+import { extractUser, requireAuth, requirePermissions } from '../../common/middleware/auth';
 import prisma from '../../database/prisma';
 
 let passCount = 0;
@@ -154,31 +154,31 @@ const { req: resReq, res: resRes } = createMockReqRes({
   user: { id: 10, role: Role.RESIDENT, roomId: 101 },
 });
 let replyAuthorized = false;
-requireRoles(Role.ADMIN, Role.BQL)(resReq, resRes, () => { replyAuthorized = true; });
+requirePermissions('feedback.reply')(resReq, resRes, () => { replyAuthorized = true; });
 assert(!replyAuthorized && resRes.statusCode === 403, 'requireRoles chặn Cư dân gọi API phản hồi của BQL (403 Forbidden)');
 
 // 3.3 Thợ kỹ thuật không thể gọi API phản hồi của BQL (403 Forbidden)
 const { req: techReq, res: techRes } = createMockReqRes({
-  user: { id: 20, role: Role.TECHNICIAN },
+  user: { id: 20, role: Role.STAFF, department: StaffDepartment.TECHNICAL },
 });
 let techReplyAuthorized = false;
-requireRoles(Role.ADMIN, Role.BQL)(techReq, techRes, () => { techReplyAuthorized = true; });
+requirePermissions('feedback.reply')(techReq, techRes, () => { techReplyAuthorized = true; });
 assert(!techReplyAuthorized && techRes.statusCode === 403, 'requireRoles chặn Thợ kỹ thuật gọi API phản hồi của BQL (403 Forbidden)');
 
 // 3.4 Chỉ BQL được phép xử lý/trả lời phản ánh; ADMIN (IT Admin) bị chặn (403 Forbidden)
 const { req: bqlReq, res: bqlRes } = createMockReqRes({
-  user: { id: 2, role: Role.BQL },
+  user: { id: 2, role: Role.STAFF, department: StaffDepartment.RECEPTION },
 });
 let bqlAuthorized = false;
-requireRoles(Role.BQL)(bqlReq, bqlRes, () => { bqlAuthorized = true; });
+requirePermissions('feedback.reply')(bqlReq, bqlRes, () => { bqlAuthorized = true; });
 assert(bqlAuthorized && bqlRes.statusCode === 200, 'requireRoles cho phép BQL truy cập API xử lý phản ánh');
 
 const { req: adminReq, res: adminRes } = createMockReqRes({
   user: { id: 1, role: Role.ADMIN },
 });
 let adminAuthorized = false;
-requireRoles(Role.BQL)(adminReq, adminRes, () => { adminAuthorized = true; });
-assert(!adminAuthorized && adminRes.statusCode === 403, 'IT Admin: requireRoles(Role.BQL) chặn ADMIN trả lời/cập nhật phản ánh (403 Forbidden)');
+requirePermissions('feedback.reply')(adminReq, adminRes, () => { adminAuthorized = true; });
+assert(!adminAuthorized && adminRes.statusCode === 403, 'ADMIN ít đặc quyền: requirePermissions chặn ADMIN trả lời/cập nhật phản ánh (403 Forbidden)');
 
 // -------------------------------------------------------------------------
 // 4. KIỂM THỬ LOGIC NGHIỆP VỤ & RECORD-LEVEL ACCESS CONTROL
@@ -186,7 +186,11 @@ assert(!adminAuthorized && adminRes.statusCode === 403, 'IT Admin: requireRoles(
 console.log('\n4. Kiểm thử Logic Nghiệp vụ & Record-Level Access Control:');
 
 // 4.1 Thợ kỹ thuật cố tạo feedback bị từ chối
-const mockTechnicianUser: { id: number; role: Role } = { id: 30, role: Role.TECHNICIAN };
+const mockTechnicianUser: { id: number; role: Role; department?: StaffDepartment } = {
+  id: 30,
+  role: Role.STAFF,
+  department: StaffDepartment.TECHNICAL,
+};
 assert(mockTechnicianUser.role !== Role.RESIDENT, 'Chặn Thợ kỹ thuật tạo phản ánh (chỉ dành cho RESIDENT)');
 
 // 4.2 Chống giả mạo residentId: req.user.id luôn ghi đè body.residentId
@@ -258,7 +262,7 @@ function buildListWhereClause(currentUser: any, query: any) {
   const where: any = {};
   if (currentUser.role === Role.RESIDENT) {
     where.residentId = currentUser.id;
-  } else if (currentUser.role === Role.ADMIN || currentUser.role === Role.BQL) {
+  } else if (currentUser.role === Role.ADMIN || currentUser.role === Role.STAFF) {
     if (query.residentId) where.residentId = Number(query.residentId);
     if (query.roomId) where.roomId = Number(query.roomId);
   }

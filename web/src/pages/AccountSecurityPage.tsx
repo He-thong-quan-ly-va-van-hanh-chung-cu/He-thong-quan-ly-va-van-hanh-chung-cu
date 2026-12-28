@@ -22,10 +22,10 @@ function getRoleBadgeVariant(role: string) {
   switch (role) {
     case 'ADMIN':
       return 'danger' as const;
-    case 'BQL':
+    case 'STAFF':
       return 'primary' as const;
-    case 'TECHNICIAN':
-      return 'success' as const;
+    case 'BQT':
+      return 'warning' as const;
     default:
       return 'neutral' as const;
   }
@@ -44,7 +44,51 @@ interface StaffProfileData {
 
 export const AccountSecurityPage: React.FC = () => {
   const navigate = useNavigate();
-  const { isTestMode, logoutActiveSlot, logoutAllSlots, clearActiveSession } = useAuth();
+  const { isTestMode, activeUser, logoutActiveSlot, logoutAllSlots, clearActiveSession } = useAuth();
+  const [sessions, setSessions] = useState<Array<{
+    sessionId: string;
+    ipAddress?: string | null;
+    userAgent?: string | null;
+    createdAt: string;
+    lastActiveAt?: string | null;
+    isCurrent?: boolean;
+  }>>([]);
+  const [sessionBusy, setSessionBusy] = useState<string | null>(null);
+
+  const loadSessions = useCallback(async () => {
+    try {
+      const res = (await axiosClient.get(API_ENDPOINTS.AUTH.SESSIONS)) as unknown as ApiEnvelope<typeof sessions>;
+      if (isMountedRef.current && Array.isArray(res?.data)) {
+        setSessions(res.data);
+      }
+    } catch {
+      // ignore transient error
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadSessions();
+  }, [loadSessions]);
+
+  const handleRevokeSession = async (sid: string) => {
+    setSessionBusy(sid);
+    try {
+      await axiosClient.delete(API_ENDPOINTS.AUTH.REVOKE_SESSION(sid));
+      await loadSessions();
+    } finally {
+      if (isMountedRef.current) setSessionBusy(null);
+    }
+  };
+
+  const handleRevokeOtherSessions = async () => {
+    setSessionBusy('others');
+    try {
+      await axiosClient.post(API_ENDPOINTS.AUTH.REVOKE_OTHER_SESSIONS, {});
+      await loadSessions();
+    } finally {
+      if (isMountedRef.current) setSessionBusy(null);
+    }
+  };
   const isMountedRef = useRef(true);
   const fetchSeqRef = useRef(0);
   const [loggingOut, setLoggingOut] = useState(false);
@@ -339,6 +383,66 @@ export const AccountSecurityPage: React.FC = () => {
           </div>
         )
       )}
+
+      {activeUser?.mustChangePassword && (
+        <AlertBanner
+          type="warning"
+          message="Bắt buộc đổi mật khẩu: Bạn đang đăng nhập bằng mật khẩu tạm thời. Vui lòng đổi sang mật khẩu mới trước khi sử dụng các chức năng nghiệp vụ."
+        />
+      )}
+
+      <Card className="border-t-4 border-t-indigo-400">
+        <CardHeader>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <CardTitle>Phiên đăng nhập đang hoạt động ({sessions.length})</CardTitle>
+            {sessions.length > 1 && (
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={sessionBusy !== null}
+                onClick={() => void handleRevokeOtherSessions()}
+              >
+                Thu hồi tất cả phiên khác
+              </Button>
+            )}
+          </div>
+        </CardHeader>
+        <CardContent>
+          {sessions.length === 0 ? (
+            <p className="text-xs text-slate-500">Không có dữ liệu phiên đăng nhập.</p>
+          ) : (
+            <ul className="space-y-2">
+              {sessions.map((s) => (
+                <li
+                  key={s.sessionId}
+                  className="p-3 rounded-lg border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-slate-700">{s.sessionId.slice(0, 8)}…</span>
+                      {s.isCurrent && <Badge variant="success">Phiên hiện tại</Badge>}
+                    </div>
+                    <div className="text-slate-500 mt-0.5 truncate max-w-md">
+                      IP: {s.ipAddress || '—'} · {s.userAgent || 'Trình duyệt'} · Tạo lúc{' '}
+                      {new Date(s.createdAt).toLocaleString('vi-VN')}
+                    </div>
+                  </div>
+                  {!s.isCurrent && (
+                    <Button
+                      variant="danger"
+                      size="sm"
+                      disabled={sessionBusy !== null}
+                      onClick={() => void handleRevokeSession(s.sessionId)}
+                    >
+                      Thu hồi
+                    </Button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </CardContent>
+      </Card>
 
       <Card className="border-t-4 border-t-rose-400">
         <CardContent>

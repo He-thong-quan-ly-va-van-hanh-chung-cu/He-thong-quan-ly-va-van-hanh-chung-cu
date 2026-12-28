@@ -1,13 +1,17 @@
 import { Request, Response } from 'express';
 import { Role } from '@prisma/client';
 import prisma from '../../../database/prisma';
+import { hasRequestPermission } from '../../../common/middleware/auth';
 import { sanitizeForLog } from '../../../common/middleware/error-handler';
 import { parsePaginationParams, parsePositiveInt } from '../../../common/utils/validation';
 import {
   TICKET_MEDIA_ASSETS_INCLUDE,
   attachTicketMediaUrls,
   isValidTicketStatus,
+  isValidTicketType,
+  isValidTicketPriority,
 } from '../tickets.validator';
+import { attachSlaInfo } from '../tickets.sla';
 
 // =========================================================================
 // 2. CƯ DÂN XEM DANH SÁCH PHIẾU CỦA CHÍNH MÌNH
@@ -17,21 +21,13 @@ export async function getMyTicketsHandler(req: Request, res: Response) {
   try {
     const currentUser = req.user!;
 
-    if (currentUser.role === Role.TECHNICIAN) {
-      return res.status(403).json({
-        success: false,
-        data: null,
-        message: 'API này chỉ dành cho Cư dân. Thợ kỹ thuật vui lòng truy cập danh sách công việc được phân công (/api/technician/tickets).',
-      });
-    }
-
     let targetResidentId: number;
 
     // BẢO MẬT: Cư dân chỉ được xem phiếu của mình, không được dùng query residentId để xem của người khác
     if (currentUser.role === Role.RESIDENT) {
       targetResidentId = currentUser.id;
-    } else {
-      // BQL hoặc Admin có thể tra cứu theo residentId nếu truyền
+    } else if (hasRequestPermission(currentUser, 'tickets.view_all')) {
+      // Nhân sự có quyền tickets.view_all có thể tra cứu theo residentId nếu truyền
       if (req.query.residentId !== undefined && req.query.residentId !== '') {
         const parsedQueryResident = parsePositiveInt(req.query.residentId);
         if (!parsedQueryResident) {
@@ -41,9 +37,15 @@ export async function getMyTicketsHandler(req: Request, res: Response) {
       } else {
         targetResidentId = currentUser.id;
       }
+    } else {
+      return res.status(403).json({
+        success: false,
+        data: null,
+        message: 'Bạn không có quyền truy cập danh sách phiếu sự cố cá nhân này.',
+      });
     }
 
-    const { status, page = '1', limit = '20' } = req.query;
+    const { status, ticketType, priority, page = '1', limit = '20' } = req.query;
     const pag = parsePaginationParams(page, limit);
     if (!pag.isValid) {
       return res.status(400).json({ success: false, data: null, message: pag.error });
@@ -53,6 +55,12 @@ export async function getMyTicketsHandler(req: Request, res: Response) {
     const where: any = { residentId: targetResidentId };
     if (status && isValidTicketStatus(status)) {
       where.status = status;
+    }
+    if (ticketType && isValidTicketType(ticketType)) {
+      where.ticketType = ticketType;
+    }
+    if (priority && isValidTicketPriority(priority)) {
+      where.priority = priority;
     }
 
     const [total, tickets] = await Promise.all([
@@ -72,7 +80,7 @@ export async function getMyTicketsHandler(req: Request, res: Response) {
 
     res.json({
       success: true,
-      data: tickets.map((t) => attachTicketMediaUrls(t)),
+      data: tickets.map((t) => attachSlaInfo(attachTicketMediaUrls(t))),
       pagination: {
         page: pageNum,
         limit: limitNum,

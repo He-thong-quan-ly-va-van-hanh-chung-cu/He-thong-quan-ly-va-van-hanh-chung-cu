@@ -4,7 +4,7 @@
 // Đặc tả: Sinh 1 ADMIN, 2 BQL, 5 TECHNICIAN, 100-150 RESIDENT, phân quyền RBAC
 // =========================================================================
 
-import { Role, RoomStatus } from '@prisma/client';
+import { Role, StaffDepartment, RoomStatus } from '@prisma/client';
 import { DATASET_CONFIG } from '../../config/dataset.config';
 import { PRNG } from '../utils/random';
 import { DEFAULT_DEMO_PASSWORD, hashPasswordSync } from '../utils/password';
@@ -18,9 +18,11 @@ export interface GeneratedUser {
   phone: string | null;
   email: string | null;
   role: Role;
+  department: StaffDepartment | null;
   roomId: number | null;
   isApproved: boolean;
   isActive: boolean;
+  mustChangePassword?: boolean;
   tokenVersion: number;
   createdAt: Date;
   updatedAt: Date;
@@ -88,6 +90,7 @@ export function generateUsers(
     phone: null,
     email: 'ad111@chungcu.internal',
     role: Role.ADMIN,
+    department: null,
     roomId: null,
     isApproved: true,
     isActive: true,
@@ -109,7 +112,8 @@ export function generateUsers(
       fullName: bqlNames[i] ?? `Cán Bộ BQL ${padIdx}`,
       phone: null,
       email: isPrimaryDemo ? 'bql111@chungcu.internal' : `bql_${padIdx}@chungcu.internal`,
-      role: Role.BQL,
+      role: Role.STAFF,
+      department: StaffDepartment.RECEPTION,
       roomId: null,
       isApproved: true,
       isActive: true,
@@ -138,7 +142,8 @@ export function generateUsers(
       fullName: techNames[i] ?? `Kỹ Thuật Viên ${padIdx}`,
       phone: null,
       email: isPrimaryDemo ? 'bkt111@chungcu.internal' : `tech_${padIdx}@chungcu.internal`,
-      role: Role.TECHNICIAN,
+      role: Role.STAFF,
+      department: StaffDepartment.TECHNICAL,
       roomId: null,
       isApproved: true,
       isActive: true,
@@ -201,6 +206,7 @@ export function generateUsers(
       phone: null,
       email,
       role: Role.RESIDENT,
+      department: null,
       roomId: room.id,
       isApproved,
       isActive: true,

@@ -5,13 +5,22 @@
 // Tuân thủ WCAG 2.2 AA, Touch target >= 44px, Nhãn tiếng Việt rõ ràng, Chống Race Condition
 // =========================================================================
 
-import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import axiosClient from '../api/axiosClient';
 import { API_ENDPOINTS } from '../api/endpoints';
-import { getStoredUser, StoredUser, ApiEnvelope } from '../utils/auth';
+import { ApiEnvelope } from '../utils/auth';
 import { fetchAllPaginatedItems, formatPaginationWarning } from '../utils/apiPagination';
 import { validateAnnouncementPayload } from '../utils/announcementsFeedbackValidation';
-import '../styles/announcements.css';
+import {
+  AlertBanner,
+  Badge,
+  Button,
+  EmptyState,
+  ErrorState,
+  LoadingSpinner,
+  PageHeader,
+  Pagination,
+} from '../components/common';
 import {
   ApiErrorShape,
   NotificationItem,
@@ -34,9 +43,6 @@ export * from './announcements/types';
 export const AnnouncementsPage: React.FC = () => {
   const isMountedRef = useRef<boolean>(true);
   const fetchSeqRef = useRef<number>(0);
-
-  // Người dùng đăng nhập (Ban Quản Lý / Admin)
-  const currentUser: StoredUser | null = useMemo(() => getStoredUser(), []);
 
   // Danh sách thông báo & phân trang
   const [announcements, setAnnouncements] = useState<NotificationItem[]>([]);
@@ -182,6 +188,7 @@ export const AnnouncementsPage: React.FC = () => {
           const params = new URLSearchParams();
           params.append('page', String(pageToLoad));
           params.append('limit', String(pagination.limit));
+          params.append('view', 'managed');
 
           const url = `${API_ENDPOINTS.NOTIFICATIONS.LIST}?${params.toString()}`;
           const res = (await axiosClient.get(url)) as unknown as ApiEnvelope<NotificationItem[]>;
@@ -207,7 +214,7 @@ export const AnnouncementsPage: React.FC = () => {
           // Backend /api/notifications giới hạn tối đa limit=50 mỗi trang
           const listRes = await fetchAllPaginatedItems<NotificationItem>(
             API_ENDPOINTS.NOTIFICATIONS.LIST,
-            undefined,
+            { view: 'managed' },
             { pageLimit: 50 }
           );
 
@@ -222,17 +229,24 @@ export const AnnouncementsPage: React.FC = () => {
           let list = listRes.items;
 
           if (scopeFilter === 'GENERAL') {
-            list = list.filter((item) => !item.targetRoom || !item.targetRoom.trim());
+            list = list.filter((item) =>
+              item.targetScope
+                ? item.targetScope === 'BUILDING'
+                : !item.targetRoom || !item.targetRoom.trim()
+            );
           } else if (scopeFilter === 'TECHNICIAN') {
             list = list.filter(
-              (item) => item.targetRoom?.trim() === TECHNICIAN_NOTIFICATION_TARGET
+              (item) =>
+                (item.targetScope === 'DEPARTMENT' && item.targetDepartment === 'TECHNICAL') ||
+                item.targetRoom?.trim() === TECHNICIAN_NOTIFICATION_TARGET
             );
           } else if (scopeFilter === 'TARGETED') {
             list = list.filter(
               (item) =>
-                item.targetRoom &&
-                item.targetRoom.trim() &&
-                item.targetRoom.trim() !== TECHNICIAN_NOTIFICATION_TARGET
+                item.targetScope === 'ROOM' ||
+                (item.targetRoom &&
+                  item.targetRoom.trim() &&
+                  item.targetRoom.trim() !== TECHNICIAN_NOTIFICATION_TARGET)
             );
           }
 
@@ -295,18 +309,14 @@ export const AnnouncementsPage: React.FC = () => {
     setCreateError('');
 
     const targetRoomVal =
-      createScope === 'TECHNICIAN'
-        ? TECHNICIAN_NOTIFICATION_TARGET
-        : createScope === 'ROOM'
-          ? createTargetRoom.trim()
-          : null;
+      createScope === 'ROOM' ? createTargetRoom.trim() : null;
 
     if (createScope === 'ROOM' && !targetRoomVal) {
       setCreateError('Vui lòng chọn hoặc nhập số căn hộ nhận thông báo.');
       return;
     }
 
-    // Kiểm định tiền kiểm dữ liệu
+    // Kiểm định tiền kiểm dữ liệu (không gửi magic string TECHNICIAN lên backend)
     const validation = validateAnnouncementPayload({
       title: createTitle,
       content: createContent,
@@ -321,7 +331,36 @@ export const AnnouncementsPage: React.FC = () => {
     setCreateSubmitting(true);
 
     try {
-      await axiosClient.post(API_ENDPOINTS.NOTIFICATIONS.CREATE, validation.data);
+      const matchedRoom =
+        createScope === 'ROOM' && targetRoomVal
+          ? availableRooms.find((r) => r.roomNumber === targetRoomVal)
+          : undefined;
+      const payload =
+        createScope === 'TECHNICIAN'
+          ? {
+              title: validation.data.title,
+              content: validation.data.content,
+              targetScope: 'DEPARTMENT',
+              targetDepartment: 'TECHNICAL',
+              priority: 'NORMAL',
+            }
+          : createScope === 'ROOM'
+            ? {
+                title: validation.data.title,
+                content: validation.data.content,
+                targetScope: 'ROOM',
+                ...(matchedRoom ? { targetRoomId: matchedRoom.id } : {}),
+                targetRoom: targetRoomVal,
+                priority: 'NORMAL',
+              }
+            : {
+                title: validation.data.title,
+                content: validation.data.content,
+                targetScope: 'BUILDING',
+                priority: 'NORMAL',
+              };
+
+      await axiosClient.post(API_ENDPOINTS.NOTIFICATIONS.CREATE, payload);
 
       if (!isMountedRef.current) return;
       setToast({
@@ -346,59 +385,33 @@ export const AnnouncementsPage: React.FC = () => {
   };
 
   return (
-    <div className="announcements-page">
-
+    <div className="w-full max-w-7xl mx-auto space-y-5">
       {/* 1. HEADER */}
-      <header className="ann-header-card">
-        <div>
-          <span
-            style={{
-              display: 'inline-block',
-              padding: '0.15rem 0.65rem',
-              borderRadius: '9999px',
-              fontSize: '0.7rem',
-              fontWeight: 700,
-              letterSpacing: '0.05em',
-              textTransform: 'uppercase',
-              backgroundColor: '#cffafe',
-              color: '#155e75',
-              border: '1px solid #a5f3fc',
-              marginBottom: '0.5rem',
-            }}
-          >
-            Thông báo tòa nhà
-          </span>
-          <h1 className="ann-title">Quản Lý & Phát Thông Báo Tòa Nhà</h1>
-          <p className="ann-sub">
-            Soạn và gửi thông báo của Ban Quản Lý tới toàn thể cư dân, từng căn hộ hoặc Ban Kỹ Thuật
-          </p>
-        </div>
-        <div>
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={openCreateModal}
-            title="Tạo thông báo mới"
-          >
+      <PageHeader
+        accent="cyan"
+        eyebrow="Thông báo tòa nhà"
+        title="Quản Lý & Phát Thông Báo Tòa Nhà"
+        description="Soạn và gửi thông báo của Ban Quản Lý tới toàn thể cư dân, từng căn hộ hoặc Ban Kỹ Thuật"
+        actions={
+          <Button variant="primary" onClick={openCreateModal} title="Tạo thông báo mới">
             Tạo thông báo mới
-          </button>
-        </div>
-      </header>
+          </Button>
+        }
+      />
 
       {/* 2. FILTER & SEARCH */}
-      <section className="ann-controls-card">
-        <div className="search-row">
+      <section className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
+        <div className="flex flex-col sm:flex-row gap-3">
           <input
             type="text"
-            className="form-input"
+            className="flex-1 min-h-[44px] px-3.5 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:border-cyan-500 focus:ring-2 focus:ring-cyan-500/20 outline-none"
             placeholder="Tìm kiếm theo tiêu đề, nội dung hoặc số phòng..."
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
           />
           <select
             aria-label="Lọc phạm vi thông báo"
-            className="form-select"
-            style={{ width: 'auto', minWidth: '180px' }}
+            className="min-h-[44px] sm:min-w-[200px] px-3.5 rounded-xl border border-slate-200 bg-white text-sm text-slate-800 focus:border-cyan-500 focus:ring-2 focus:ring-cyan-500/20 outline-none"
             value={scopeFilter}
             onChange={(e) => setScopeFilter(e.target.value as ScopeFilterType)}
           >
@@ -411,65 +424,35 @@ export const AnnouncementsPage: React.FC = () => {
       </section>
 
       {/* 3. MAIN LIST */}
-      <div className="announcements-list-container">
+      <div className="space-y-4">
         {dataTruncationWarning && (
-          <div
-            role="status"
-            aria-live="polite"
-            style={{
-              marginBottom: '1rem',
-              padding: '0.75rem 1rem',
-              borderRadius: '0.5rem',
-              border: '1px solid #fcd34d',
-              background: '#fffbeb',
-              color: '#92400e',
-              fontSize: '0.875rem',
-              fontWeight: 500,
-            }}
-          >
-            {dataTruncationWarning}
-          </div>
+          <AlertBanner type="warning" message={dataTruncationWarning} />
         )}
         {loading ? (
-          <div className="state-empty-box">
-            <h2 className="state-empty-title">Đang tải danh sách thông báo tòa nhà...</h2>
-            <p className="state-empty-desc">Vui lòng chờ trong giây lát.</p>
-          </div>
+          <LoadingSpinner text="Đang tải danh sách thông báo tòa nhà..." />
         ) : errorMsg ? (
-          <div className="state-empty-box" style={{ borderColor: '#fca5a5', background: '#fef2f2' }}>
-            <h2 className="state-empty-title" style={{ color: '#991b1b' }}>
-              Không thể tải dữ liệu thông báo
-            </h2>
-            <p className="state-empty-desc" style={{ color: '#b91c1c' }}>
-              {errorMsg}
-            </p>
-            <button
-              type="button"
-              className="btn btn-secondary"
-              style={{ marginTop: '1rem', display: 'inline-flex' }}
-              onClick={() => fetchAnnouncements(pagination.page)}
-            >
-              Thử lại
-            </button>
-          </div>
+          <ErrorState
+            title="Không thể tải dữ liệu thông báo"
+            message={errorMsg}
+            onRetry={() => fetchAnnouncements(pagination.page)}
+          />
         ) : announcements.length === 0 ? (
-          <div className="state-empty-box">
-            <h2 className="state-empty-title">Không tìm thấy thông báo nào</h2>
-            <p className="state-empty-desc">
-              {scopeFilter !== 'ALL' || debouncedSearch
+          <EmptyState
+            title="Không tìm thấy thông báo nào"
+            description={
+              scopeFilter !== 'ALL' || debouncedSearch
                 ? 'Không có thông báo nào phù hợp với bộ lọc tìm kiếm hiện tại.'
-                : 'Chưa có thông báo nào được phát hành. Bấm "Soạn thông báo mới" để gửi tin tức tới cư dân.'}
-            </p>
-          </div>
+                : 'Chưa có thông báo nào được phát hành. Bấm "Tạo thông báo mới" để gửi tin tức tới cư dân.'
+            }
+          />
         ) : (
-          <div className="ann-grid">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {announcements.map((item) => (
               <article
                 key={item.id}
-                className="ann-card"
                 role="button"
                 tabIndex={0}
-                style={{ cursor: 'pointer' }}
+                className="bg-white border border-slate-200 hover:border-cyan-300 rounded-2xl p-4 shadow-sm hover:shadow-md transition cursor-pointer flex flex-col gap-3"
                 onClick={() => setViewingItem(item)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' || e.key === ' ') {
@@ -478,30 +461,19 @@ export const AnnouncementsPage: React.FC = () => {
                   }
                 }}
               >
-                <div className="ann-card-header">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
                   <div>
                     {item.targetRoom?.trim() === TECHNICIAN_NOTIFICATION_TARGET ? (
-                      <span className="scope-badge badge-tech" title="Gửi riêng cho Ban Kỹ Thuật">
-                        Ban Kỹ Thuật (BKT)
-                      </span>
+                      <Badge variant="success">Ban Kỹ Thuật (BKT)</Badge>
                     ) : item.targetRoom && item.targetRoom.trim() ? (
-                      <span className="scope-badge badge-room" title="Chỉ gửi cho căn hộ này">
-                        Căn hộ: P.{item.targetRoom}
-                      </span>
+                      <Badge variant="info">Căn hộ: P.{item.targetRoom}</Badge>
                     ) : (
-                      <span className="scope-badge badge-general" title="Gửi cho toàn thể cư dân tòa nhà">
-                        Toàn Tòa Nhà
-                      </span>
+                      <Badge variant="cyan">Toàn Tòa Nhà</Badge>
                     )}
                   </div>
-                  <div style={{ fontSize: '0.8125rem', color: '#64748b' }}>
-                    {formatDateTime(item.createdAt)}
-                  </div>
+                  <div className="text-xs text-slate-500">{formatDateTime(item.createdAt)}</div>
                 </div>
-
-                <div className="ann-card-body">
-                  <h3 className="ann-card-title">{item.title}</h3>
-                </div>
+                <h3 className="text-base font-bold text-slate-900 line-clamp-2 leading-snug">{item.title}</h3>
               </article>
             ))}
           </div>
@@ -509,29 +481,13 @@ export const AnnouncementsPage: React.FC = () => {
 
         {/* 5. PAGINATION */}
         {announcements.length > 0 && pagination.totalPages > 1 && (
-          <nav className="pagination-bar" aria-label="Phân trang thông báo">
-            <div className="pagination-info">
-              Trang <strong>{pagination.page}</strong> / <strong>{pagination.totalPages}</strong> (Tổng cộng {pagination.total} thông báo)
-            </div>
-            <div className="pagination-btns">
-              <button
-                type="button"
-                className="pagination-btn"
-                disabled={pagination.page <= 1 || loading}
-                onClick={() => fetchAnnouncements(pagination.page - 1)}
-              >
-                Trang trước
-              </button>
-              <button
-                type="button"
-                className="pagination-btn"
-                disabled={pagination.page >= pagination.totalPages || loading}
-                onClick={() => fetchAnnouncements(pagination.page + 1)}
-              >
-                Trang sau
-              </button>
-            </div>
-          </nav>
+          <Pagination
+            currentPage={pagination.page}
+            totalPages={pagination.totalPages}
+            totalRecords={pagination.total}
+            isLoading={loading}
+            onPageChange={(p) => fetchAnnouncements(p)}
+          />
         )}
       </div>
 
@@ -559,25 +515,9 @@ export const AnnouncementsPage: React.FC = () => {
         onClose={() => setViewingItem(null)}
       />
 
-      {/* ========================================================================= */}
-      {/* TOAST NOTIFICATION                                                        */}
-      {/* ========================================================================= */}
       {toast && (
-        <aside
-          className={`toast-banner ${toast.type === 'success' ? 'toast-success' : 'toast-error'}`}
-          role="status"
-          aria-live="polite"
-        >
-          <span>{toast.type === 'success' ? '' : ''}</span>
-          <span>{toast.message}</span>
-          <button
-            type="button"
-            className="toast-close-btn"
-            onClick={() => setToast(null)}
-            aria-label="Tắt thông báo"
-          >
-            ×
-          </button>
+        <aside className="fixed bottom-4 right-4 left-4 sm:left-auto sm:max-w-md z-50" role="status" aria-live="polite">
+          <AlertBanner type={toast.type} message={toast.message} onClose={() => setToast(null)} />
         </aside>
       )}
     </div>

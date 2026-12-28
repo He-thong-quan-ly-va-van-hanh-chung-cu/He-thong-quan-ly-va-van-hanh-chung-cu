@@ -4,7 +4,7 @@
 // Đặc tả: Milestone 10 — Hỗ trợ 8 nhóm kiểm định tính toàn vẹn và bảo mật dữ liệu
 // =========================================================================
 
-import { Role, TicketStatus, InvoiceStatus, RoomStatus, PaymentMethod, Prisma } from '@prisma/client';
+import { Role, StaffDepartment, TicketStatus, InvoiceStatus, RoomStatus, RoomType, PaymentMethod, Prisma } from '@prisma/client';
 
 export interface CheckResult {
   name: string;
@@ -37,7 +37,9 @@ export interface SnapshotRoom {
   roomNumber: string;
   floor: number;
   area: number;
+  type?: RoomType;
   status: RoomStatus;
+  isArchived?: boolean;
   createdAt: Date;
   updatedAt?: Date;
 }
@@ -50,9 +52,11 @@ export interface SnapshotUser {
   phone: string | null;
   email: string | null;
   role: Role;
+  department?: StaffDepartment | null;
   roomId: number | null;
   isApproved: boolean;
   isActive?: boolean;
+  mustChangePassword?: boolean;
   tokenVersion?: number;
   createdAt: Date;
   updatedAt?: Date;
@@ -62,10 +66,16 @@ export interface SnapshotInvoice {
   id: number;
   roomId: number;
   month: string;
+  invoiceKind?: string;
+  workflowStatus?: string;
+  billingCycleKey?: string | null;
   managementFee: Prisma.Decimal | number | string;
   parkingFee: Prisma.Decimal | number | string;
   waterFee: Prisma.Decimal | number | string;
+  electricFee?: Prisma.Decimal | number | string;
+  repairFee?: Prisma.Decimal | number | string;
   otherFee: Prisma.Decimal | number | string;
+  adjustmentTotal?: Prisma.Decimal | number | string;
   totalAmount: Prisma.Decimal | number | string;
   paidAmount: Prisma.Decimal | number | string;
   dueDate: Date | null;

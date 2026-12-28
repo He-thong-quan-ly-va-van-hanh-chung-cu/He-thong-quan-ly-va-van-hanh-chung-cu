@@ -2,9 +2,38 @@ import {
   WEB_PORTAL_ROLES,
   MAX_BCRYPT_PASSWORD_BYTES,
   type AppRole,
+  type StaffDepartment,
   type StoredUser,
   type RouteAccessDecision,
 } from './types.ts';
+
+export const DEPARTMENT_DISPLAY_NAMES: Record<StaffDepartment, string> = {
+  RECEPTION: 'Lễ tân & CSKH',
+  TECHNICAL: 'Kỹ thuật',
+  SECURITY: 'An ninh',
+  ACCOUNTING: 'Kế toán',
+  OPERATIONS: 'Vận hành',
+  OTHER: 'Khác',
+  UNASSIGNED: 'Chưa phân phòng ban',
+};
+
+export function getDepartmentDisplayName(department?: StaffDepartment | string | null): string {
+  if (!department) return '';
+  return DEPARTMENT_DISPLAY_NAMES[department as StaffDepartment] ?? department;
+}
+
+export function hasPermission(user: StoredUser | null | undefined, permissionKey: string): boolean {
+  if (!user || !Array.isArray(user.permissions)) return false;
+  return user.permissions.includes(permissionKey);
+}
+
+export function hasAnyPermission(
+  user: StoredUser | null | undefined,
+  permissionKeys: string[]
+): boolean {
+  if (!user || !Array.isArray(user.permissions)) return false;
+  return permissionKeys.some((key) => user.permissions!.includes(key));
+}
 
 export function validateWebPassword(password: string, fieldLabel = 'Mật khẩu'): string | null {
   if (typeof password !== 'string' || password.length === 0) {
@@ -24,16 +53,26 @@ export function validateWebPassword(password: string, fieldLabel = 'Mật khẩu
 }
 
 /**
- * Đường dẫn điều hướng mặc định sau đăng nhập theo vai trò người dùng
+ * Đường dẫn điều hướng mặc định sau đăng nhập theo vai trò và phòng ban
  */
-export function getRootRedirectPath(role?: AppRole): string {
+export function getRootRedirectPath(
+  role?: AppRole,
+  department?: StaffDepartment | null,
+  permissions?: string[]
+): string {
   switch (role) {
     case 'ADMIN':
       return '/dashboard';
-    case 'BQL':
+    case 'BQT':
       return '/dashboard';
-    case 'TECHNICIAN':
-      return '/technician/tasks';
+    case 'STAFF':
+      if (department === 'TECHNICAL') return '/technician/tasks';
+      if (department === 'ACCOUNTING') return '/billing';
+      if (department === 'RECEPTION' || department === 'OPERATIONS') return '/dashboard';
+      if (Array.isArray(permissions) && permissions.includes('invoices.view_all')) return '/billing';
+      if (Array.isArray(permissions) && permissions.includes('workorders.update')) return '/technician/tasks';
+      if (Array.isArray(permissions) && permissions.includes('tickets.view_all')) return '/dashboard';
+      return '/notifications';
     case 'RESIDENT':
       return '/resident/notifications';
     default:
@@ -47,7 +86,8 @@ export function getRootRedirectPath(role?: AppRole): string {
 export function evaluateRouteAccess(
   user: StoredUser | null,
   allowedRoles?: AppRole[],
-  token?: string | null
+  token?: string | null,
+  requiredAnyPermissions?: string[]
 ): RouteAccessDecision {
   if (!token || !user || !user.role) {
     return { allowed: false, status: 302, redirect: '/login', reason: 'UNAUTHENTICATED' };
@@ -63,6 +103,12 @@ export function evaluateRouteAccess(
 
   if (allowedRoles && allowedRoles.length > 0 && !allowedRoles.includes(user.role)) {
     return { allowed: false, status: 403, reason: 'ROLE_UNAUTHORIZED' };
+  }
+
+  if (requiredAnyPermissions && requiredAnyPermissions.length > 0) {
+    if (!hasAnyPermission(user, requiredAnyPermissions)) {
+      return { allowed: false, status: 403, reason: 'MISSING_PERMISSION' };
+    }
   }
 
   return { allowed: true, status: 200 };

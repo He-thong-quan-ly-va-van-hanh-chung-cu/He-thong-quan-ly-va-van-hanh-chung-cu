@@ -6,7 +6,7 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
-import { Role, TicketStatus } from '@prisma/client';
+import { Role, StaffDepartment, TicketStatus } from '@prisma/client';
 import { DATASET_CONFIG } from '../../config/dataset.config';
 import { PRNG } from '../utils/random';
 import type { GeneratedRoom } from './room.generator';
@@ -265,14 +265,21 @@ export function generateTickets(
   }
 
   const residents = users.filter((u) => u.role === Role.RESIDENT);
-  const technicians = users.filter((u) => u.role === Role.TECHNICIAN);
-  const managers = users.filter((u) => u.role === Role.BQL || u.role === Role.ADMIN);
+  const technicians = users.filter(
+    (u) => u.role === Role.STAFF && u.department === StaffDepartment.TECHNICAL
+  );
+  const managers = users.filter(
+    (u) =>
+      u.role === Role.ADMIN ||
+      (u.role === Role.STAFF &&
+        (u.department === StaffDepartment.RECEPTION || u.department === StaffDepartment.OPERATIONS))
+  );
 
   if (residents.length === 0) {
     throw new Error('Không tìm thấy User nào có vai trò RESIDENT để tạo phiếu.');
   }
   if (technicians.length === 0) {
-    throw new Error('Không tìm thấy User nào có vai trò TECHNICIAN để gán việc.');
+    throw new Error('Không tìm thấy User nào thuộc phòng TECHNICAL (STAFF) để gán việc.');
   }
 
   // 2. Kiểm tra options

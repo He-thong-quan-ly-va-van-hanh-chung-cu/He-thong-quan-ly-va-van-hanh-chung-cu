@@ -6,10 +6,10 @@
 //           sinh mã VietQR và khóa chống Race Condition (SELECT ... FOR UPDATE).
 // =========================================================================
 import jwt from 'jsonwebtoken';
-import { Role, InvoiceStatus, PaymentMethod, Prisma } from '@prisma/client';
+import { Role, StaffDepartment, InvoiceStatus, PaymentMethod, Prisma } from '@prisma/client';
 import invoicesRouter from './invoices.controller';
 import { getJwtSecret } from '../../common/middleware/auth';
-import { ResourceTracker } from '../../test/integration-setup';
+import { createTestSessionToken, ResourceTracker } from '../../test/integration-setup';
 
 interface TestResult {
   name: string;
@@ -90,18 +90,8 @@ function invokeInvoices(options: {
 /**
  * Tạo token JWT chuẩn với chữ ký HS256 thật cho phiên test
  */
-function createAuthToken(user: { id: number; role: Role; username: string; fullName: string; roomId?: number | null }): string {
-  return jwt.sign(
-    {
-      id: user.id,
-      role: user.role,
-      username: user.username,
-      fullName: user.fullName,
-      roomId: user.roomId || null,
-    },
-    getJwtSecret(),
-    { expiresIn: '1d', algorithm: 'HS256' }
-  );
+async function createAuthToken(prisma: any, user: { id: number; role: Role; department?: StaffDepartment | null; username: string; fullName: string; roomId?: number | null }): Promise<string> {
+  return createTestSessionToken(prisma, user, getJwtSecret(), '1d');
 }
 
 /**
@@ -168,12 +158,13 @@ export async function runInvoicesIntegrationTests(
         password: '$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy',
         fullName: 'Cán Bộ BQL Test',
         email: `bql_${RUN_KEY}@building.test`,
-        role: Role.BQL,
+        role: Role.STAFF,
+        department: StaffDepartment.ACCOUNTING,
         isApproved: true,
       },
     });
     tracker.trackUser(bqlUser.id);
-    const bqlToken = createAuthToken(bqlUser);
+    const bqlToken = await createAuthToken(prisma, bqlUser);
     console.log(`  -> Đã tạo User BQL (ID: ${bqlUser.id}, Username: ${bqlUser.username})`);
 
     // Cư dân phòng 1
@@ -189,7 +180,7 @@ export async function runInvoicesIntegrationTests(
       },
     });
     tracker.trackUser(residentUser1.id);
-    const resident1Token = createAuthToken(residentUser1);
+    const resident1Token = await createAuthToken(prisma, residentUser1);
     console.log(`  -> Đã tạo Cư dân phòng 1 (ID: ${residentUser1.id}, Username: ${residentUser1.username})`);
 
     // Cư dân phòng 2 (Căn hộ khác)
@@ -205,7 +196,7 @@ export async function runInvoicesIntegrationTests(
       },
     });
     tracker.trackUser(residentUser2.id);
-    const resident2Token = createAuthToken(residentUser2);
+    const resident2Token = await createAuthToken(prisma, residentUser2);
     console.log(`  -> Đã tạo Cư dân phòng 2 (ID: ${residentUser2.id}, Username: ${residentUser2.username})\n`);
 
     // -----------------------------------------------------------------------
@@ -303,6 +294,9 @@ export async function runInvoicesIntegrationTests(
         data: {
           roomId: testRoom1.id,
           month: '2026-10',
+          invoiceKind: 'MONTHLY',
+          workflowStatus: 'ISSUED',
+          billingCycleKey: `room_${testRoom1.id}_2026-10`,
           managementFee: new Prisma.Decimal('500000.00'),
           totalAmount: new Prisma.Decimal('500000.00'),
           status: InvoiceStatus.UNPAID,
@@ -329,6 +323,9 @@ export async function runInvoicesIntegrationTests(
       data: {
         roomId: testRoom1.id,
         month: '2026-11',
+        invoiceKind: 'MONTHLY',
+        workflowStatus: 'ISSUED',
+        billingCycleKey: `room_${testRoom1.id}_2026-11`,
         managementFee: new Prisma.Decimal('500000.00'),
         totalAmount: new Prisma.Decimal('500000.00'),
         paidAmount: new Prisma.Decimal('0.00'),
@@ -463,6 +460,9 @@ export async function runInvoicesIntegrationTests(
       data: {
         roomId: testRoom1.id,
         month: '2026-12',
+        invoiceKind: 'MONTHLY',
+        workflowStatus: 'ISSUED',
+        billingCycleKey: `room_${testRoom1.id}_2026-12`,
         managementFee: new Prisma.Decimal('100000.00'),
         totalAmount: new Prisma.Decimal('100000.00'),
         paidAmount: new Prisma.Decimal('50000.00'), // Còn nợ 50,000.00
@@ -574,6 +574,9 @@ export async function runInvoicesIntegrationTests(
       data: {
         roomId: testRoom1.id,
         month: '2027-01',
+        invoiceKind: 'MONTHLY',
+        workflowStatus: 'ISSUED',
+        billingCycleKey: `room_${testRoom1.id}_2027-01`,
         managementFee: new Prisma.Decimal('500000.00'),
         totalAmount: new Prisma.Decimal('500000.00'),
         paidAmount: new Prisma.Decimal('0.00'),
@@ -667,6 +670,9 @@ export async function runInvoicesIntegrationTests(
       data: {
         roomId: testRoom2.id,
         month: '2026-11',
+        invoiceKind: 'MONTHLY',
+        workflowStatus: 'ISSUED',
+        billingCycleKey: `room_${testRoom2.id}_2026-11`,
         managementFee: new Prisma.Decimal('400000.00'),
         parkingFee: new Prisma.Decimal('0.00'),
         waterFee: new Prisma.Decimal('0.00'),
@@ -753,7 +759,16 @@ export async function runInvoicesIntegrationTests(
     const prevAccountName = process.env.BQL_ACCOUNT_NAME;
     const prevNodeEnv = process.env.NODE_ENV;
     const prevJwtSecret = process.env.JWT_SECRET;
+    const prevCfgBank = await prisma.buildingConfig.findUnique({
+      where: { id: 1 },
+      select: { bankId: true, bankAccountNo: true, bankAccountName: true },
+    });
     try {
+      await prisma.buildingConfig.upsert({
+        where: { id: 1 },
+        update: { bankId: null, bankAccountNo: null, bankAccountName: null },
+        create: { id: 1, buildingName: 'Test Building', bankId: null, bankAccountNo: null, bankAccountName: null },
+      });
       process.env.BQL_BANK_ID = 'ICB';
       process.env.BQL_ACCOUNT_NO = '112233445566';
       process.env.BQL_ACCOUNT_NAME = 'BAN QUAN LY TEST';
@@ -777,7 +792,7 @@ export async function runInvoicesIntegrationTests(
       delete process.env.BQL_ACCOUNT_NO;
       process.env.JWT_SECRET = 'ProdIntegrationSecretAtLeast32CharsLong987654';
       process.env.NODE_ENV = 'production';
-      const prodResident1Token = createAuthToken(residentUser1);
+      const prodResident1Token = await createAuthToken(prisma, residentUser1);
       const qrProdMissingRes = await invokeInvoices({
         method: 'GET',
         url: `/${invoiceOverRemaining.id}/vietqr`,
@@ -788,6 +803,16 @@ export async function runInvoicesIntegrationTests(
         'INV-INT-09B: Production thiếu BQL_BANK_ID/BQL_ACCOUNT_NO phải từ chối 503 (không dùng fallback MB/9999999999)'
       );
     } finally {
+      if (prevCfgBank) {
+        await prisma.buildingConfig.update({
+          where: { id: 1 },
+          data: {
+            bankId: prevCfgBank.bankId,
+            bankAccountNo: prevCfgBank.bankAccountNo,
+            bankAccountName: prevCfgBank.bankAccountName,
+          },
+        });
+      }
       if (prevNodeEnv !== undefined) process.env.NODE_ENV = prevNodeEnv;
       else delete process.env.NODE_ENV;
       if (prevJwtSecret !== undefined) process.env.JWT_SECRET = prevJwtSecret;
@@ -808,6 +833,9 @@ export async function runInvoicesIntegrationTests(
       data: {
         roomId: testRoom2.id,
         month: '2026-12',
+        invoiceKind: 'MONTHLY',
+        workflowStatus: 'ISSUED',
+        billingCycleKey: `room_${testRoom2.id}_2026-12`,
         managementFee: new Prisma.Decimal('250000.00'),
         parkingFee: new Prisma.Decimal('0.00'),
         waterFee: new Prisma.Decimal('0.00'),
@@ -893,8 +921,8 @@ export async function runInvoicesIntegrationTests(
     let checkConstraintErrorDetail = '';
     try {
       const inserted = await prisma.$queryRaw<Array<{ id: number }>>`
-        INSERT INTO "Invoice" ("roomId", "month", "managementFee", "parkingFee", "waterFee", "otherFee", "totalAmount", "paidAmount", "status", "updatedAt")
-        VALUES (${testRoom2.id}, '2028-01', -100.00, 0, 0, 0, -100.00, 0, 'UNPAID', NOW())
+        INSERT INTO "Invoice" ("roomId", "month", "invoiceKind", "workflowStatus", "billingCycleKey", "managementFee", "parkingFee", "waterFee", "otherFee", "totalAmount", "paidAmount", "status", "updatedAt")
+        VALUES (${testRoom2.id}, '2028-01', 'MONTHLY', 'ISSUED', ${`room_${testRoom2.id}_2028-01`}, -100.00, 0, 0, 0, -100.00, 0, 'UNPAID', NOW())
         RETURNING "id"
       `;
       if (Array.isArray(inserted)) {

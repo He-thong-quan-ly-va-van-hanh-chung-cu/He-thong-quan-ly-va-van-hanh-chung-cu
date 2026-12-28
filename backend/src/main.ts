@@ -8,6 +8,8 @@ import prisma from './database/prisma';
 import rootRouter from './app.module';
 import { validateJwtSecretAtStartup } from './common/middleware/auth';
 import { globalErrorHandler, sanitizeForLog } from './common/middleware/error-handler';
+import { sanitizeInputMiddleware } from './common/middleware/sanitize-input';
+import { checkRedisHealth, closeConfiguredRedisStore } from './common/middleware/redis-rate-limit.store';
 import { createHttpCorsOptions, validateCorsConfigAtStartup } from './common/config/cors';
 import { validateVietQRConfigAtStartup } from './common/utils/vietqr';
 import { initSocketServer } from './modules/notifications/notifications.socket';
@@ -31,11 +33,29 @@ export function createExpressApp(): express.Express {
   const app = express();
 
   app.disable('x-powered-by');
-  app.set('trust proxy', parseTrustProxySetting(process.env.TRUST_PROXY));
+  const trustProxy = parseTrustProxySetting(process.env.TRUST_PROXY);
+  if ((process.env.NODE_ENV || '').toLowerCase() === 'production' && trustProxy === true) {
+    console.warn(
+      '[Security Warning] TRUST_PROXY=true trusts every proxy hop. Prefer an explicit hop count (e.g. 1) or trusted subnet CIDR in production.'
+    );
+  }
+  app.set('trust proxy', trustProxy);
 
   // Security Headers & Correlation ID
   app.use(
     helmet({
+      contentSecurityPolicy: {
+        directives: {
+          defaultSrc: ["'none'"],
+          frameAncestors: ["'none'"],
+        },
+      },
+      frameguard: { action: 'deny' },
+      referrerPolicy: { policy: 'no-referrer' },
+      hsts:
+        process.env.NODE_ENV === 'production'
+          ? { maxAge: 31536000, includeSubDomains: true }
+          : false,
       crossOriginResourcePolicy: { policy: 'cross-origin' },
     })
   );
@@ -52,6 +72,7 @@ export function createExpressApp(): express.Express {
 
   app.use(cors(createHttpCorsOptions()));
   app.use(express.json({ limit: '100kb' }));
+  app.use(sanitizeInputMiddleware);
 
   // Link toàn bộ router hệ thống
   app.use('/api', rootRouter);
@@ -63,7 +84,21 @@ export function createExpressApp(): express.Express {
   app.get('/ready', async (_req, res) => {
     try {
       await prisma.$queryRaw`SELECT 1`;
-      res.status(200).json({ status: 'ready', database: 'connected' });
+      const redis = await checkRedisHealth();
+      if (redis.enabled && redis.status !== 'connected' && redis.failurePolicy === 'fail-closed') {
+        res.status(503).json({
+          status: 'not_ready',
+          database: 'connected',
+          redis: redis.status,
+          redisFailurePolicy: redis.failurePolicy,
+        });
+        return;
+      }
+      res.status(200).json({
+        status: 'ready',
+        database: 'connected',
+        redis: redis.status,
+      });
     } catch (err: any) {
       console.error('[Readiness Check Failed]:', sanitizeForLog(String(err?.message || 'DB unreachable')));
       res.status(503).json({ status: 'not_ready', database: 'disconnected' });
@@ -117,6 +152,7 @@ async function gracefulShutdown(signal: string): Promise<void> {
         server.close(() => resolve());
       });
     }
+    await closeConfiguredRedisStore();
     await prisma.$disconnect();
     clearTimeout(forceExitTimer);
     console.info('[Backend Server] Đã giải phóng HTTP, Socket.IO và Prisma thành công.');

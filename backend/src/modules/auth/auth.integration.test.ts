@@ -4,12 +4,12 @@
 // Mục tiêu: Kiểm thử tích hợp thực tế qua Express Router & Middleware với database PostgreSQL thật
 // =========================================================================
 import jwt from 'jsonwebtoken';
-import { Role, Prisma } from '@prisma/client';
+import { Role, StaffDepartment, Prisma } from '@prisma/client';
 import authRouter from './auth.controller';
 import adminUsersRouter from '../users/users.controller';
 import { hashPassword, comparePassword } from '../../common/utils/security';
 import { getJwtSecret } from '../../common/middleware/auth';
-import { ResourceTracker } from '../../test/integration-setup';
+import { createTestSessionToken, ResourceTracker } from '../../test/integration-setup';
 
 interface TestResult {
   name: string;
@@ -340,10 +340,10 @@ export async function runAuthIntegrationTests(
         isApproved: true,
       },
     });
-    const syncToken = jwt.sign(
+    const syncToken = await createTestSessionToken(
+      prisma,
       { id: syncResUser.id, role: Role.ADMIN, username: syncResUser.username, fullName: syncResUser.fullName },
-      getJwtSecret(),
-      { expiresIn: '1h', algorithm: 'HS256' }
+      getJwtSecret()
     );
 
     try {
@@ -395,7 +395,8 @@ export async function runAuthIntegrationTests(
         username: `auth_tech_${runSuffix}`,
         password: initialHashedPassword,
         fullName: 'Auth Tech Target',
-        role: Role.TECHNICIAN,
+        role: Role.STAFF,
+        department: StaffDepartment.TECHNICAL,
         isApproved: true,
         isActive: true,
       },
@@ -409,10 +410,10 @@ export async function runAuthIntegrationTests(
     });
     const techJwt = techLoginRes.body?.data?.token as string;
 
-    const adminToken = jwt.sign(
-      { id: adminActor.id, role: Role.ADMIN, username: adminActor.username, fullName: adminActor.fullName, tv: 0 },
-      getJwtSecret(),
-      { expiresIn: '1h', algorithm: 'HS256' }
+    const adminToken = await createTestSessionToken(
+      prisma,
+      { id: adminActor.id, role: Role.ADMIN, username: adminActor.username, fullName: adminActor.fullName, tokenVersion: 0 },
+      getJwtSecret()
     );
 
     const deactivateRes = await new Promise<{ statusCode: number; body: any }>((resolve) => {

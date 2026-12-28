@@ -330,6 +330,47 @@ export const SecureMediaViewer: React.FC<SecureMediaViewerProps> = ({
     );
   }
 
+  if (resourceType === 'raw') {
+    return (
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '0.75rem',
+          padding: '0.75rem 1rem',
+          borderRadius: '0.5rem',
+          border: '1px solid #cbd5e1',
+          backgroundColor: '#f8fafc',
+        }}
+      >
+        <div style={{ minWidth: 0 }}>
+          <div style={{ fontSize: '0.875rem', fontWeight: 600, color: '#0f172a', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            {alt || 'Tài liệu PDF đính kèm'}
+          </div>
+          <div style={{ fontSize: '0.75rem', color: '#64748b' }}>Tệp PDF được bảo vệ bằng liên kết ký hạn</div>
+        </div>
+        <a
+          href={resolvedUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          style={{
+            flexShrink: 0,
+            padding: '0.45rem 0.85rem',
+            borderRadius: '0.375rem',
+            backgroundColor: '#0284c7',
+            color: '#ffffff',
+            fontSize: '0.8125rem',
+            fontWeight: 600,
+            textDecoration: 'none',
+          }}
+        >
+          Mở / Tải PDF
+        </a>
+      </div>
+    );
+  }
+
   if (resourceType === 'video') {
     if (compact) {
       return (

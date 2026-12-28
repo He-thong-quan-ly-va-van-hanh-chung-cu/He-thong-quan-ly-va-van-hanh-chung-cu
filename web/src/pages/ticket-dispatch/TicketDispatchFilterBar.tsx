@@ -13,6 +13,12 @@ interface TicketDispatchFilterBarProps {
   setRoomFilter: (v: string) => void;
   duplicateFilter: string;
   setDuplicateFilter: (v: string) => void;
+  ticketTypeFilter: string;
+  setTicketTypeFilter: (v: string) => void;
+  priorityFilter: string;
+  setPriorityFilter: (v: string) => void;
+  overdueFilter: string;
+  setOverdueFilter: (v: string) => void;
   categoryOptions: ReadonlyArray<{ value: string; label: string }>;
   availableRooms: RoomOption[];
   onResetFilters: () => void;
@@ -48,11 +54,17 @@ export const TicketDispatchFilterBar: React.FC<TicketDispatchFilterBarProps> = (
   setRoomFilter,
   duplicateFilter,
   setDuplicateFilter,
+  ticketTypeFilter,
+  setTicketTypeFilter,
+  priorityFilter,
+  setPriorityFilter,
+  overdueFilter,
+  setOverdueFilter,
   categoryOptions,
   availableRooms,
   onResetFilters,
 }) => {
-  const hasFilter = Boolean(searchInput || statusFilter || categoryFilter || roomFilter || duplicateFilter);
+  const hasFilter = Boolean(searchInput || statusFilter || categoryFilter || roomFilter || duplicateFilter || ticketTypeFilter || priorityFilter || overdueFilter);
 
   return (
     <Card>
@@ -85,6 +97,35 @@ export const TicketDispatchFilterBar: React.FC<TicketDispatchFilterBarProps> = (
               <option value="IN_PROGRESS">Đang xử lý</option>
               <option value="COMPLETED">Chờ nghiệm thu</option>
               <option value="CLOSED">Đã đóng phiếu</option>
+              <option value="CANCELLED">Đã hủy</option>
+            </select>
+          </div>
+
+          <div>
+            <label style={labelStyle}>Loại yêu cầu</label>
+            <select value={ticketTypeFilter} onChange={(e) => setTicketTypeFilter(e.target.value)} style={inputBoxStyle}>
+              <option value="">Tất cả loại phiếu</option>
+              <option value="BUILDING_MAINTENANCE">Sự cố chung cư (Loại A)</option>
+              <option value="PAID_REPAIR">Sửa chữa có phí (Loại B)</option>
+            </select>
+          </div>
+
+          <div>
+            <label style={labelStyle}>Mức độ ưu tiên</label>
+            <select value={priorityFilter} onChange={(e) => setPriorityFilter(e.target.value)} style={inputBoxStyle}>
+              <option value="">Tất cả mức độ</option>
+              <option value="LOW">Thấp</option>
+              <option value="MEDIUM">Trung bình</option>
+              <option value="HIGH">Cao</option>
+              <option value="URGENT">Khẩn cấp</option>
+            </select>
+          </div>
+
+          <div>
+            <label style={labelStyle}>Hạn SLA</label>
+            <select value={overdueFilter} onChange={(e) => setOverdueFilter(e.target.value)} style={inputBoxStyle}>
+              <option value="">Tất cả</option>
+              <option value="true">Chỉ phiếu quá hạn SLA</option>
             </select>
           </div>
 

@@ -1,29 +1,22 @@
 // =========================================================================
 // TRANG QUẢN LÝ CĂN HỘ VÀ PHÊ DUYỆT CƯ DÂN (RESIDENTS & ROOMS MANAGEMENT)
-// Phụ trách: Thành viên Đức (Senior React + TypeScript Frontend Developer)
-// Phạm vi: web/src/pages/ResidentsPage.tsx
-// Chuẩn hóa: Civic Clarity + Warm Modern Design System (WCAG 2.2 AA)
+// Prompt 5/10: Hỗ trợ initialTab ('ROOMS' | 'RESIDENTS'), Tạo/Sửa/Archive/Restore căn hộ,
+//              Phê duyệt/Thu hồi cư dân, lọc isActive/isApproved, permission gating.
 // =========================================================================
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import axiosClient from '../api/axiosClient';
 import { API_ENDPOINTS } from '../api/endpoints';
-import { ApiEnvelope, getStoredUser } from '../utils/auth';
+import { useAuth } from '../contexts/AuthContext';
+import { ApiEnvelope } from '../utils/auth';
 import { fetchAllPaginatedItems, formatPaginationWarning } from '../utils/apiPagination';
 import { validateRoomForAssignment } from '../utils/roomValidation';
 import {
-  Button,
-  Card,
-  CardHeader,
-  CardTitle,
-  StatCard,
-  Badge,
-  ConfirmDialog,
-  Pagination,
-  LoadingSpinner,
-  EmptyState,
   AlertBanner,
+  Button,
+  ConfirmDialog,
   FeatureHeader,
+  Modal,
 } from '../components/common';
 import {
   ApiErrorShape,
@@ -41,15 +34,25 @@ import { ResidentsTabSection } from './residents/ResidentsTabSection';
 
 export * from './residents/types';
 
-// -------------------------------------------------------------------------
-// COMPONENT CHÍNH: ResidentsPage
-// -------------------------------------------------------------------------
+export interface ResidentsPageProps {
+  initialTab?: 'ROOMS' | 'RESIDENTS';
+}
 
-export const ResidentsPage: React.FC = () => {
-  // Tab điều hướng: 'ROOMS' (Căn hộ) | 'RESIDENTS' (Cư dân)
-  const [activeTab, setActiveTab] = useState<'ROOMS' | 'RESIDENTS'>('ROOMS');
+export const ResidentsPage: React.FC<ResidentsPageProps> = ({ initialTab = 'ROOMS' }) => {
+  const { hasPermission } = useAuth();
+  const canCreateRoom = hasPermission('rooms.create');
+  const canUpdateRoom = hasPermission('rooms.update');
+  const canArchiveRoom = hasPermission('rooms.archive');
+  const canRestoreRoom = hasPermission('rooms.restore');
+  const canApproveResident = hasPermission('residents.approve');
+  const canRevokeResident = hasPermission('residents.revoke');
+  const canAssignRoom = hasPermission('residents.assign_room');
 
-  // Chống rò rỉ bộ nhớ & cập nhật state khi unmount
+  const [activeTab, setActiveTab] = useState<'ROOMS' | 'RESIDENTS'>(initialTab);
+  useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
+
   const isMountedRef = useRef<boolean>(true);
   const assignCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const roomCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -68,31 +71,19 @@ export const ResidentsPage: React.FC = () => {
     };
   }, []);
 
-  // Chống Race Condition bằng Request Sequence Counter độc lập cho từng nhóm request
   const roomsReqSeqRef = useRef<number>(0);
   const residentsReqSeqRef = useRef<number>(0);
   const residentsStatsReqSeqRef = useRef<number>(0);
 
-  // -----------------------------------------------------------------------
-  // STATE: THỐNG KÊ TỔNG QUAN HỆ THỐNG (ACCURATE REAL COUNTS)
-  // -----------------------------------------------------------------------
   const [stats, setStats] = useState<{
     totalRooms: number | null;
     occupiedRooms: number | null;
     vacantRooms: number | null;
     totalResidents: number | null;
-  }>({
-    totalRooms: null,
-    occupiedRooms: null,
-    vacantRooms: null,
-    totalResidents: null,
-  });
-  const [statsLoading, setStatsLoading] = useState<boolean>(false);
+  }>({ totalRooms: null, occupiedRooms: null, vacantRooms: null, totalResidents: null });
   const [statsError, setStatsError] = useState<string>('');
 
-  // -----------------------------------------------------------------------
-  // STATE: QUẢN LÝ CĂN HỘ (ROOMS)
-  // -----------------------------------------------------------------------
+  // Rooms state
   const [rooms, setRooms] = useState<RoomItem[]>([]);
   const [roomsLoading, setRoomsLoading] = useState<boolean>(false);
   const [roomsError, setRoomsError] = useState<string>('');
@@ -103,40 +94,41 @@ export const ResidentsPage: React.FC = () => {
     totalPages: 1,
   });
 
-  // Bộ lọc căn hộ kèm Debounce tìm kiếm
   const [roomSearchInput, setRoomSearchInput] = useState<string>('');
   const [roomSearchDebounced, setRoomSearchDebounced] = useState<string>('');
   const [roomFloorFilter, setRoomFloorFilter] = useState<string>('');
   const [roomStatusFilter, setRoomStatusFilter] = useState<string>('');
+  const [roomTypeFilter, setRoomTypeFilter] = useState<string>('');
+  const [includeArchived, setIncludeArchived] = useState<boolean>(false);
 
-  // Debounce search input cho căn hộ (400ms)
   useEffect(() => {
-    const timer = setTimeout(() => {
-      setRoomSearchDebounced(roomSearchInput);
-    }, 400);
+    const timer = setTimeout(() => setRoomSearchDebounced(roomSearchInput), 400);
     return () => clearTimeout(timer);
   }, [roomSearchInput]);
 
-  // Modal tạo / sửa căn hộ
   const [isRoomModalOpen, setIsRoomModalOpen] = useState<boolean>(false);
   const [editingRoom, setEditingRoom] = useState<RoomItem | null>(null);
   const [roomFormData, setRoomFormData] = useState<RoomFormData>({
     roomNumber: '',
-    floor: '',
-    area: '',
+    floor: '1',
+    area: '65',
+    type: 'TWO_BEDROOM',
     status: 'VACANT' as RoomStatusType,
   });
   const [roomFormSubmitting, setRoomFormSubmitting] = useState<boolean>(false);
   const [roomFormError, setRoomFormError] = useState<string>('');
   const [roomFormSuccess, setRoomFormSuccess] = useState<string>('');
 
-  // -----------------------------------------------------------------------
-  // STATE: QUẢN LÝ CƯ DÂN (RESIDENTS)
-  // -----------------------------------------------------------------------
+  // Archive Room modal
+  const [archiveTargetRoom, setArchiveTargetRoom] = useState<RoomItem | null>(null);
+  const [archiveReason, setArchiveReason] = useState<string>('');
+  const [archiveSubmitting, setArchiveSubmitting] = useState<boolean>(false);
+  const [archiveError, setArchiveError] = useState<string>('');
+
+  // Residents state
   const [residents, setResidents] = useState<ResidentItem[]>([]);
   const [residentsLoading, setResidentsLoading] = useState<boolean>(false);
   const [residentsError, setResidentsError] = useState<string>('');
-  const [residentsApiUnavailable, setResidentsApiUnavailable] = useState<boolean>(false);
   const [residentsPagination, setResidentsPagination] = useState<PaginationMeta>({
     page: 1,
     limit: 10,
@@ -144,22 +136,20 @@ export const ResidentsPage: React.FC = () => {
     totalPages: 1,
   });
 
-  // Bộ lọc cư dân kèm Debounce tìm kiếm
   const [residentSearchInput, setResidentSearchInput] = useState<string>('');
   const [residentSearchDebounced, setResidentSearchDebounced] = useState<string>('');
   const [residentRoomFilter, setResidentRoomFilter] = useState<string>('');
+  const [residentApprovedFilter, setResidentApprovedFilter] = useState<string>('');
+  const [residentActiveFilter, setResidentActiveFilter] = useState<string>('');
 
-  // Debounce search input cho cư dân (400ms)
   useEffect(() => {
-    const timer = setTimeout(() => {
-      setResidentSearchDebounced(residentSearchInput);
-    }, 400);
+    const timer = setTimeout(() => setResidentSearchDebounced(residentSearchInput), 400);
     return () => clearTimeout(timer);
   }, [residentSearchInput]);
 
   const [actionNotice, setActionNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
-  // Modal gán / đổi căn hộ cho cư dân (BUG-05 Room Assignment)
+  // Assign room modal
   const [isAssignModalOpen, setIsAssignModalOpen] = useState<boolean>(false);
   const [assigningResident, setAssigningResident] = useState<ResidentItem | null>(null);
   const [selectedAssignRoomId, setSelectedAssignRoomId] = useState<string>('');
@@ -170,426 +160,168 @@ export const ResidentsPage: React.FC = () => {
   const [assignError, setAssignError] = useState<string>('');
   const [assignSuccess, setAssignSuccess] = useState<string>('');
 
-  // Xác nhận gỡ phòng (Move-out)
+  // Confirm dialogs
   const [residentMoveOutTarget, setResidentMoveOutTarget] = useState<ResidentItem | null>(null);
   const [residentMoveOutLoading, setResidentMoveOutLoading] = useState<boolean>(false);
+  const [residentApproveTarget, setResidentApproveTarget] = useState<ResidentItem | null>(null);
+  const [residentApproveLoading, setResidentApproveLoading] = useState<boolean>(false);
+  const [residentRevokeTarget, setResidentRevokeTarget] = useState<ResidentItem | null>(null);
+  const [residentRevokeLoading, setResidentRevokeLoading] = useState<boolean>(false);
 
-  // -----------------------------------------------------------------------
-  // TIỆN ÍCH TRÍCH XUẤT LỖI TỪ API RESPONSE
-  // -----------------------------------------------------------------------
   const parseErrorMessage = (err: unknown, fallback: string): string => {
     if (typeof err === 'object' && err !== null) {
       const apiErr = err as ApiErrorShape;
-      if (typeof apiErr.message === 'string' && apiErr.message.trim()) {
-        return apiErr.message;
-      }
+      if (typeof apiErr.message === 'string' && apiErr.message.trim()) return apiErr.message;
     }
     return fallback;
   };
 
-  // -----------------------------------------------------------------------
-  // API: CẬP NHẬT THỐNG KÊ THỰC TẾ
-  // -----------------------------------------------------------------------
   const fetchOverviewStats = useCallback(async () => {
     const seq = ++residentsStatsReqSeqRef.current;
-    setStatsLoading(true);
     setStatsError('');
     try {
-      const [totalRes, vacantRes, occupiedRes] = await Promise.allSettled([
-        axiosClient.get('/api/rooms?page=1&limit=1'),
-        axiosClient.get('/api/rooms?status=VACANT&page=1&limit=1'),
-        axiosClient.get('/api/rooms?status=OCCUPIED&page=1&limit=1'),
+      const [totalRes, vacantRes, occupiedRes, residentsRes] = await Promise.allSettled([
+        axiosClient.get(`${API_ENDPOINTS.ROOMS.LIST}?page=1&limit=1`),
+        axiosClient.get(`${API_ENDPOINTS.ROOMS.LIST}?status=VACANT&page=1&limit=1`),
+        axiosClient.get(`${API_ENDPOINTS.ROOMS.LIST}?status=OCCUPIED&page=1&limit=1`),
+        axiosClient.get(`${API_ENDPOINTS.AUTH.RESIDENTS}?page=1&limit=1`),
       ]);
+      if (seq !== residentsStatsReqSeqRef.current || !isMountedRef.current) return;
 
-      if (seq !== residentsStatsReqSeqRef.current || !isMountedRef.current) {
-        return;
-      }
-
-      let hasStatsFailure = false;
-      const parseSafeTotal = (res: PromiseSettledResult<unknown>): number | null => {
-        if (res.status === 'fulfilled') {
-          const env = res.value as unknown as ApiEnvelope<unknown[]>;
-          if (
-            typeof env?.pagination?.total === 'number' &&
-            Number.isFinite(env.pagination.total) &&
-            env.pagination.total >= 0
-          ) {
+      const parseTotal = (r: PromiseSettledResult<unknown>): number | null => {
+        if (r.status === 'fulfilled') {
+          const env = r.value as unknown as ApiEnvelope<unknown[]>;
+          if (typeof env?.pagination?.total === 'number' && Number.isFinite(env.pagination.total)) {
             return env.pagination.total;
           }
         }
-        hasStatsFailure = true;
         return null;
       };
 
-      const totalR = parseSafeTotal(totalRes);
-      const vacantR = parseSafeTotal(vacantRes);
-      const occupiedR = parseSafeTotal(occupiedRes);
+      const totalRooms = parseTotal(totalRes);
+      const vacantRooms = parseTotal(vacantRes);
+      const occupiedRooms = parseTotal(occupiedRes);
+      const totalResidents = parseTotal(residentsRes);
 
-      let totalResCount: number | null = null;
-      try {
-        const [residentsRes] = await Promise.allSettled([
-          axiosClient.get(`${API_ENDPOINTS.AUTH.RESIDENTS}?page=1&limit=1`),
-        ]);
-
-        if (seq !== residentsStatsReqSeqRef.current || !isMountedRef.current) {
-          return;
-        }
-
-        totalResCount = parseSafeTotal(residentsRes);
-      } catch {
-        hasStatsFailure = true;
+      setStats({ totalRooms, vacantRooms, occupiedRooms, totalResidents });
+      if (totalRooms === null || vacantRooms === null || occupiedRooms === null) {
+        setStatsError('Không thể nạp đầy đủ số liệu thống kê từ máy chủ.');
       }
-
-      if (seq === residentsStatsReqSeqRef.current && isMountedRef.current) {
-        setStats({
-          totalRooms: totalR,
-          vacantRooms: vacantR,
-          occupiedRooms: occupiedR,
-          totalResidents: totalResCount,
-        });
-        if (hasStatsFailure) {
-          setStatsError('Không thể nạp đầy đủ số liệu thống kê cư dân từ máy chủ. Vui lòng thử lại.');
-        } else {
-          setStatsError('');
-        }
-      }
-    } catch (e) {
-      console.error('[ResidentsPage] Lỗi thống kê:', e);
+    } catch {
       if (seq === residentsStatsReqSeqRef.current && isMountedRef.current) {
         setStatsError('Không thể nạp số liệu thống kê từ máy chủ.');
-      }
-    } finally {
-      if (seq === residentsStatsReqSeqRef.current && isMountedRef.current) {
-        setStatsLoading(false);
       }
     }
   }, []);
 
-  // -----------------------------------------------------------------------
-  // API: TẢI DANH MỤC CĂN HỘ
-  // -----------------------------------------------------------------------
   const fetchRooms = useCallback(
     async (targetPage = 1) => {
       const currentSeq = ++roomsReqSeqRef.current;
       setRoomsLoading(true);
       setRoomsError('');
-
       try {
-        const queryParams = new URLSearchParams();
-        queryParams.set('page', String(targetPage));
-        queryParams.set('limit', String(roomsPagination.limit));
+        const params = new URLSearchParams();
+        params.set('page', String(targetPage));
+        params.set('limit', String(roomsPagination.limit));
+        if (roomSearchDebounced.trim()) params.set('search', roomSearchDebounced.trim());
+        if (roomFloorFilter) params.set('floor', roomFloorFilter);
+        if (roomStatusFilter) params.set('status', roomStatusFilter);
+        if (roomTypeFilter) params.set('type', roomTypeFilter);
+        if (includeArchived) params.set('includeArchived', 'true');
 
-        if (roomSearchDebounced.trim()) {
-          queryParams.set('search', roomSearchDebounced.trim());
-        }
-        if (roomFloorFilter !== '') {
-          queryParams.set('floor', roomFloorFilter);
-        }
-        if (roomStatusFilter !== '') {
-          queryParams.set('status', roomStatusFilter);
-        }
+        const res = (await axiosClient.get(`${API_ENDPOINTS.ROOMS.LIST}?${params.toString()}`)) as unknown as ApiEnvelope<RoomItem[]>;
+        if (currentSeq !== roomsReqSeqRef.current || !isMountedRef.current) return;
 
-        const res = (await axiosClient.get(`/api/rooms?${queryParams.toString()}`)) as unknown as
-          | ApiEnvelope<RoomItem[]>
-          | { data: RoomItem[]; pagination?: PaginationMeta };
-
-        if (currentSeq !== roomsReqSeqRef.current || !isMountedRef.current) {
-          return;
-        }
-
-        let list: RoomItem[] = [];
-        let meta: PaginationMeta = {
+        const list = Array.isArray(res?.data) ? res.data : [];
+        const meta: PaginationMeta = res?.pagination || {
           page: targetPage,
           limit: roomsPagination.limit,
-          total: 0,
+          total: list.length,
           totalPages: 1,
         };
-
-        if (res && typeof res === 'object') {
-          if ('data' in res && Array.isArray(res.data)) {
-            list = res.data;
-          }
-          if ('pagination' in res && res.pagination) {
-            meta = res.pagination;
-          }
-        }
-
-        if (list.length === 0 && targetPage > 1 && meta.total > 0 && targetPage > meta.totalPages) {
-          void fetchRooms(Math.max(1, meta.totalPages));
-          return;
-        }
         setRooms(list);
         setRoomsPagination(meta);
       } catch (err: unknown) {
-        if (currentSeq !== roomsReqSeqRef.current || !isMountedRef.current) {
-          return;
-        }
-        const msg = parseErrorMessage(err, 'Không thể tải danh mục căn hộ từ máy chủ.');
-        setRoomsError(msg);
+        if (currentSeq !== roomsReqSeqRef.current || !isMountedRef.current) return;
+        setRoomsError(parseErrorMessage(err, 'Không thể tải danh mục căn hộ.'));
         setRooms([]);
       } finally {
-        if (currentSeq === roomsReqSeqRef.current && isMountedRef.current) {
-          setRoomsLoading(false);
-        }
+        if (currentSeq === roomsReqSeqRef.current && isMountedRef.current) setRoomsLoading(false);
       }
     },
-    [roomSearchDebounced, roomFloorFilter, roomStatusFilter, roomsPagination.limit]
+    [roomSearchDebounced, roomFloorFilter, roomStatusFilter, roomTypeFilter, includeArchived, roomsPagination.limit]
   );
 
-  // -----------------------------------------------------------------------
-  // API: TẢI DANH SÁCH CƯ DÂN
-  // -----------------------------------------------------------------------
   const fetchResidents = useCallback(
     async (targetPage = 1) => {
       const currentSeq = ++residentsReqSeqRef.current;
       setResidentsLoading(true);
       setResidentsError('');
-      setResidentsApiUnavailable(false);
-
       try {
-        const queryParams = new URLSearchParams();
-        queryParams.set('page', String(targetPage));
-        queryParams.set('limit', String(residentsPagination.limit));
+        const params = new URLSearchParams();
+        params.set('page', String(targetPage));
+        params.set('limit', String(residentsPagination.limit));
+        if (residentSearchDebounced.trim()) params.set('search', residentSearchDebounced.trim());
+        if (residentRoomFilter) params.set('roomId', residentRoomFilter);
+        if (residentApprovedFilter) params.set('isApproved', residentApprovedFilter);
+        if (residentActiveFilter) params.set('isActive', residentActiveFilter);
 
-        if (residentSearchDebounced.trim()) {
-          queryParams.set('search', residentSearchDebounced.trim());
-        }
-        if (residentRoomFilter !== '') {
-          queryParams.set('roomId', residentRoomFilter);
-        }
+        const res = (await axiosClient.get(`${API_ENDPOINTS.AUTH.RESIDENTS}?${params.toString()}`)) as unknown as ApiEnvelope<ResidentItem[]>;
+        if (currentSeq !== residentsReqSeqRef.current || !isMountedRef.current) return;
 
-        let res: unknown;
-        let usedFallback = false;
-
-        try {
-          res = await axiosClient.get(`${API_ENDPOINTS.AUTH.RESIDENTS}?${queryParams.toString()}`);
-        } catch (primaryErr: unknown) {
-          const apiErr = primaryErr as ApiErrorShape;
-          if (apiErr?.status === 404 || apiErr?.status === 501) {
-            const currentUser = getStoredUser();
-            if (currentUser?.role === 'ADMIN') {
-              usedFallback = true;
-              const fallbackParams = new URLSearchParams();
-              fallbackParams.set('role', 'RESIDENT');
-              fallbackParams.set('page', String(targetPage));
-              fallbackParams.set('limit', String(residentsPagination.limit));
-              if (residentSearchDebounced.trim()) {
-                fallbackParams.set('search', residentSearchDebounced.trim());
-              }
-              res = await axiosClient.get(`${API_ENDPOINTS.AUTH.ADMIN_USERS}?${fallbackParams.toString()}`);
-            } else {
-              if (isMountedRef.current) {
-                setResidentsApiUnavailable(true);
-                setResidentsError(
-                  'API danh sách cư dân (/api/apartments/residents) chưa khả dụng trên máy chủ (HTTP ' +
-                    (apiErr?.status || 404) +
-                    '). Phân quyền Ban quản lý không hỗ trợ nạp cư dân qua API quản trị nội bộ.'
-                );
-                setResidents([]);
-              }
-              return;
-            }
-          } else {
-            throw primaryErr;
-          }
-        }
-
-        if (currentSeq !== residentsReqSeqRef.current || !isMountedRef.current) {
-          return;
-        }
-
-        let list: ResidentItem[] = [];
-        let meta: PaginationMeta = {
+        const list = Array.isArray(res?.data) ? res.data : [];
+        const meta: PaginationMeta = res?.pagination || {
           page: targetPage,
           limit: residentsPagination.limit,
-          total: 0,
+          total: list.length,
           totalPages: 1,
         };
-
-        if (res && typeof res === 'object') {
-          const envelope = res as ApiEnvelope<ResidentItem[]>;
-          if (Array.isArray(envelope.data)) {
-            list = envelope.data;
-          }
-          if (envelope.pagination) {
-            meta = envelope.pagination;
-          }
-        }
-
-        if (usedFallback) {
-          list = list.filter((item) => item.role === 'RESIDENT');
-          if (residentRoomFilter !== '') {
-            const rId = Number(residentRoomFilter);
-            list = list.filter((item) => item.roomId === rId);
-          }
-        }
-
-        if (list.length === 0 && targetPage > 1 && meta.total > 0 && targetPage > meta.totalPages) {
-          void fetchResidents(Math.max(1, meta.totalPages));
-          return;
-        }
         setResidents(list);
         setResidentsPagination(meta);
       } catch (err: unknown) {
-        if (currentSeq !== residentsReqSeqRef.current || !isMountedRef.current) {
-          return;
-        }
-        const msg = parseErrorMessage(err, 'Không thể tải danh sách cư dân từ máy chủ.');
-        setResidentsError(msg);
+        if (currentSeq !== residentsReqSeqRef.current || !isMountedRef.current) return;
+        setResidentsError(parseErrorMessage(err, 'Không thể tải danh sách cư dân.'));
         setResidents([]);
       } finally {
-        if (currentSeq === residentsReqSeqRef.current && isMountedRef.current) {
-          setResidentsLoading(false);
-        }
+        if (currentSeq === residentsReqSeqRef.current && isMountedRef.current) setResidentsLoading(false);
       }
     },
-    [residentSearchDebounced, residentRoomFilter, residentsPagination.limit]
+    [residentSearchDebounced, residentRoomFilter, residentApprovedFilter, residentActiveFilter, residentsPagination.limit]
   );
 
   useEffect(() => {
-    fetchRooms(1);
+    void fetchRooms(1);
   }, [fetchRooms]);
 
   useEffect(() => {
-    fetchResidents(1);
+    void fetchResidents(1);
   }, [fetchResidents]);
 
   useEffect(() => {
-    fetchOverviewStats();
+    void fetchOverviewStats();
   }, [fetchOverviewStats]);
 
-  // -----------------------------------------------------------------------
-  // XỬ LÝ GÁN CĂN HỘ CHO CƯ DÂN
-  // -----------------------------------------------------------------------
-  const handleOpenAssignModal = async (resident: ResidentItem) => {
-    setAssigningResident(resident);
-    setSelectedAssignRoomId(resident.roomId ? String(resident.roomId) : '');
-    setAssignError('');
-    setAssignSuccess('');
-    setAssignRoomsWarning('');
-    setIsAssignModalOpen(true);
-    setAssignLoadingRooms(true);
-
-    try {
-      const fetchedRoomsRes = await fetchAllPaginatedItems<RoomItem>(API_ENDPOINTS.ROOMS.LIST);
-      if (isMountedRef.current) {
-        setAssignRoomsList(fetchedRoomsRes.items.length > 0 ? fetchedRoomsRes.items : rooms);
-        setAssignRoomsWarning(
-          fetchedRoomsRes.truncated && !fetchedRoomsRes.aborted
-            ? formatPaginationWarning('căn hộ gán phòng', fetchedRoomsRes)
-            : ''
-        );
-      }
-    } catch {
-      if (isMountedRef.current) {
-        setAssignRoomsList(rooms);
-      }
-    } finally {
-      if (isMountedRef.current) {
-        setAssignLoadingRooms(false);
-      }
-    }
+  const handleOpenCreateRoomModal = () => {
+    setEditingRoom(null);
+    setRoomFormData({
+      roomNumber: '',
+      floor: '1',
+      area: '65',
+      type: 'TWO_BEDROOM',
+      status: 'VACANT',
+    });
+    setRoomFormError('');
+    setRoomFormSuccess('');
+    setIsRoomModalOpen(true);
   };
 
-  const handleSubmitAssignRoom = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!assigningResident || assignSubmitting) return;
-
-    if (!selectedAssignRoomId) {
-      setAssignError('Vui lòng chọn căn hộ để gán cho cư dân.');
-      return;
-    }
-
-    const targetRoomId = Number(selectedAssignRoomId);
-    const targetRoom = assignRoomsList.find((r) => r.id === targetRoomId);
-    if (targetRoom) {
-      const check = validateRoomForAssignment(targetRoom);
-      if (!check.canAssign) {
-        setAssignError(check.reason || 'Căn hộ không hợp lệ để gán.');
-        return;
-      }
-    }
-
-    setAssignSubmitting(true);
-    setAssignError('');
-    setAssignSuccess('');
-
-    try {
-      await axiosClient.put(API_ENDPOINTS.AUTH.ASSIGN_ROOM(assigningResident.id), {
-        roomId: targetRoomId,
-      });
-
-      if (isMountedRef.current) {
-        setAssignSuccess(`Gán căn hộ thành công cho cư dân: ${assigningResident.fullName}`);
-        await fetchResidents(residentsPagination.page);
-        await fetchRooms(roomsPagination.page);
-        await fetchOverviewStats();
-
-        clearTimerRef(assignCloseTimerRef);
-        assignCloseTimerRef.current = setTimeout(() => {
-          assignCloseTimerRef.current = null;
-          if (isMountedRef.current) {
-            setIsAssignModalOpen(false);
-            setAssignSuccess('');
-            setAssigningResident(null);
-          }
-        }, 800);
-      }
-    } catch (err: unknown) {
-      if (isMountedRef.current) {
-        const msg = parseErrorMessage(err, 'Lỗi khi gán căn hộ cho cư dân.');
-        setAssignError(msg);
-      }
-    } finally {
-      if (isMountedRef.current) {
-        setAssignSubmitting(false);
-      }
-    }
-  };
-
-  const handleExecuteMoveOut = async () => {
-    if (!residentMoveOutTarget || residentMoveOutLoading) return;
-    setResidentMoveOutLoading(true);
-    setActionNotice(null);
-
-    try {
-      await axiosClient.put(API_ENDPOINTS.AUTH.ASSIGN_ROOM(residentMoveOutTarget.id), { roomId: null });
-      if (isMountedRef.current) {
-        setActionNotice({
-          type: 'success',
-          text: `Đã gỡ cư dân ${residentMoveOutTarget.fullName} khỏi căn hộ.`,
-        });
-        setResidentMoveOutTarget(null);
-        await Promise.all([
-          fetchResidents(residentsPagination.page),
-          fetchRooms(roomsPagination.page),
-          fetchOverviewStats(),
-        ]);
-      }
-    } catch (err: unknown) {
-      if (isMountedRef.current) {
-        setResidentMoveOutTarget(null);
-        setActionNotice({
-          type: 'error',
-          text: parseErrorMessage(err, 'Không thể gỡ cư dân khỏi căn hộ.'),
-        });
-      }
-    } finally {
-      if (isMountedRef.current) {
-        setResidentMoveOutLoading(false);
-      }
-    }
-  };
-
-  // -----------------------------------------------------------------------
-  // XỬ LÝ MODAL CĂN HỘ
-  // -----------------------------------------------------------------------
   const handleOpenEditRoomModal = (room: RoomItem) => {
     setEditingRoom(room);
     setRoomFormData({
       roomNumber: room.roomNumber,
       floor: String(room.floor),
       area: String(room.area),
+      type: room.type || 'TWO_BEDROOM',
       status: room.status,
     });
     setRoomFormError('');
@@ -599,41 +331,41 @@ export const ResidentsPage: React.FC = () => {
 
   const handleSubmitRoomForm = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingRoom || roomFormSubmitting) return;
+    if (roomFormSubmitting) return;
     setRoomFormError('');
     setRoomFormSuccess('');
 
-    if (!roomFormData.roomNumber.trim()) {
-      setRoomFormError('Vui lòng nhập số căn hộ (ví dụ: A-101).');
-      return;
-    }
-
+    const roomNumber = roomFormData.roomNumber.trim();
     const floorNum = parseInt(roomFormData.floor, 10);
-    if (isNaN(floorNum) || floorNum <= 0) {
-      setRoomFormError('Tầng phải là số nguyên dương.');
-      return;
-    }
-
     const areaNum = parseFloat(roomFormData.area);
-    if (isNaN(areaNum) || areaNum <= 0) {
-      setRoomFormError('Diện tích phải lớn hơn 0 m².');
-      return;
-    }
+    if (!roomNumber) return setRoomFormError('Vui lòng nhập số căn hộ.');
+    if (Number.isNaN(floorNum) || floorNum <= 0) return setRoomFormError('Tầng phải là số nguyên dương.');
+    if (Number.isNaN(areaNum) || areaNum <= 0) return setRoomFormError('Diện tích phải lớn hơn 0 m².');
 
     setRoomFormSubmitting(true);
     try {
-      await axiosClient.put(API_ENDPOINTS.ROOMS.UPDATE(editingRoom.id), {
-        roomNumber: roomFormData.roomNumber.trim(),
-        floor: floorNum,
-        area: areaNum,
-        status: roomFormData.status,
-      });
-      setRoomFormSuccess(`Cập nhật căn hộ [${roomFormData.roomNumber}] thành công!`);
+      if (editingRoom) {
+        await axiosClient.put(API_ENDPOINTS.ROOMS.UPDATE(editingRoom.id), {
+          roomNumber,
+          floor: floorNum,
+          area: areaNum,
+          type: roomFormData.type,
+          status: roomFormData.status,
+        });
+        setRoomFormSuccess(`Cập nhật căn hộ [${roomNumber}] thành công!`);
+      } else {
+        await axiosClient.post(API_ENDPOINTS.ROOMS.CREATE, {
+          roomNumber,
+          floor: floorNum,
+          area: areaNum,
+          type: roomFormData.type,
+          status: roomFormData.status === 'OCCUPIED' ? 'VACANT' : roomFormData.status,
+        });
+        setRoomFormSuccess(`Tạo căn hộ [${roomNumber}] thành công!`);
+      }
 
       if (!isMountedRef.current) return;
-      await fetchRooms(roomsPagination.page);
-      await fetchOverviewStats();
-
+      await Promise.all([fetchRooms(editingRoom ? roomsPagination.page : 1), fetchOverviewStats()]);
       clearTimerRef(roomCloseTimerRef);
       roomCloseTimerRef.current = setTimeout(() => {
         roomCloseTimerRef.current = null;
@@ -641,43 +373,174 @@ export const ResidentsPage: React.FC = () => {
           setIsRoomModalOpen(false);
           setRoomFormSuccess('');
         }
-      }, 700);
+      }, 650);
     } catch (err: unknown) {
-      if (isMountedRef.current) {
-        const msg = parseErrorMessage(err, 'Lỗi khi lưu thông tin căn hộ.');
-        setRoomFormError(msg);
-      }
+      if (isMountedRef.current) setRoomFormError(parseErrorMessage(err, 'Không thể lưu thông tin căn hộ.'));
     } finally {
+      if (isMountedRef.current) setRoomFormSubmitting(false);
+    }
+  };
+
+  const handleConfirmArchiveRoom = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!archiveTargetRoom || archiveSubmitting) return;
+    if (archiveReason.trim().length < 5) {
+      setArchiveError('Vui lòng nhập lý do lưu trữ tối thiểu 5 ký tự.');
+      return;
+    }
+    setArchiveSubmitting(true);
+    setArchiveError('');
+    try {
+      await axiosClient.post(API_ENDPOINTS.ROOMS.ARCHIVE(archiveTargetRoom.id), { reason: archiveReason.trim() });
+      setActionNotice({ type: 'success', text: `Đã lưu trữ mềm căn hộ ${archiveTargetRoom.roomNumber}.` });
+      setArchiveTargetRoom(null);
+      setArchiveReason('');
+      await Promise.all([fetchRooms(roomsPagination.page), fetchOverviewStats()]);
+    } catch (err: unknown) {
+      setArchiveError(parseErrorMessage(err, 'Không thể lưu trữ căn hộ.'));
+    } finally {
+      setArchiveSubmitting(false);
+    }
+  };
+
+  const handleRestoreRoom = async (room: RoomItem) => {
+    setActionNotice(null);
+    try {
+      await axiosClient.post(API_ENDPOINTS.ROOMS.RESTORE(room.id), { reason: 'Khôi phục vận hành căn hộ' });
+      setActionNotice({ type: 'success', text: `Đã khôi phục căn hộ ${room.roomNumber}.` });
+      await Promise.all([fetchRooms(roomsPagination.page), fetchOverviewStats()]);
+    } catch (err: unknown) {
+      setActionNotice({ type: 'error', text: parseErrorMessage(err, 'Không thể khôi phục căn hộ.') });
+    }
+  };
+
+  const handleOpenAssignModal = async (resident: ResidentItem) => {
+    setAssigningResident(resident);
+    setSelectedAssignRoomId(resident.roomId ? String(resident.roomId) : '');
+    setAssignError('');
+    setAssignSuccess('');
+    setAssignRoomsWarning('');
+    setIsAssignModalOpen(true);
+    setAssignLoadingRooms(true);
+    try {
+      const fetched = await fetchAllPaginatedItems<RoomItem>(API_ENDPOINTS.ROOMS.LIST);
       if (isMountedRef.current) {
-        setRoomFormSubmitting(false);
+        setAssignRoomsList(fetched.items.length > 0 ? fetched.items : rooms.filter((r) => !r.isArchived));
+        setAssignRoomsWarning(
+          fetched.truncated && !fetched.aborted ? formatPaginationWarning('căn hộ gán phòng', fetched) : ''
+        );
       }
+    } catch {
+      if (isMountedRef.current) setAssignRoomsList(rooms.filter((r) => !r.isArchived));
+    } finally {
+      if (isMountedRef.current) setAssignLoadingRooms(false);
+    }
+  };
+
+  const handleSubmitAssignRoom = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!assigningResident || assignSubmitting) return;
+    if (!selectedAssignRoomId) return setAssignError('Vui lòng chọn căn hộ.');
+
+    const targetRoomId = Number(selectedAssignRoomId);
+    const targetRoom = assignRoomsList.find((r) => r.id === targetRoomId);
+    if (targetRoom) {
+      const check = validateRoomForAssignment(targetRoom);
+      if (!check.canAssign) return setAssignError(check.reason || 'Căn hộ không hợp lệ.');
+    }
+
+    setAssignSubmitting(true);
+    setAssignError('');
+    setAssignSuccess('');
+    try {
+      await axiosClient.put(API_ENDPOINTS.AUTH.ASSIGN_ROOM(assigningResident.id), { roomId: targetRoomId });
+      if (isMountedRef.current) {
+        setAssignSuccess(`Gán căn hộ thành công cho ${assigningResident.fullName}`);
+        await Promise.all([fetchResidents(residentsPagination.page), fetchRooms(roomsPagination.page), fetchOverviewStats()]);
+        clearTimerRef(assignCloseTimerRef);
+        assignCloseTimerRef.current = setTimeout(() => {
+          assignCloseTimerRef.current = null;
+          if (isMountedRef.current) {
+            setIsAssignModalOpen(false);
+            setAssignSuccess('');
+            setAssigningResident(null);
+          }
+        }, 700);
+      }
+    } catch (err: unknown) {
+      if (isMountedRef.current) setAssignError(parseErrorMessage(err, 'Lỗi khi gán căn hộ.'));
+    } finally {
+      if (isMountedRef.current) setAssignSubmitting(false);
+    }
+  };
+
+  const handleExecuteMoveOut = async () => {
+    if (!residentMoveOutTarget || residentMoveOutLoading) return;
+    setResidentMoveOutLoading(true);
+    setActionNotice(null);
+    try {
+      await axiosClient.put(API_ENDPOINTS.AUTH.ASSIGN_ROOM(residentMoveOutTarget.id), { roomId: null });
+      setActionNotice({ type: 'success', text: `Đã gỡ cư dân ${residentMoveOutTarget.fullName} khỏi căn hộ.` });
+      setResidentMoveOutTarget(null);
+      await Promise.all([fetchResidents(residentsPagination.page), fetchRooms(roomsPagination.page), fetchOverviewStats()]);
+    } catch (err: unknown) {
+      setResidentMoveOutTarget(null);
+      setActionNotice({ type: 'error', text: parseErrorMessage(err, 'Không thể gỡ cư dân khỏi căn hộ.') });
+    } finally {
+      setResidentMoveOutLoading(false);
+    }
+  };
+
+  const handleExecuteApprove = async () => {
+    if (!residentApproveTarget || residentApproveLoading) return;
+    setResidentApproveLoading(true);
+    setActionNotice(null);
+    try {
+      await axiosClient.put(API_ENDPOINTS.AUTH.APPROVE_RESIDENT(residentApproveTarget.id));
+      setActionNotice({ type: 'success', text: `Đã phê duyệt cư dân ${residentApproveTarget.fullName}.` });
+      setResidentApproveTarget(null);
+      await Promise.all([fetchResidents(residentsPagination.page), fetchRooms(roomsPagination.page), fetchOverviewStats()]);
+    } catch (err: unknown) {
+      setResidentApproveTarget(null);
+      setActionNotice({ type: 'error', text: parseErrorMessage(err, 'Không thể phê duyệt cư dân.') });
+    } finally {
+      setResidentApproveLoading(false);
+    }
+  };
+
+  const handleExecuteRevoke = async () => {
+    if (!residentRevokeTarget || residentRevokeLoading) return;
+    setResidentRevokeLoading(true);
+    setActionNotice(null);
+    try {
+      await axiosClient.put(API_ENDPOINTS.AUTH.REVOKE_RESIDENT(residentRevokeTarget.id));
+      setActionNotice({ type: 'success', text: `Đã thu hồi phê duyệt cư dân ${residentRevokeTarget.fullName}.` });
+      setResidentRevokeTarget(null);
+      await Promise.all([fetchResidents(residentsPagination.page), fetchRooms(roomsPagination.page), fetchOverviewStats()]);
+    } catch (err: unknown) {
+      setResidentRevokeTarget(null);
+      setActionNotice({ type: 'error', text: parseErrorMessage(err, 'Không thể thu hồi phê duyệt.') });
+    } finally {
+      setResidentRevokeLoading(false);
     }
   };
 
   return (
     <div className="space-y-6">
-      {/* 1. Header Trang & Bộ Chuyển Tab */}
       <FeatureHeader
         accent="blue"
         eyebrow="Vận hành tòa nhà"
         title="Quản Lý Căn Hộ & Cư Dân"
-        description="Theo dõi danh mục căn hộ, tình trạng sử dụng và danh sách cư dân tòa nhà."
+        description="Quản lý vòng đời căn hộ, lưu trữ mềm, phê duyệt/thu hồi cư dân và đồng bộ tình trạng cư trú."
       />
 
       {actionNotice && (
-        <AlertBanner
-          type={actionNotice.type}
-          message={actionNotice.text}
-          onClose={() => setActionNotice(null)}
-        />
+        <AlertBanner type={actionNotice.type} message={actionNotice.text} onClose={() => setActionNotice(null)} />
       )}
 
-      {/* 2. Thẻ KPI Thống Kê Tổng Quan */}
       <ResidentsOverviewStats stats={stats} />
-
       {statsError && <AlertBanner type="warning" message={statsError} />}
 
-      {/* 3. Thanh Tab Điều Hướng */}
       <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-2">
         <button
           type="button"
@@ -703,7 +566,6 @@ export const ResidentsPage: React.FC = () => {
         </button>
       </div>
 
-      {/* 4. Nội Dung Tab 1: CĂN HỘ (ROOMS) */}
       {activeTab === 'ROOMS' && (
         <RoomsTabSection
           rooms={rooms}
@@ -716,17 +578,33 @@ export const ResidentsPage: React.FC = () => {
           setRoomFloorFilter={setRoomFloorFilter}
           roomStatusFilter={roomStatusFilter}
           setRoomStatusFilter={setRoomStatusFilter}
+          roomTypeFilter={roomTypeFilter}
+          setRoomTypeFilter={setRoomTypeFilter}
+          includeArchived={includeArchived}
+          setIncludeArchived={setIncludeArchived}
+          canCreate={canCreateRoom}
+          canUpdate={canUpdateRoom}
+          canArchive={canArchiveRoom}
+          canRestore={canRestoreRoom}
           onResetFilters={() => {
             setRoomSearchInput('');
             setRoomFloorFilter('');
             setRoomStatusFilter('');
+            setRoomTypeFilter('');
+            setIncludeArchived(false);
           }}
+          onOpenCreateRoom={handleOpenCreateRoomModal}
           onOpenEditRoom={handleOpenEditRoomModal}
-          onPageChange={(page) => fetchRooms(page)}
+          onRequestArchiveRoom={(r) => {
+            setArchiveTargetRoom(r);
+            setArchiveReason('');
+            setArchiveError('');
+          }}
+          onRequestRestoreRoom={(r) => void handleRestoreRoom(r)}
+          onPageChange={(page) => void fetchRooms(page)}
         />
       )}
 
-      {/* 5. Nội Dung Tab 2: CƯ DÂN (RESIDENTS) */}
       {activeTab === 'RESIDENTS' && (
         <ResidentsTabSection
           residents={residents}
@@ -736,13 +614,24 @@ export const ResidentsPage: React.FC = () => {
           residentSearchInput={residentSearchInput}
           setResidentSearchInput={setResidentSearchInput}
           residentRoomFilter={residentRoomFilter}
+          residentApprovedFilter={residentApprovedFilter}
+          setResidentApprovedFilter={setResidentApprovedFilter}
+          residentActiveFilter={residentActiveFilter}
+          setResidentActiveFilter={setResidentActiveFilter}
+          canApprove={canApproveResident}
+          canRevoke={canRevokeResident}
+          canAssignRoom={canAssignRoom}
           onResetFilters={() => {
             setResidentSearchInput('');
             setResidentRoomFilter('');
+            setResidentApprovedFilter('');
+            setResidentActiveFilter('');
           }}
           onOpenAssignModal={handleOpenAssignModal}
-          onRequestMoveOut={(resident) => setResidentMoveOutTarget(resident)}
-          onPageChange={(page) => fetchResidents(page)}
+          onRequestApprove={(r) => setResidentApproveTarget(r)}
+          onRequestRevoke={(r) => setResidentRevokeTarget(r)}
+          onRequestMoveOut={(r) => setResidentMoveOutTarget(r)}
+          onPageChange={(page) => void fetchResidents(page)}
         />
       )}
 
@@ -760,6 +649,39 @@ export const ResidentsPage: React.FC = () => {
         }}
         onSubmit={handleSubmitRoomForm}
       />
+
+      <Modal
+        isOpen={archiveTargetRoom !== null}
+        onClose={() => !archiveSubmitting && setArchiveTargetRoom(null)}
+        title={`Lưu Trữ Mềm Căn Hộ ${archiveTargetRoom?.roomNumber || ''}`}
+        description="Căn hộ đã lưu trữ sẽ không thể gán cư dân, đăng ký xe hoặc lập hóa đơn mới."
+      >
+        <form onSubmit={handleConfirmArchiveRoom} className="space-y-4">
+          {archiveError && <AlertBanner type="error" message={archiveError} />}
+          <div>
+            <label className="block text-xs font-bold uppercase text-slate-600 mb-1">
+              Lý do lưu trữ <span className="text-rose-500">*</span>
+            </label>
+            <textarea
+              required
+              minLength={5}
+              rows={3}
+              value={archiveReason}
+              onChange={(e) => setArchiveReason(e.target.value)}
+              placeholder="Ví dụ: Cải tạo mặt bằng kỹ thuật dài hạn..."
+              className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm outline-none focus:ring-2 focus:ring-rose-500"
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setArchiveTargetRoom(null)} disabled={archiveSubmitting}>
+              Hủy
+            </Button>
+            <Button variant="danger" type="submit" isLoading={archiveSubmitting}>
+              Xác nhận lưu trữ
+            </Button>
+          </div>
+        </form>
+      </Modal>
 
       <AssignRoomModal
         isOpen={isAssignModalOpen}
@@ -779,13 +701,39 @@ export const ResidentsPage: React.FC = () => {
         onSubmit={handleSubmitAssignRoom}
       />
 
+      {residentApproveTarget && (
+        <ConfirmDialog
+          isOpen={true}
+          onClose={() => !residentApproveLoading && setResidentApproveTarget(null)}
+          onConfirm={handleExecuteApprove}
+          title="Xác Nhận Phê Duyệt Cư Dân"
+          message={`Phê duyệt tài khoản [${residentApproveTarget.fullName}] vào căn hộ ${residentApproveTarget.room?.roomNumber || residentApproveTarget.roomId || ''}?`}
+          confirmLabel="Phê duyệt"
+          confirmVariant="primary"
+          isLoading={residentApproveLoading}
+        />
+      )}
+
+      {residentRevokeTarget && (
+        <ConfirmDialog
+          isOpen={true}
+          onClose={() => !residentRevokeLoading && setResidentRevokeTarget(null)}
+          onConfirm={handleExecuteRevoke}
+          title="Xác Nhận Thu Hồi Phê Duyệt"
+          message={`Thu hồi phê duyệt sẽ vô hiệu hóa toàn bộ phiên đăng nhập hiện tại của [${residentRevokeTarget.fullName}] và đồng bộ lại trạng thái phòng.`}
+          confirmLabel="Thu hồi duyệt"
+          confirmVariant="danger"
+          isLoading={residentRevokeLoading}
+        />
+      )}
+
       {residentMoveOutTarget && (
         <ConfirmDialog
           isOpen={true}
           onClose={() => !residentMoveOutLoading && setResidentMoveOutTarget(null)}
           onConfirm={handleExecuteMoveOut}
           title="Xác Nhận Gỡ Cư Dân Khỏi Căn Hộ"
-          message={`Cư dân [${residentMoveOutTarget.fullName}] sẽ được gỡ khỏi căn hộ hiện tại. Nếu căn hộ không còn cư dân nào khác, trạng thái phòng sẽ chuyển về Phòng trống.`}
+          message={`Cư dân [${residentMoveOutTarget.fullName}] sẽ được gỡ khỏi căn hộ hiện tại. Nếu căn hộ không còn cư dân hoặc thành viên hộ nào khác, trạng thái phòng sẽ chuyển về Phòng trống.`}
           confirmLabel="Xác nhận gỡ phòng"
           confirmVariant="danger"
           isLoading={residentMoveOutLoading}

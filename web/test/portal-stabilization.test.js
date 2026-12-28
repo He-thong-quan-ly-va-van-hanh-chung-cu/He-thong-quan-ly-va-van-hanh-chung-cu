@@ -106,37 +106,31 @@ describe('1. Ticket Category Standardization Across Actors & Dataset', () => {
   });
 });
 
-describe('2. CSS Stylesheet Isolation (Zero Unscoped Shared Collisions)', () => {
-  const sheets = [
-    { file: 'src/styles/technician-tasks.css', root: '.tech-tasks-page' },
-    { file: 'src/styles/feedback-management.css', root: '.feedback-page' },
-    { file: 'src/styles/announcements.css', root: '.announcements-page' },
+describe('2. Unified Design System (Legacy Per-Page CSS Removed — DEF-19)', () => {
+  const removedSheets = [
+    'src/styles/technician-tasks.css',
+    'src/styles/feedback-management.css',
+    'src/styles/announcements.css',
+  ];
+  const refactoredPages = [
+    'src/pages/TechnicianTasksPage.tsx',
+    'src/pages/FeedbackManagementPage.tsx',
+    'src/pages/AnnouncementsPage.tsx',
+    'src/pages/BillingManagerPage.tsx',
+    'src/pages/TicketDispatchPage.tsx',
   ];
 
-  for (const { file, root } of sheets) {
-    it(`CSS-ISO: ${file} cô lập toàn bộ selector bên trong ${root}`, () => {
+  for (const file of removedSheets) {
+    it(`DS-UNIFIED: Đã loại bỏ stylesheet rời rạc ${file}`, () => {
+      assert.strictEqual(fs.existsSync(path.join(webRoot, file)), false, `Phải xóa CSS legacy ${file}`);
+    });
+  }
+
+  for (const file of refactoredPages) {
+    it(`DS-UNIFIED: ${file} không dùng <style> inline hay import legacy stylesheet`, () => {
       const content = fs.readFileSync(path.join(webRoot, file), 'utf8');
-      const lines = content.split(/\r?\n/);
-      const unscoped = [];
-
-      for (let i = 0; i < lines.length; i++) {
-        const line = lines[i];
-        const trimmed = line.trim();
-        if (!trimmed || trimmed.startsWith('/*') || trimmed.startsWith('*') || trimmed.startsWith('@')) {
-          continue;
-        }
-        const openIdx = line.indexOf('{');
-        if (openIdx === -1) continue;
-        const selectorPart = line.slice(0, openIdx).trim();
-        if (!selectorPart || selectorPart === root) continue;
-        for (const sel of selectorPart.split(',').map((s) => s.trim()).filter(Boolean)) {
-          if (!sel.startsWith(`${root} `)) {
-            unscoped.push(`L${i + 1}: ${sel}`);
-          }
-        }
-      }
-
-      assert.deepStrictEqual(unscoped, [], `Phát hiện selector chưa cô lập trong ${file}: ${unscoped.join('; ')}`);
+      assert.strictEqual(content.includes('<style'), false, `${file} không được chứa thẻ <style>`);
+      assert.strictEqual(content.includes('../styles/'), false, `${file} không được import legacy ../styles/`);
     });
   }
 });

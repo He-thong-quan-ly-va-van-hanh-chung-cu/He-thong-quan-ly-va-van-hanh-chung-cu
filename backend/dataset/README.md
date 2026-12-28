@@ -3,7 +3,7 @@
 
 **Vị trí:** `backend/dataset/`
 **Công nghệ:** TypeScript, Prisma Client 5, Node.js 22.x / 24.x LTS (CI: Node 24), PostgreSQL 16, Bcryptjs
-**Trạng thái:** Đã triển khai & kiểm định (báo cáo In-Memory gần nhất lưu tại `reports/validation-report.json`, ngày `2026-11-16`)
+**Trạng thái:** Đã triển khai & kiểm định (Prompt 9/10: bổ sung fixture đơn định `reporting-bqt.generator.ts`, `reporting-bqt.check.ts` và `reporting-bqt-generator.test.ts` cho báo cáo tài chính/tuổi nợ 5 bucket, Ticket SLA, tồn kho không âm, BQT Maker-Checker vượt ngưỡng & CSV formula injection; **10/10** dataset suites + **8/8** validation checks PASS).
 
 ---
 
@@ -34,7 +34,10 @@ backend/dataset/
 │   │   ├── payment.generator.ts
 │   │   ├── feedback.generator.ts
 │   │   ├── notification.generator.ts
-│   │   └── media-asset.generator.ts
+│   │   ├── media-asset.generator.ts
+│   │   ├── operations.generator.ts    # Generator độc lập Prompt 6 (Vendor/Asset/PM/WO/Inventory/Contract)
+│   │   ├── operations-p7.generator.ts # Generator độc lập Prompt 7 (Shifts/Checklists/Visitors/SecurityLogs)
+│   │   └── reporting-bqt.generator.ts # Generator độc lập Prompt 9 (Reports/Debt Aging/SLA/BQT/CSV safety)
 │   └── utils/                     # Tiện ích bổ trợ (PRNG, Decimal, Password)
 │       ├── random.ts
 │       ├── password.ts
@@ -55,6 +58,8 @@ backend/dataset/
 │   ├── media-asset-generator.test.ts # Kiểm thử chính sách Zero-Asset & RBAC (M8/M8.1)
 │   ├── seed-orchestration.test.ts # Kiểm thử điều phối seed, ID mapping & an toàn DB (M9)
 │   ├── validation-suite.test.ts   # Kiểm thử toàn diện 8 nhóm tiêu chuẩn kiểm toán (M10)
+│   ├── operations-generator.test.ts # Kiểm thử generator & validator vận hành (Prompt 6 & 7)
+│   ├── reporting-bqt-generator.test.ts # Kiểm thử generator & validator Reporting/BQT/Export (Prompt 9)
 │   └── checks/                    # Các check logic chuyên biệt (8 nhóm kiểm toán)
 │       ├── types.ts               # Định nghĩa giao diện Snapshot & CheckResult
 │       ├── counts.check.ts        # 5.1 Quy mô số lượng 8 models
@@ -64,7 +69,9 @@ backend/dataset/
 │       ├── feedback.check.ts      # 5.5 Góp ý cư dân, phân quyền RBAC và phạm vi phòng
 │       ├── notification.check.ts  # 5.6 Thông báo tòa nhà, tác giả và số phòng
 │       ├── media.check.ts         # 5.7 Chính sách Zero-Asset và an toàn URL media
-│       └── privacy.check.ts       # 5.8 Quét PII (SĐT, CCCD, Base64, domain email, Bcrypt hash)
+│       ├── privacy.check.ts       # 5.8 Quét PII (SĐT, CCCD, Base64, domain email, Bcrypt hash)
+│       ├── operations.check.ts    # Kiểm toán FK, vị trí tài sản, ledger tồn kho & Maker-Checker hợp đồng (P6)
+│       └── reporting-bqt.check.ts # Kiểm toán báo cáo, tuổi nợ, SLA, BQT Maker-Checker & CSV injection (P9)
 └── reports/                       # Thư mục chứa báo cáo nghiệm thu phát sinh
     └── .gitkeep
 ```
@@ -104,19 +111,22 @@ backend/dataset/
    - **Quy trình Media Upload & Xác thực hợp lệ của Backend**:
      Tài sản MediaAsset thật chỉ được tạo ra thông qua luồng nghiệp vụ chính thống của backend application:
      1. **Cấp chữ ký & Intent Token (`POST /api/media/signature`)**:
-        - **Phân quyền vai trò (RBAC)**:
-          - `tickets`: `RESIDENT`, `BQL`, `ADMIN`. Nếu có `ticketId`: Cư dân chỉ được tải ảnh cho phiếu của chính mình hoặc cùng căn hộ; thợ kỹ thuật bị cấm (`FORBIDDEN_TECH_PURPOSE`).
-          - `materials`: `TECHNICIAN`, `BQL`, `ADMIN`. Bắt buộc phải có `ticketId` (`MISSING_TICKET_ID`); cư dân bị cấm (`FORBIDDEN_RESIDENT_MATERIALS`).
-          - `announcements`: `BQL`, `ADMIN` (thông báo tòa nhà).
+        - **Phân quyền vai trò / permission (RBAC)**:
+          - `tickets`: `RESIDENT`, `STAFF`/`ADMIN` có quyền. Nếu có `ticketId`: Cư dân chỉ được tải ảnh cho phiếu của chính mình hoặc cùng căn hộ; thợ kỹ thuật bị cấm (`FORBIDDEN_TECH_PURPOSE`).
+          - `materials`: `STAFF` (kỹ thuật)/`ADMIN`. Bắt buộc phải có `ticketId` (`MISSING_TICKET_ID`); cư dân bị cấm (`FORBIDDEN_RESIDENT_MATERIALS`).
+          - `announcements`: `STAFF`/`ADMIN` có quyền đăng thông báo tòa nhà.
+          - `utility_readings`: nhân viên ghi chỉ số điện/nước (chỉ nhận ảnh).
+          - `documents`: nhân viên có `media.upload_documents` (PDF `raw` tối đa 10 MB hoặc ảnh tối đa 5 MB, `deliveryType = 'authenticated'`).
         - **Ràng buộc phân công thợ & trạng thái Ticket đối với `materials`**:
           - Thợ kỹ thuật bắt buộc phải là người được chỉ định phụ trách phiếu sự cố đó (`ticket.technicianId === currentUser.id`).
           - Phiếu sự cố bắt buộc phải đang ở trạng thái `IN_PROGRESS` hoặc `COMPLETED`.
         - **Chính sách Delivery Type**:
           - `announcements`: `'upload'` (công khai CDN cho toàn cư dân).
-          - `tickets` & `materials`: `'authenticated'` (riêng tư, chỉ truy cập qua Signed URL).
+          - `tickets`, `materials`, `utility_readings` & `documents`: `'authenticated'` (riêng tư, chỉ truy cập qua Signed URL).
         - **Giới hạn tệp**:
           - Ảnh: Tối đa 5 MB (5,242,880 bytes), định dạng: `jpg`, `jpeg`, `png`, `webp`.
           - Video: Tối đa 20 MB (20,971,520 bytes), định dạng: `mp4`, `mov`.
+          - PDF (`raw`, chỉ cho `documents`): Tối đa 10 MB (10,485,760 bytes), định dạng: `pdf`.
         - Máy chủ sinh Upload Intent Token (HMAC-SHA256) có thời hạn 15 phút (900 giây) kèm chữ ký Cloudinary Direct Upload.
      2. **Tải lên trực tiếp**: Client tải tệp trực tiếp từ thiết bị lên Cloudinary qua URL đã ký.
      3. **Xác nhận & Kiểm duyệt qua Admin API (`POST /api/media/confirm`)**:
@@ -196,6 +206,7 @@ npx ts-node -T dataset/validation/feedback-notification-generator.test.ts
 npx ts-node -T dataset/validation/media-asset-generator.test.ts
 npx ts-node -T dataset/validation/seed-orchestration.test.ts
 npx ts-node -T dataset/validation/validation-suite.test.ts
+npx ts-node -T dataset/validation/operations-generator.test.ts
 npx ts-node -T dataset/validation/debug.test.ts
 ```
 

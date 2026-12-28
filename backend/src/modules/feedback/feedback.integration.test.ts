@@ -7,10 +7,10 @@
 //           Cập nhật trạng thái giải quyết (isResolved), và Chống tiêm dữ liệu (Data Tampering).
 // =========================================================================
 import jwt from 'jsonwebtoken';
-import { Role } from '@prisma/client';
+import { Role, StaffDepartment } from '@prisma/client';
 import feedbackRouter from './feedback.controller';
 import { getJwtSecret } from '../../common/middleware/auth';
-import { ResourceTracker } from '../../test/integration-setup';
+import { createTestSessionToken, ResourceTracker } from '../../test/integration-setup';
 
 interface TestResult {
   name: string;
@@ -82,18 +82,8 @@ function invokeFeedback(options: {
 /**
  * Tạo token JWT chuẩn với chữ ký HS256 thật cho người dùng test
  */
-function createAuthToken(user: { id: number; role: Role; username: string; fullName: string; roomId?: number | null }): string {
-  return jwt.sign(
-    {
-      id: user.id,
-      role: user.role,
-      username: user.username,
-      fullName: user.fullName,
-      roomId: user.roomId || null,
-    },
-    getJwtSecret(),
-    { expiresIn: '1d', algorithm: 'HS256' }
-  );
+async function createAuthToken(prisma: any, user: { id: number; role: Role; department?: StaffDepartment | null; username: string; fullName: string; roomId?: number | null }): Promise<string> {
+  return createTestSessionToken(prisma, user, getJwtSecret(), '1d');
 }
 
 /**
@@ -158,12 +148,13 @@ export async function runFeedbackIntegrationTests(
         password: '$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy',
         fullName: 'Trưởng Ban Quản Lý Test',
         email: `bql_fdb_${RUN_KEY}@building.test`,
-        role: Role.BQL,
+        role: Role.STAFF,
+        department: StaffDepartment.RECEPTION,
         isApproved: true,
       },
     });
     tracker.trackUser(bqlUser.id);
-    const bqlToken = createAuthToken(bqlUser);
+    const bqlToken = await createAuthToken(prisma, bqlUser);
 
     // Thợ kỹ thuật (TECHNICIAN - không có quyền phân hệ phản ánh)
     const techUser = await prisma.user.create({
@@ -172,12 +163,13 @@ export async function runFeedbackIntegrationTests(
         password: '$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy',
         fullName: 'Thợ Kỹ Thuật Test',
         email: `tech_fdb_${RUN_KEY}@building.test`,
-        role: Role.TECHNICIAN,
+        role: Role.STAFF,
+        department: StaffDepartment.TECHNICAL,
         isApproved: true,
       },
     });
     tracker.trackUser(techUser.id);
-    const techToken = createAuthToken(techUser);
+    const techToken = await createAuthToken(prisma, techUser);
 
     // Cư dân 1 (Thuộc Phòng 1)
     const resident1 = await prisma.user.create({
@@ -192,7 +184,7 @@ export async function runFeedbackIntegrationTests(
       },
     });
     tracker.trackUser(resident1.id);
-    const resident1Token = createAuthToken(resident1);
+    const resident1Token = await createAuthToken(prisma, resident1);
 
     // Cư dân 2 (Thuộc Phòng 2 - Căn hộ độc lập khác)
     const resident2 = await prisma.user.create({
@@ -207,7 +199,7 @@ export async function runFeedbackIntegrationTests(
       },
     });
     tracker.trackUser(resident2.id);
-    const resident2Token = createAuthToken(resident2);
+    const resident2Token = await createAuthToken(prisma, resident2);
 
     // Cư dân 3 (Chưa được gán phòng: roomId = null)
     const residentNoRoom = await prisma.user.create({
@@ -222,7 +214,7 @@ export async function runFeedbackIntegrationTests(
       },
     });
     tracker.trackUser(residentNoRoom.id);
-    const residentNoRoomToken = createAuthToken(residentNoRoom);
+    const residentNoRoomToken = await createAuthToken(prisma, residentNoRoom);
 
     console.log(`  -> Đã tạo 2 Phòng, 1 BQL, 1 Thợ kỹ thuật, và 3 Cư dân test thành công.\n`);
 

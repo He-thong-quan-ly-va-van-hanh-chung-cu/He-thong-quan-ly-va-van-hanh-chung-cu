@@ -34,6 +34,9 @@ export function buildCloudinaryFormData(file: Blob, signed: UploadSignatureRespo
     formData.append('type', signed.deliveryType);
   }
   formData.append('overwrite', 'false');
+  if (Array.isArray(signed.allowedFormats) && signed.allowedFormats.length > 0) {
+    formData.append('allowed_formats', signed.allowedFormats.join(','));
+  }
   formData.append('tags', signed.tags);
   formData.append('context', signed.context);
   return formData;

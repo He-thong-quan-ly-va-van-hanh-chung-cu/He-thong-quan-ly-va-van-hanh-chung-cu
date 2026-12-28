@@ -6,11 +6,14 @@ import { fetchAllPaginatedItems } from '../../../utils/apiPagination';
 import {
   RESIDENT_TICKET_STEPS,
   ResidentTicket,
+  TICKET_PRIORITY_LABELS,
+  TICKET_SLA_LABELS,
   formatResidentDate,
   getResidentTicketStatusLabel,
 } from '../../../utils/residentPortal';
 import { formatTicketCategoryLabel } from '../../../constants/ticketCategories';
 import { getTicketIncidentMediaUrls } from '../../../utils/mediaUpload';
+import { TicketQuotesHistoryPanel } from '../../../components/tickets/TicketQuotesHistoryPanel';
 import {
   AlertBanner,
   Badge,
@@ -74,6 +77,7 @@ export const TicketTimelineTab: React.FC = () => {
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState('');
   const [actionNotice, setActionNotice] = useState('');
+  const [typeFilter, setTypeFilter] = useState<string>('');
   const [cancelTargetId, setCancelTargetId] = useState<number | null>(null);
   const [cancelLoading, setCancelLoading] = useState(false);
 
@@ -90,7 +94,9 @@ export const TicketTimelineTab: React.FC = () => {
         { pageLimit: 50 }
       );
       if (seq !== listSeqRef.current || !isMountedRef.current) return;
-      const historyItems = listRes.items.filter((item) => item.status !== 'COMPLETED');
+      const historyItems = listRes.items.filter(
+        (item) => item.status !== 'COMPLETED' && (!typeFilter || (item.ticketType ?? 'BUILDING_MAINTENANCE') === typeFilter)
+      );
       const nextTotal = historyItems.length;
       const nextTotalPages = Math.max(1, Math.ceil(nextTotal / PAGE_SIZE));
       const safePage = Math.min(Math.max(1, targetPage), nextTotalPages);
@@ -109,7 +115,7 @@ export const TicketTimelineTab: React.FC = () => {
         setLoading(false);
       }
     }
-  }, []);
+  }, [typeFilter]);
 
   const fetchDetail = useCallback(async (id: number, silent = false) => {
     const seq = ++detailSeqRef.current;
@@ -133,14 +139,14 @@ export const TicketTimelineTab: React.FC = () => {
         setDetailLoading(false);
       }
     }
-  }, []);
+  }, [typeFilter]);
 
   useEffect(() => {
     isMountedRef.current = true;
     return () => {
       isMountedRef.current = false;
     };
-  }, []);
+  }, [typeFilter]);
 
   useEffect(() => {
     void fetchList(page);
@@ -168,8 +174,8 @@ export const TicketTimelineTab: React.FC = () => {
     setCancelLoading(true);
     setError('');
     try {
-      await axiosClient.put(API_ENDPOINTS.TICKETS.TICKET_STATUS(cancelTargetId), {
-        status: 'CLOSED',
+      await axiosClient.post(API_ENDPOINTS.TICKETS.CANCEL(cancelTargetId), {
+        reason: 'Cư dân chủ động hủy yêu cầu từ cổng thông tin.',
       });
       if (!isMountedRef.current) return;
       const cancelledId = cancelTargetId;
@@ -193,8 +199,31 @@ export const TicketTimelineTab: React.FC = () => {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-slate-500">
-          Lịch sử các phiếu sự cố đã gửi và đã nghiệm thu (các phiếu chờ nghiệm thu hiển thị tại mục Nghiệm thu & đánh giá).
+          Lịch sử các phiếu sự cố đã gửi, báo giá sửa chữa có phí và phiếu đã đóng/đã hủy.
         </p>
+        <div className="flex flex-wrap gap-1.5">
+          {[
+            { value: '', label: 'Tất cả' },
+            { value: 'BUILDING_MAINTENANCE', label: 'Sự cố chung cư' },
+            { value: 'PAID_REPAIR', label: 'Sửa chữa có phí' },
+          ].map((opt) => (
+            <button
+              key={opt.value || 'all'}
+              type="button"
+              onClick={() => {
+                setTypeFilter(opt.value);
+                setPage(1);
+              }}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer ${
+                typeFilter === opt.value
+                  ? 'bg-indigo-600 text-white border-indigo-600'
+                  : 'bg-white text-slate-700 border-slate-300'
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
       </div>
 
       {error && <AlertBanner type="error" message={error} onClose={() => setError('')} />}
@@ -234,6 +263,35 @@ export const TicketTimelineTab: React.FC = () => {
                     </div>
                     <div className="text-xs text-slate-500">
                       Vị trí: {ticket.roomId === null ? 'Khu vực chung' : ticket.room?.roomNumber ? `Phòng ${ticket.room.roomNumber}` : 'Căn hộ của bạn'} · Ngày gửi: {formatResidentDate(ticket.createdAt)}
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border ${
+                          ticket.ticketType === 'PAID_REPAIR'
+                            ? 'bg-amber-50 text-amber-800 border-amber-200'
+                            : 'bg-slate-50 text-slate-700 border-slate-200'
+                        }`}
+                      >
+                        {ticket.ticketType === 'PAID_REPAIR' ? 'Có phí (Báo giá)' : 'Miễn phí (Loại A)'}
+                      </span>
+                      {ticket.priority && (
+                        <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-blue-50 text-blue-800 border border-blue-200">
+                          Ưu tiên: {TICKET_PRIORITY_LABELS[ticket.priority] || ticket.priority}
+                        </span>
+                      )}
+                      {ticket.slaStatus && ticket.slaStatus !== 'NONE' && (
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border ${
+                            ticket.slaStatus === 'OVERDUE'
+                              ? 'bg-red-50 text-red-700 border-red-200'
+                              : ticket.slaStatus === 'AT_RISK'
+                              ? 'bg-amber-50 text-amber-800 border-amber-200'
+                              : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                          }`}
+                        >
+                          {TICKET_SLA_LABELS[ticket.slaStatus] || ticket.slaStatus}
+                        </span>
+                      )}
                     </div>
                     {ticket.isDuplicate && (
                       <Badge variant="warning">Trùng lặp trong 24h</Badge>
@@ -413,6 +471,16 @@ export const TicketTimelineTab: React.FC = () => {
                 )}
               </div>
             )}
+
+            <TicketQuotesHistoryPanel
+              ticketId={detailTicket.id}
+              ticketType={detailTicket.ticketType ?? 'BUILDING_MAINTENANCE'}
+              ticketStatus={detailTicket.status}
+              onChanged={() => {
+                void fetchDetail(detailTicket.id, true);
+                void fetchList(page, true);
+              }}
+            />
           </div>
         ) : null}
       </Modal>
@@ -422,7 +490,7 @@ export const TicketTimelineTab: React.FC = () => {
         onClose={() => !cancelLoading && setCancelTargetId(null)}
         onConfirm={handleConfirmCancelTicket}
         title="Xác Nhận Hủy Phiếu Sự Cố"
-        message={`Bạn có chắc muốn hủy phiếu sự cố #${cancelTargetId}? Phiếu sẽ chuyển sang trạng thái Đã đóng và không được điều phối kỹ thuật viên nữa.`}
+        message={`Bạn có chắc muốn hủy phiếu sự cố #${cancelTargetId}? Phiếu sẽ chuyển sang trạng thái Đã hủy (CANCELLED) và không được điều phối kỹ thuật viên nữa.`}
         confirmLabel="Xác nhận hủy phiếu"
         confirmVariant="danger"
         isLoading={cancelLoading}

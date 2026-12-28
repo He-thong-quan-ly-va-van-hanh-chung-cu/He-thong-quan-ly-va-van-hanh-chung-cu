@@ -43,10 +43,10 @@
 | :--- | :--- | :--- |
 | **Backend Runtime** | Node.js (22.x / 24.x LTS), Express `^4.19.2`, TypeScript `^5.4.5` | CI chạy Node 24 LTS |
 | **ORM & Database** | Prisma (`prisma` / `@prisma/client` `^5.14.0`), PostgreSQL 16 | `postgres:16-alpine` trong `docker-compose.test.yml` |
-| **Xác thực & Bảo mật** | `jsonwebtoken` `^9.0.2`, `bcryptjs` `^2.4.3`, `helmet` `^9.0.0`, `cors` `^2.8.5` | JWT HS256 kèm `tokenVersion` |
-| **Realtime & Media** | `socket.io` `^4.7.5`, `cloudinary` `^2.11.0` | Direct Signed Upload & Webhook-less Socket.IO |
-| **Web Frontend** | React `^18.3.1`, Vite `^6.4.6`, React Router DOM `^7.18.7`, Tailwind CSS `^3.4.19`, Axios `^1.7.2`, `socket.io-client` `^4.8.4` | SPA hợp nhất 4 actor |
-| **CI/CD** | GitHub Actions ([.github/workflows/ci.yml](.github/workflows/ci.yml)) | Whitespace, Hygiene, Backend + PG ACL, Dataset, Web Build |
+| **Xác thực & Bảo mật** | `jsonwebtoken` `^9.0.2`, `bcryptjs` `^2.4.3`, `helmet` `^9.0.0`, `cors` `^2.8.5`, `ioredis` (shared rate-limit/lockout `DEF-13`), `sanitize-input.ts` | JWT HS256 kèm `sid`/`tokenVersion`, OWASP hardened |
+| **Email & Realtime & Media** | `nodemailer` (`CONFIGURED`/`BLOCKED` live), `socket.io` `^4.7.5`, `cloudinary` `^2.11.0` | Direct Signed Upload (live verified), single Socket.IO client |
+| **Web Frontend** | React `^18.3.1`, Vite `^6.4.6`, React Router DOM `^7.18.7`, Tailwind CSS `^3.4.19`, Axios `^1.7.2`, `socket.io-client` `^4.8.4` | SPA hợp nhất 8 actor + safe static-shell PWA |
+| **E2E & CI/CD** | Playwright (`e2e/`, 11 journeys / 6 viewports), GitHub Actions ([.github/workflows/ci.yml](.github/workflows/ci.yml)) | 7 jobs: whitespace, backend (+Redis 7), dataset, web, security-audit, backup-restore-drill, e2e |
 
 ---
 
@@ -57,15 +57,16 @@ flowchart LR
     Web["Unified Web Portal (web/)<br/>ADMIN | BQL | TECHNICIAN | RESIDENT"] -->|REST API + JWT + Idempotency-Key| API["Backend API (backend/)<br/>Express + TypeScript (RBAC)"]
     Web <-->|Socket.IO + JWT| API
     Web -->|Direct Signed Upload| Cloud["Cloudinary CDN<br/>(tùy chọn theo cấu hình)"]
-    API -->|Prisma ORM| PG[("PostgreSQL 16<br/>(9 Models, 5 Enums)")]
+    API -->|Prisma ORM| PG[("PostgreSQL 16<br/>(53 Tables, 52 Seqs, 62 CHECKs)")]
     API -->|Admin API Verify / Signed Access| Cloud
     API -->|Dynamic QR URL| VietQR["VietQR (img.vietqr.io)"]
 ```
 
 - **Backend API (`backend/`):** Express HTTP Server + Socket.IO tích hợp trên cùng một HTTP Server ([backend/src/main.ts](backend/src/main.ts)). Mọi route nghiệp vụ gắn dưới `/api/*` qua [backend/src/app.module.ts](backend/src/app.module.ts), kiểm tra JWT + đồng bộ trạng thái người dùng trực tiếp từ PostgreSQL (`isActive`, `isApproved`, `role`, `roomId`, `tokenVersion`).
 - **Web Frontend (`web/`):** Ứng dụng SPA React + Vite duy nhất phục vụ cả 4 actor (**bao gồm đầy đủ phân hệ Cư dân `RESIDENT` đã chuyển lên Web** tại `web/src/pages/resident-portal/`). Trên nhánh `main` hiện tại chỉ tồn tại ứng dụng Web (`web/`) và Backend (`backend/`), không có ứng dụng Mobile.
-- **Database (PostgreSQL 16 + Prisma):** Lưu trữ dữ liệu nghiệp vụ thật với 9 models và 10 ràng buộc `CHECK` bảo vệ toàn vẹn ở tầng PostgreSQL.
+- **Database (PostgreSQL 16 + Prisma):** Lưu trữ dữ liệu nghiệp vụ thật với **53 bảng**, **52 sequences**, **62 ràng buộc `CHECK`**, **13 migrations** và **156 mã quyền RBAC** (hoàn tất Prompt 10/10: Reporting indexes + real async export worker `SKIP LOCKED`, Redis shared store `DEF-13`, OWASP hardening, backup/restore drill, Playwright E2E).
 - **Dataset (`backend/dataset/`):** Bộ công cụ dòng lệnh **tùy chọn** dùng để sinh dữ liệu kiểm thử tổng hợp ban đầu cho Test Database trống; ứng dụng Web và Backend hoạt động bình thường trên dữ liệu rỗng, dữ liệu thủ công hoặc dữ liệu vận hành thực tế mà không phụ thuộc vào Dataset.
+- **Kiểm thử hiện tại (sau Prompt 10/10 + Final Logic Hardening):** Backend **32** unit suites (`npm test`, incl. `test:client-ip` 14/14, `test:redis-policy` 13/13, `test:bqt` 11/11, `test:owasp` 29/29 & `test:smtp` 9/9), PostgreSQL 16 **18** integration suites (incl. Suite 17/17 reporting perf 5k/10k/5k & Suite 18/18 expense concurrency/over-budget RBAC), Redis 7 (`test:redis` 13/13), Dataset **10** suites, Web **18** test suites, Playwright E2E **11/11** (`e2e/`, 8 actors & 6 viewports), Cloudinary live **13/13**, non-empty Backup/Restore drill PG16 (`332,226` bytes, 16/16 tables non-empty, `Invoice=2350000.00`, `Payment=1750000.00`, `PaymentReversal=250000.00`), SMTP live honestly `BLOCKED`/`CONFIGURED`. Xem [RELEASE_READINESS.md](docs/quality/RELEASE_READINESS.md), [SECURITY_AUDIT.md](docs/security/SECURITY_AUDIT.md), [DEPLOYMENT_RUNBOOK.md](docs/operations/DEPLOYMENT_RUNBOOK.md), [BACKUP_RESTORE_RUNBOOK.md](docs/operations/BACKUP_RESTORE_RUNBOOK.md).
 - **Dịch vụ ngoại vi:**
   - **VietQR:** Sinh URL mã QR chuyển khoản động tại `backend/src/common/utils/vietqr.ts`. Production bắt buộc cấu hình tài khoản ngân hàng thật (`BQL_BANK_ID`, `BQL_ACCOUNT_NO`); Non-production hỗ trợ cờ opt-in `ALLOW_DEMO_VIETQR=true` để thử nghiệm.
   - **Cloudinary:** Luồng Direct Signed Upload (`/api/media/signature`, `/api/media/confirm`, `/api/media/access/:publicId`), lưu metadata xác thực vào `MediaAsset`. Yêu cầu cấu hình biến môi trường Cloudinary hợp lệ để hoạt động.

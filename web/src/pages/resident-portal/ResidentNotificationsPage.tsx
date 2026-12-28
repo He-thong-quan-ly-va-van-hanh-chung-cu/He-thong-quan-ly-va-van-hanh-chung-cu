@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import axiosClient from '../../api/axiosClient';
 import { API_ENDPOINTS } from '../../api/endpoints';
 import { ApiEnvelope } from '../../utils/auth';
+import { getNotificationPriorityMeta } from '../../utils/activityNotifications';
+import { subscribeRealtimeEvent } from '../../utils/realtimeClient';
 import {
   ResidentNotice,
   formatResidentDate,
@@ -70,6 +72,25 @@ export const ResidentNotificationsPage: React.FC = () => {
     void fetchNotices(page);
   }, [fetchNotices, page]);
 
+  // Cross-tab read-state sync via singleton RealtimeClient
+  useEffect(() => {
+    const unsubRead = subscribeRealtimeEvent('notification:read', (payload: { notificationId?: number; readAt?: string }) => {
+      if (!payload?.notificationId) return;
+      setNotices((prev) =>
+        prev.map((n) =>
+          n.id === payload.notificationId ? { ...n, isRead: true, readAt: payload.readAt || new Date().toISOString() } : n
+        )
+      );
+    });
+    const unsubReadAll = subscribeRealtimeEvent('notification:read-all', () => {
+      void fetchNotices(page, true);
+    });
+    return () => {
+      unsubRead();
+      unsubReadAll();
+    };
+  }, [fetchNotices, page]);
+
   const handleRealtimeRefresh = useCallback(
     (reason: 'connect' | 'notification:new') => {
       if (reason === 'notification:new') {
@@ -87,6 +108,30 @@ export const ResidentNotificationsPage: React.FC = () => {
 
   const socketConnected = useResidentNotificationSocket(handleRealtimeRefresh);
 
+  const handleOpenNotice = (notice: ResidentNotice) => {
+    setSelectedNotice(notice);
+    if (!notice.isRead) {
+      setNotices((prev) =>
+        prev.map((n) => (n.id === notice.id ? { ...n, isRead: true, readAt: new Date().toISOString() } : n))
+      );
+      void axiosClient.post(API_ENDPOINTS.NOTIFICATIONS.MARK_READ(notice.id)).catch(() => {
+        void fetchNotices(page, true);
+      });
+    }
+  };
+
+  const handleMarkAllRead = async () => {
+    const before = new Date().toISOString();
+    try {
+      await axiosClient.post(API_ENDPOINTS.NOTIFICATIONS.READ_ALL, { before });
+      void fetchNotices(page, true);
+    } catch {
+      void fetchNotices(page, true);
+    }
+  };
+
+  const hasUnread = notices.some((n) => !n.isRead);
+
   return (
     <div className="max-w-4xl mx-auto space-y-6">
       <FeatureHeader
@@ -95,9 +140,16 @@ export const ResidentNotificationsPage: React.FC = () => {
         title="Bảng tin tòa nhà"
         description="Thông báo chung và tin gửi riêng cho căn hộ của bạn"
         actions={
-          <Badge variant={socketConnected ? 'success' : 'neutral'} dot>
-            {socketConnected ? 'Đang nhận cập nhật trực tiếp' : 'Cập nhật thủ công'}
-          </Badge>
+          <div className="flex flex-wrap items-center gap-2">
+            {hasUnread && (
+              <Button variant="secondary" size="sm" onClick={() => void handleMarkAllRead()}>
+                Đánh dấu tất cả đã đọc
+              </Button>
+            )}
+            <Badge variant={socketConnected ? 'success' : 'neutral'} dot>
+              {socketConnected ? 'Đang nhận cập nhật trực tiếp' : 'Cập nhật thủ công'}
+            </Badge>
+          </div>
         }
       />
 
@@ -122,20 +174,37 @@ export const ResidentNotificationsPage: React.FC = () => {
         </Card>
       ) : (
         <div className="space-y-2.5">
-          {notices.map((notice) => (
-            <button
-              key={notice.id}
-              type="button"
-              onClick={() => setSelectedNotice(notice)}
-              className={`w-full text-left bg-white rounded-xl border border-slate-200 border-l-4 ${
-                notice.targetRoom ? 'border-l-violet-500' : 'border-l-cyan-500'
-              } px-4 py-3 shadow-sm hover:bg-slate-50 hover:border-slate-300 transition cursor-pointer focus:outline-none focus:ring-2 focus:ring-cyan-500`}
-            >
-              <h3 className="text-sm font-semibold text-slate-900 leading-snug">
-                {notice.title}
-              </h3>
-            </button>
-          ))}
+          {notices.map((notice) => {
+            const isRoomScoped = Boolean(notice.targetRoomId || notice.targetRoom);
+            const prio = getNotificationPriorityMeta(notice.priority);
+            return (
+              <button
+                key={notice.id}
+                type="button"
+                onClick={() => handleOpenNotice(notice)}
+                className={`w-full text-left rounded-xl border border-slate-200 border-l-4 ${
+                  isRoomScoped ? 'border-l-violet-500' : 'border-l-cyan-500'
+                } ${!notice.isRead ? 'bg-sky-50/50' : 'bg-white'} px-4 py-3 shadow-sm hover:bg-slate-50 hover:border-slate-300 transition cursor-pointer focus:outline-none focus:ring-2 focus:ring-cyan-500`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+                  <div className="flex items-center gap-1.5">
+                    <span className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold ${prio.className}`}>
+                      {prio.label}
+                    </span>
+                    {!notice.isRead && (
+                      <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-100 text-rose-700">
+                        Mới
+                      </span>
+                    )}
+                  </div>
+                  <span className="text-[11px] text-slate-500">{formatResidentDate(notice.createdAt)}</span>
+                </div>
+                <h3 className={`text-sm leading-snug ${!notice.isRead ? 'font-bold text-slate-900' : 'font-medium text-slate-700'}`}>
+                  {notice.title}
+                </h3>
+              </button>
+            );
+          })}
         </div>
       )}
 
@@ -162,8 +231,10 @@ export const ResidentNotificationsPage: React.FC = () => {
         {selectedNotice && (
           <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
-              <Badge variant={selectedNotice.targetRoom ? 'violet' : 'cyan'}>
-                {selectedNotice.targetRoom ? `Căn hộ ${selectedNotice.targetRoom}` : 'Toàn tòa nhà'}
+              <Badge variant={selectedNotice.targetRoomId || selectedNotice.targetRoom ? 'violet' : 'cyan'}>
+                {selectedNotice.targetRoomId || selectedNotice.targetRoom
+                  ? `Căn hộ ${selectedNotice.targetRoom || ''}`.trim()
+                  : 'Toàn tòa nhà'}
               </Badge>
               <span>{formatResidentDate(selectedNotice.createdAt)}</span>
             </div>

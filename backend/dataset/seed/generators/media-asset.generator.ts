@@ -4,7 +4,7 @@
 // Đặc tả: Milestone 8.1 – Hardened Zero-Asset Policy & No Untrusted Ingestion
 // =========================================================================
 
-import { Role } from '@prisma/client';
+import { Role, StaffDepartment } from '@prisma/client';
 import { DATASET_CONFIG } from '../../config/dataset.config';
 import type { GeneratedUser } from './user.generator';
 import type { GeneratedTicket } from './ticket.generator';
@@ -13,7 +13,7 @@ import type { GeneratedTicket } from './ticket.generator';
  * Danh sách mục đích tải lên được whitelist toàn hệ thống
  * Nguồn chân lý: backend/src/modules/media/media.config.ts
  */
-export const WHITELISTED_MEDIA_PURPOSES = ['tickets', 'materials', 'announcements'] as const;
+export const WHITELISTED_MEDIA_PURPOSES = ['tickets', 'materials', 'announcements', 'utility_readings', 'documents', 'assets', 'checklists', 'security_logs'] as const;
 export type MediaPurpose = (typeof WHITELISTED_MEDIA_PURPOSES)[number];
 
 /**
@@ -21,21 +21,42 @@ export type MediaPurpose = (typeof WHITELISTED_MEDIA_PURPOSES)[number];
  * Nguồn chân lý: backend/src/modules/media/media.config.ts
  */
 export const MEDIA_PURPOSE_ROLE_PERMISSIONS: Record<MediaPurpose, Role[]> = {
-  tickets: [Role.RESIDENT, Role.BQL, Role.ADMIN],
-  materials: [Role.TECHNICIAN, Role.BQL, Role.ADMIN],
-  announcements: [Role.BQL, Role.ADMIN],
+  tickets: [Role.RESIDENT, Role.STAFF, Role.ADMIN],
+  materials: [Role.STAFF, Role.ADMIN],
+  announcements: [Role.STAFF, Role.ADMIN],
+  utility_readings: [Role.STAFF, Role.ADMIN],
+  documents: [Role.ADMIN, Role.STAFF],
+  assets: [Role.ADMIN, Role.STAFF],
+  checklists: [Role.ADMIN, Role.STAFF],
+  security_logs: [Role.ADMIN, Role.STAFF],
+};
+
+export const MEDIA_PURPOSE_DEPARTMENT_PERMISSIONS: Partial<Record<MediaPurpose, StaffDepartment[]>> = {
+  tickets: [StaffDepartment.RECEPTION, StaffDepartment.OPERATIONS],
+  materials: [StaffDepartment.TECHNICAL],
+  announcements: [StaffDepartment.RECEPTION, StaffDepartment.OPERATIONS],
+  utility_readings: [StaffDepartment.TECHNICAL],
+  documents: [StaffDepartment.RECEPTION, StaffDepartment.OPERATIONS],
+  assets: [StaffDepartment.TECHNICAL, StaffDepartment.OPERATIONS],
+  checklists: [StaffDepartment.OPERATIONS, StaffDepartment.SECURITY, StaffDepartment.RECEPTION, StaffDepartment.TECHNICAL],
+  security_logs: [StaffDepartment.SECURITY],
 };
 
 /**
  * Chính sách Delivery Type theo mục đích:
  * Nguồn chân lý: backend/src/modules/media/media.config.ts
  * - announcements: 'upload' (Công khai qua CDN cho toàn cư dân xem bảng tin)
- * - tickets & materials: 'authenticated' (Riêng tư, chống xem trực tiếp nếu không có Signed URL)
+ * - tickets, materials, utility_readings, documents: 'authenticated' (Riêng tư, chống xem trực tiếp nếu không có Signed URL)
  */
 export const MEDIA_DELIVERY_TYPE_BY_PURPOSE: Record<MediaPurpose, 'upload' | 'authenticated'> = {
   announcements: 'upload',
   tickets: 'authenticated',
   materials: 'authenticated',
+  utility_readings: 'authenticated',
+  documents: 'authenticated',
+  assets: 'authenticated',
+  checklists: 'authenticated',
+  security_logs: 'authenticated',
 };
 
 /**
@@ -43,6 +64,7 @@ export const MEDIA_DELIVERY_TYPE_BY_PURPOSE: Record<MediaPurpose, 'upload' | 'au
  * Nguồn chân lý: backend/src/modules/media/media.config.ts
  * - Ảnh: tối đa 5 MB (5,242,880 bytes), định dạng: jpg, jpeg, png, webp
  * - Video: tối đa 20 MB (20,971,520 bytes), định dạng: mp4, mov
+ * - Tài liệu tòa nhà: tối đa 10 MB, định dạng: pdf, jpg, jpeg, png, webp
  * - Upload Intent Token: HMAC-SHA256 có hiệu lực 15 phút (900 giây)
  */
 export const MEDIA_POLICY_LIMITS = {
@@ -53,6 +75,10 @@ export const MEDIA_POLICY_LIMITS = {
   VIDEO: {
     MAX_BYTES: 20 * 1024 * 1024,
     ALLOWED_FORMATS: ['mp4', 'mov'] as const,
+  },
+  DOCUMENT: {
+    MAX_BYTES: 10 * 1024 * 1024,
+    ALLOWED_FORMATS: ['pdf', 'jpg', 'jpeg', 'png', 'webp'] as const,
   },
   INTENT_TOKEN_EXPIRY_SECONDS: 15 * 60,
 } as const;
@@ -65,7 +91,7 @@ export interface GeneratedMediaAsset {
   id: number;
   publicId: string;
   url: string;
-  resourceType: 'image' | 'video';
+  resourceType: 'image' | 'video' | 'raw';
   deliveryType: 'upload' | 'authenticated' | 'private';
   purpose: MediaPurpose;
   bytes: number;
@@ -75,8 +101,15 @@ export interface GeneratedMediaAsset {
   duration: number | null;
   uploaderId: number;
   ticketId: number | null;
+  assetId: number | null;
   isConfirmed: boolean;
   confirmedAt: Date | null;
+  cleanupStatus: 'AVAILABLE' | 'CLAIMED' | 'DELETE_FAILED' | 'PURGED';
+  cleanupClaimedAt: Date | null;
+  cleanupClaimToken: string | null;
+  cleanupAttempts: number;
+  cleanupRetryAfter: Date | null;
+  cleanupLastError: string | null;
   createdAt: Date;
   updatedAt: Date;
 }

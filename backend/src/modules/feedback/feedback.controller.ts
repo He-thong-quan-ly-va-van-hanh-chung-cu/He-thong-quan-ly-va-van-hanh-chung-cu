@@ -2,11 +2,16 @@
 // PHÂN HỆ HÒM THƯ GÓP Ý & PHẢN ÁNH CỦA CƯ DÂN (FEEDBACK MODULE)
 // Phụ trách: Hiếu
 // Chức năng: Router khai báo endpoints góp ý; nghiệp vụ tách về handlers/
-// An toàn bảo mật: RBAC, Record-Level Access Control, Chống ID Probing, ACID Transaction
+// An toàn bảo mật: Permission RBAC, Record-Level Access Control, Chống ID Probing, ACID Transaction
 // =========================================================================
 import { Router } from 'express';
 import { Role } from '@prisma/client';
-import { extractUser, requireAuth, requireRoles } from '../../common/middleware/auth';
+import {
+  extractUser,
+  requireAuth,
+  requirePermissions,
+  requireRoles,
+} from '../../common/middleware/auth';
 import { sensitiveActionRateLimiter } from '../../common/middleware/rate-limit';
 import {
   listMyFeedbackHandler,
@@ -25,12 +30,12 @@ const router = Router();
 router.use(extractUser);
 router.use(requireAuth);
 
-router.post('/', sensitiveActionRateLimiter, createFeedbackHandler);
-router.get('/my-feedback', listMyFeedbackHandler);
-router.get('/', listFeedbackHandler);
-router.get('/:id', getFeedbackDetailHandler);
-router.post('/:id/reply', requireRoles(Role.BQL), replyFeedbackHandler);
-router.put('/:id/reply', requireRoles(Role.BQL), replyFeedbackHandler);
-router.patch('/:id/status', requireRoles(Role.BQL), updateFeedbackStatusHandler);
+router.post('/', requirePermissions('feedback.create'), sensitiveActionRateLimiter, createFeedbackHandler);
+router.get('/my-feedback', requireRoles(Role.RESIDENT), listMyFeedbackHandler);
+router.get('/', requirePermissions('feedback.view'), listFeedbackHandler);
+router.get('/:id', requirePermissions('feedback.view'), getFeedbackDetailHandler);
+router.post('/:id/reply', requirePermissions('feedback.reply'), replyFeedbackHandler);
+router.put('/:id/reply', requirePermissions('feedback.reply'), replyFeedbackHandler);
+router.patch('/:id/status', requirePermissions('feedback.reply'), updateFeedbackStatusHandler);
 
 export default router;

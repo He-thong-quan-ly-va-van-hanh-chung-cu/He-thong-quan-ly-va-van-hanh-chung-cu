@@ -5,7 +5,7 @@
 // =========================================================================
 
 import assert from 'assert';
-import { Role, TicketStatus } from '@prisma/client';
+import { Role, StaffDepartment, TicketStatus } from '@prisma/client';
 import { generateRooms, GeneratedRoom } from '../seed/generators/room.generator';
 import { generateUsers, GeneratedUser } from '../seed/generators/user.generator';
 import {
@@ -101,8 +101,12 @@ runTest('2.1 Mọi residentId đều tham chiếu tới User có thật trong d�
     assert.ok(creator, `Ticket ${t.id} có residentId ${t.residentId} không tồn tại`);
     // Người tạo vé hợp lệ: RESIDENT hoặc Ban quản lý tạo thay
     assert.ok(
-      creator.role === Role.RESIDENT || creator.role === Role.BQL || creator.role === Role.ADMIN,
-      `Ticket ${t.id} người tạo có vai trò không hợp lệ: ${creator.role}`
+      creator.role === Role.RESIDENT ||
+        (creator.role === Role.STAFF &&
+          (creator.department === StaffDepartment.RECEPTION ||
+            creator.department === StaffDepartment.OPERATIONS)) ||
+        creator.role === Role.ADMIN,
+      `Ticket ${t.id} người tạo có vai trò không hợp lệ: ${creator.role}/${creator.department ?? 'NONE'}`
     );
   }
 });
@@ -144,8 +148,13 @@ runTest('2.5 Mọi technicianId (khi không null) đều tham chiếu tới User
       assert.ok(tech, `Ticket ${t.id} gán technicianId ${t.technicianId} không tồn tại`);
       assert.strictEqual(
         tech.role,
-        Role.TECHNICIAN,
-        `Ticket ${t.id} gán cho user ${tech.id} có vai trò ${tech.role}, không phải TECHNICIAN`
+        Role.STAFF,
+        `Ticket ${t.id} gán cho user ${tech.id} có vai trò ${tech.role}, không phải STAFF`
+      );
+      assert.strictEqual(
+        tech.department,
+        StaffDepartment.TECHNICAL,
+        `Ticket ${t.id} gán cho user ${tech.id} có phòng ban ${tech.department}, không phải TECHNICAL`
       );
     }
   }
@@ -618,12 +627,14 @@ runTest('8.2 Thiếu vai trò RESIDENT hoặc TECHNICIAN phải ném lỗi', () 
     /Không tìm thấy User nào có vai trò RESIDENT/
   );
 
-  const noTechs = sampleUsers.filter((u) => u.role !== Role.TECHNICIAN);
+  const noTechs = sampleUsers.filter(
+    (u) => !(u.role === Role.STAFF && u.department === StaffDepartment.TECHNICAL)
+  );
   assert.throws(
     () => {
       generateTickets(noTechs, sampleRooms);
     },
-    /Không tìm thấy User nào có vai trò TECHNICIAN/
+    /Không tìm thấy User nào thuộc phòng TECHNICAL/
   );
 });
 
@@ -692,7 +703,13 @@ runTest('9.1 Toàn bộ dữ liệu vượt qua checkTicketIntegrity của hệ 
       t.status === TicketStatus.IN_PROGRESS ||
       t.status === TicketStatus.COMPLETED
     ) {
-      if (!t.technicianId || userMap.get(t.technicianId)?.role !== Role.TECHNICIAN) {
+      const assigned = userMap.get(t.technicianId ?? -1);
+      if (
+        !t.technicianId ||
+        !assigned ||
+        assigned.role !== Role.STAFF ||
+        assigned.department !== StaffDepartment.TECHNICAL
+      ) {
         invalidTech++;
       }
     }

@@ -1,6 +1,21 @@
 import type { PortalMode } from '../portalMode.ts';
 
-export type AppRole = 'ADMIN' | 'BQL' | 'TECHNICIAN' | 'RESIDENT';
+export type AppRole = 'ADMIN' | 'STAFF' | 'RESIDENT' | 'BQT';
+
+export type StaffDepartment =
+  | 'RECEPTION'
+  | 'TECHNICAL'
+  | 'SECURITY'
+  | 'ACCOUNTING'
+  | 'OPERATIONS'
+  | 'OTHER'
+  | 'UNASSIGNED';
+
+export interface StaffProfileSummary {
+  employeeCode?: string | null;
+  jobTitle?: string | null;
+  internalPhone?: string | null;
+}
 
 export interface StoredUser {
   id?: number;
@@ -9,10 +24,15 @@ export interface StoredUser {
   email?: string;
   phone?: string;
   role?: AppRole;
+  department?: StaffDepartment | null;
   roomId?: number | null;
   roomNumber?: string | null;
   isApproved?: boolean;
   isActive?: boolean;
+  mustChangePassword?: boolean;
+  sessionId?: string;
+  permissions?: string[];
+  staffProfile?: StaffProfileSummary | null;
 }
 
 export interface LoginResponseData {
@@ -84,8 +104,25 @@ export interface FormattedAxiosError {
   raw: unknown;
 }
 
-export const ALL_ROLES: AppRole[] = ['ADMIN', 'BQL', 'TECHNICIAN', 'RESIDENT'];
-export const WEB_PORTAL_ROLES: AppRole[] = ['ADMIN', 'BQL', 'TECHNICIAN', 'RESIDENT'];
+export const ALL_ROLES: AppRole[] = ['ADMIN', 'STAFF', 'RESIDENT', 'BQT'];
+export const WEB_PORTAL_ROLES: AppRole[] = ['ADMIN', 'STAFF', 'RESIDENT', 'BQT'];
+export const STAFF_DEPARTMENTS: StaffDepartment[] = [
+  'RECEPTION',
+  'TECHNICAL',
+  'SECURITY',
+  'ACCOUNTING',
+  'OPERATIONS',
+  'OTHER',
+  'UNASSIGNED',
+];
+export const ASSIGNABLE_STAFF_DEPARTMENTS: StaffDepartment[] = [
+  'RECEPTION',
+  'TECHNICAL',
+  'SECURITY',
+  'ACCOUNTING',
+  'OPERATIONS',
+  'OTHER',
+];
 export const TEST_SESSION_VAULT_STORAGE_KEY = 'unified_test_session_vault_v1';
 export const WEB_AUTH_REDIRECT_NOTICE_KEY = 'web_auth_redirect_notice';
 export const MAX_BCRYPT_PASSWORD_BYTES = 72;

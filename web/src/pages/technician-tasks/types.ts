@@ -5,7 +5,10 @@ import { TICKET_CATEGORY_FILTER_OPTIONS } from '../../constants/ticketCategories
 // KIỂU DỮ LIỆU & HELPER HIỂN THỊ CHO KHÔNG GIAN KỸ THUẬT VIÊN
 // =========================================================================
 
-export type TicketStatusType = 'PENDING' | 'ASSIGNED' | 'IN_PROGRESS' | 'COMPLETED' | 'CLOSED';
+export type TicketStatusType = 'PENDING' | 'ASSIGNED' | 'IN_PROGRESS' | 'COMPLETED' | 'CLOSED' | 'CANCELLED';
+export type TicketTypeValue = 'BUILDING_MAINTENANCE' | 'PAID_REPAIR';
+export type TicketPriorityValue = 'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT';
+export type TicketSlaStatusValue = 'ON_TRACK' | 'AT_RISK' | 'OVERDUE' | 'MET' | 'NONE';
 
 export interface TicketRoomRelation {
   id: number;
@@ -37,6 +40,10 @@ export interface TechnicianTicketItem {
   completedMediaUrl?: string | null;
   materials?: string | null;
   status: TicketStatusType;
+  ticketType?: TicketTypeValue;
+  priority?: TicketPriorityValue;
+  slaDueAt?: string | null;
+  slaStatus?: TicketSlaStatusValue;
   roomId?: number | null;
   residentId: number;
   technicianId?: number | null;

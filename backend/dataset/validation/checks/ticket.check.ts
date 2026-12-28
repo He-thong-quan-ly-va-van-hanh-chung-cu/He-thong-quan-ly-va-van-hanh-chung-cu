@@ -4,8 +4,12 @@
 // Đặc tả: Milestone 10.1 — Red Team Fix: Thuật toán lọc trùng khớp 100% backend
 // =========================================================================
 
-import { Role, TicketStatus } from '@prisma/client';
+import { Role, StaffDepartment, TicketStatus } from '@prisma/client';
 import { CheckResult, DatasetSnapshot, SnapshotTicket } from './types';
+
+function isTechnicianStaff(u: { role: Role; department?: StaffDepartment | null }): boolean {
+  return u.role === Role.STAFF && u.department === StaffDepartment.TECHNICAL;
+}
 
 export { CheckResult };
 
@@ -87,9 +91,9 @@ export function validateTicketIntegrity(snapshot: DatasetSnapshot): CheckResult 
       errors.push(`Ticket #${t.id} tham chiếu residentId ${t.residentId} không tồn tại.`);
     } else {
       // Backend cấm Thợ kỹ thuật tạo phiếu báo hỏng
-      if (creator.role === Role.TECHNICIAN) {
+      if (isTechnicianStaff(creator)) {
         errors.push(
-          `Ticket #${t.id} có người tạo mang vai trò TECHNICIAN (Thợ kỹ thuật bị cấm tạo phiếu báo hỏng).`
+          `Ticket #${t.id} có người tạo mang vai trò STAFF/TECHNICAL (Kỹ thuật viên bị cấm tạo phiếu báo hỏng).`
         );
       }
       // Sự cố thuộc căn hộ cụ thể bắt buộc người tạo phải là RESIDENT
@@ -113,10 +117,10 @@ export function validateTicketIntegrity(snapshot: DatasetSnapshot): CheckResult 
         );
       } else {
         const tech = userMap.get(t.technicianId);
-        if (!tech || tech.role !== Role.TECHNICIAN) {
+        if (!tech || !isTechnicianStaff(tech)) {
           invalidTech++;
           errors.push(
-            `Ticket #${t.id} gán technicianId ${t.technicianId} không phải TECHNICIAN (vai trò: ${tech ? tech.role : 'không tồn tại'}).`
+            `Ticket #${t.id} gán technicianId ${t.technicianId} không phải STAFF/TECHNICAL (vai trò: ${tech ? `${tech.role}/${tech.department ?? 'NONE'}` : 'không tồn tại'}).`
           );
         }
       }
@@ -124,21 +128,21 @@ export function validateTicketIntegrity(snapshot: DatasetSnapshot): CheckResult 
       // PENDING: cho phép technicianId null hoặc có thợ (trường hợp BQL thu hồi gán việc về PENDING)
       if (t.technicianId !== null) {
         const tech = userMap.get(t.technicianId);
-        if (!tech || tech.role !== Role.TECHNICIAN) {
+        if (!tech || !isTechnicianStaff(tech)) {
           invalidTech++;
           errors.push(
-            `Ticket #${t.id} ở trạng thái PENDING có technicianId ${t.technicianId} không hợp lệ (không phải TECHNICIAN).`
+            `Ticket #${t.id} ở trạng thái PENDING có technicianId ${t.technicianId} không hợp lệ (không phải STAFF/TECHNICAL).`
           );
         }
       }
-    } else if (t.status === TicketStatus.CLOSED) {
-      // CLOSED: có thể có thợ (nghiệm thu xong) hoặc không có thợ (hủy phiếu trước khi gán việc)
+    } else if (t.status === TicketStatus.CLOSED || t.status === TicketStatus.CANCELLED) {
+      // CLOSED/CANCELLED: có thể có thợ hoặc không có thợ (hủy phiếu trước khi gán việc)
       if (t.technicianId !== null) {
         const tech = userMap.get(t.technicianId);
-        if (!tech || tech.role !== Role.TECHNICIAN) {
+        if (!tech || !isTechnicianStaff(tech)) {
           invalidTech++;
           errors.push(
-            `Ticket #${t.id} ở trạng thái CLOSED có technicianId ${t.technicianId} không phải TECHNICIAN.`
+            `Ticket #${t.id} ở trạng thái ${t.status} có technicianId ${t.technicianId} không phải STAFF/TECHNICAL.`
           );
         }
       }

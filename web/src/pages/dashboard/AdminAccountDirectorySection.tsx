@@ -11,7 +11,7 @@ import {
 } from '../../utils/adminPagination';
 import { AdminAccountModals } from '../admin-accounts/AdminAccountModals';
 
-export type AdminDashboardCategory = 'BQL' | 'TECHNICIAN' | 'RESIDENT' | 'INACTIVE';
+export type AdminDashboardCategory = 'RECEPTION' | 'TECHNICAL' | 'RESIDENT' | 'INACTIVE';
 
 interface AdminAccountDirectorySectionProps {
   category: AdminDashboardCategory;
@@ -33,21 +33,21 @@ const CATEGORY_META: Record<
     showRoomColumn: boolean;
   }
 > = {
-  BQL: {
-    title: 'Danh Sách Tài Khoản Ban Quản Lý',
-    description: 'Quản lý toàn bộ tài khoản thuộc vai trò Ban Quản Lý tòa nhà.',
-    queryBase: 'role=BQL',
+  RECEPTION: {
+    title: 'Danh Sách Tài Khoản Lễ tân & CSKH (BQL)',
+    description: 'Quản lý các tài khoản nhân viên Ban quản lý thuộc phòng Lễ tân & CSKH.',
+    queryBase: 'role=STAFF&department=RECEPTION',
     topBorder: 'border-t-indigo-600',
     headerBg: 'bg-indigo-50/40',
     theadBg: 'bg-indigo-50/70 text-indigo-900 border-indigo-100',
     accentText: 'text-indigo-950',
-    emptyText: 'Chưa có tài khoản Ban Quản Lý nào.',
+    emptyText: 'Chưa có tài khoản Lễ tân & CSKH nào.',
     showRoomColumn: false,
   },
-  TECHNICIAN: {
+  TECHNICAL: {
     title: 'Danh Sách Tài Khoản Ban Kỹ Thuật',
-    description: 'Quản lý toàn bộ tài khoản thuộc đội ngũ kỹ thuật viên.',
-    queryBase: 'role=TECHNICIAN',
+    description: 'Quản lý toàn bộ tài khoản nhân viên thuộc phòng Kỹ thuật.',
+    queryBase: 'role=STAFF&department=TECHNICAL',
     topBorder: 'border-t-emerald-600',
     headerBg: 'bg-emerald-50/40',
     theadBg: 'bg-emerald-50/70 text-emerald-900 border-emerald-100',
@@ -356,16 +356,16 @@ export const AdminAccountDirectorySection: React.FC<AdminAccountDirectorySection
             Quản trị viên
           </span>
         );
-      case 'BQL':
+      case 'STAFF':
         return (
           <span className="px-2.5 py-1 text-xs rounded-full font-semibold bg-indigo-100 text-indigo-800 border border-indigo-200">
             Ban quản lý
           </span>
         );
-      case 'TECHNICIAN':
+      case 'BQT':
         return (
-          <span className="px-2.5 py-1 text-xs rounded-full font-semibold bg-emerald-100 text-emerald-800 border border-emerald-200">
-            Kỹ thuật viên
+          <span className="px-2.5 py-1 text-xs rounded-full font-semibold bg-amber-100 text-amber-800 border border-amber-200">
+            Ban quản trị
           </span>
         );
       case 'RESIDENT':

@@ -3,7 +3,7 @@
 // Phụ trách: Việt Hoàng (Backend Lead)
 // =========================================================================
 
-import { RoomStatus } from '@prisma/client';
+import { RoomStatus, RoomType } from '@prisma/client';
 import { MAX_POSTGRES_INT4, parsePositiveInt } from '../../common/utils/validation';
 
 function parseStrictInteger(val: unknown): number | null {
@@ -40,12 +40,16 @@ export interface RoomsQuery {
   search?: string;
   floor?: number;
   status?: RoomStatus;
+  type?: RoomType;
+  isArchived?: boolean;
+  includeArchived?: boolean;
 }
 
 export interface CreateRoomInput {
   roomNumber: string;
   floor: number;
   area: number;
+  type: RoomType;
   status: RoomStatus;
 }
 
@@ -53,6 +57,7 @@ export interface UpdateRoomInput {
   roomNumber?: string;
   floor?: number;
   area?: number;
+  type?: RoomType;
   status?: RoomStatus;
 }
 
@@ -60,6 +65,16 @@ const VALID_ROOM_STATUSES: RoomStatus[] = [
   RoomStatus.VACANT,
   RoomStatus.OCCUPIED,
   RoomStatus.MAINTENANCE,
+];
+
+export const VALID_ROOM_TYPES: RoomType[] = [
+  RoomType.STUDIO,
+  RoomType.ONE_BEDROOM,
+  RoomType.TWO_BEDROOM,
+  RoomType.THREE_BEDROOM,
+  RoomType.PENTHOUSE,
+  RoomType.SHOPHOUSE,
+  RoomType.OTHER,
 ];
 
 /**
@@ -115,6 +130,32 @@ export function validateRoomsQuery(query: any): ValidationResult<RoomsQuery> {
     }
   }
 
+  let type: RoomType | undefined;
+  if (q.type !== undefined && q.type !== '') {
+    const typeStr = String(q.type).toUpperCase();
+    if (VALID_ROOM_TYPES.includes(typeStr as RoomType)) {
+      type = typeStr as RoomType;
+    } else {
+      errors.push(`Tham số 'type' không hợp lệ. Các giá trị hợp lệ: ${VALID_ROOM_TYPES.join(', ')}.`);
+    }
+  }
+
+  let isArchived: boolean | undefined;
+  if (q.isArchived !== undefined && q.isArchived !== '') {
+    const val = String(q.isArchived).trim().toLowerCase();
+    if (val === 'true') isArchived = true;
+    else if (val === 'false') isArchived = false;
+    else errors.push("Tham số 'isArchived' phải là boolean ('true' hoặc 'false').");
+  }
+
+  let includeArchived: boolean | undefined;
+  if (q.includeArchived !== undefined && q.includeArchived !== '') {
+    const val = String(q.includeArchived).trim().toLowerCase();
+    if (val === 'true') includeArchived = true;
+    else if (val === 'false') includeArchived = false;
+    else errors.push("Tham số 'includeArchived' phải là boolean ('true' hoặc 'false').");
+  }
+
   const search = typeof q.search === 'string' && q.search.trim() ? q.search.trim().slice(0, 100) : undefined;
 
   if (errors.length > 0) {
@@ -124,7 +165,7 @@ export function validateRoomsQuery(query: any): ValidationResult<RoomsQuery> {
   return {
     isValid: true,
     errors: [],
-    parsed: { page, limit, search, floor, status },
+    parsed: { page, limit, search, floor, status, type, isArchived, includeArchived },
   };
 }
 
@@ -141,7 +182,7 @@ export function validateCreateRoomInput(body: any): ValidationResult<CreateRoomI
     };
   }
 
-  const { roomNumber, floor, area, status } = body;
+  const { roomNumber, floor, area, status, type } = body;
 
   // 1. Validate roomNumber
   if (roomNumber === undefined || roomNumber === null || typeof roomNumber !== 'string') {
@@ -154,6 +195,8 @@ export function validateCreateRoomInput(body: any): ValidationResult<CreateRoomI
       errors.push('Số phòng (roomNumber) không được vượt quá 50 ký tự.');
     } else if (trimmed.includes(':')) {
       errors.push('Số phòng (roomNumber) không được chứa dấu hai chấm (:).');
+    } else if (trimmed.toUpperCase() === 'TECHNICIAN' || trimmed.toUpperCase() === 'INTERNAL_CONTRACTS') {
+      errors.push('Số phòng (roomNumber) không được trùng từ khóa hệ thống dành riêng (TECHNICIAN, INTERNAL_CONTRACTS).');
     }
   }
 
@@ -173,7 +216,18 @@ export function validateCreateRoomInput(body: any): ValidationResult<CreateRoomI
     errors.push('Diện tích (area) phải là số dương lớn hơn 0.');
   }
 
-  // 4. Validate status (khởi tạo: chỉ chấp nhận VACANT hoặc MAINTENANCE, cấm OCCUPIED khi tạo mới)
+  // 4. Validate type
+  let roomType: RoomType = RoomType.TWO_BEDROOM;
+  if (type !== undefined && type !== null && type !== '') {
+    const typeStr = String(type).toUpperCase();
+    if (VALID_ROOM_TYPES.includes(typeStr as RoomType)) {
+      roomType = typeStr as RoomType;
+    } else {
+      errors.push(`Loại căn hộ (type) không hợp lệ. Chỉ chấp nhận: ${VALID_ROOM_TYPES.join(', ')}.`);
+    }
+  }
+
+  // 5. Validate status (khởi tạo: chỉ chấp nhận VACANT hoặc MAINTENANCE, cấm OCCUPIED khi tạo mới)
   let initialStatus: RoomStatus = RoomStatus.VACANT;
   if (status !== undefined && status !== null && status !== '') {
     const statusStr = String(status).toUpperCase();
@@ -201,6 +255,7 @@ export function validateCreateRoomInput(body: any): ValidationResult<CreateRoomI
       roomNumber: String(roomNumber).trim(),
       floor: Number(floor),
       area: Number(area),
+      type: roomType,
       status: initialStatus,
     },
   };
@@ -219,17 +274,18 @@ export function validateUpdateRoomInput(body: any): ValidationResult<UpdateRoomI
     };
   }
 
-  const { roomNumber, floor, area, status } = body;
+  const { roomNumber, floor, area, status, type } = body;
   const hasUpdateFields =
     roomNumber !== undefined ||
     floor !== undefined ||
     area !== undefined ||
-    status !== undefined;
+    status !== undefined ||
+    type !== undefined;
 
   if (!hasUpdateFields) {
     return {
       isValid: false,
-      errors: ['Cần cung cấp ít nhất một trường để cập nhật (roomNumber, floor, area, status).'],
+      errors: ['Cần cung cấp ít nhất một trường để cập nhật (roomNumber, floor, area, type, status).'],
     };
   }
 
@@ -247,6 +303,8 @@ export function validateUpdateRoomInput(body: any): ValidationResult<UpdateRoomI
         errors.push('Số phòng (roomNumber) không được vượt quá 50 ký tự.');
       } else if (trimmed.includes(':')) {
         errors.push('Số phòng (roomNumber) không được chứa dấu hai chấm (:).');
+      } else if (trimmed.toUpperCase() === 'TECHNICIAN' || trimmed.toUpperCase() === 'INTERNAL_CONTRACTS') {
+        errors.push('Số phòng (roomNumber) không được trùng từ khóa hệ thống dành riêng (TECHNICIAN, INTERNAL_CONTRACTS).');
       } else {
         parsed.roomNumber = trimmed;
       }
@@ -273,7 +331,17 @@ export function validateUpdateRoomInput(body: any): ValidationResult<UpdateRoomI
     }
   }
 
-  // 4. status nếu có
+  // 4. type nếu có
+  if (type !== undefined) {
+    const typeStr = String(type).toUpperCase();
+    if (VALID_ROOM_TYPES.includes(typeStr as RoomType)) {
+      parsed.type = typeStr as RoomType;
+    } else {
+      errors.push(`Loại căn hộ (type) không hợp lệ. Các giá trị hợp lệ: ${VALID_ROOM_TYPES.join(', ')}.`);
+    }
+  }
+
+  // 5. status nếu có
   if (status !== undefined) {
     const statusStr = String(status).toUpperCase();
     if (VALID_ROOM_STATUSES.includes(statusStr as RoomStatus)) {
@@ -310,4 +378,18 @@ export function validateRoomIdParam(paramId: any): { isValid: boolean; roomId?: 
   }
 
   return { isValid: true, roomId: id };
+}
+
+/**
+ * Validate lý do lưu trữ căn hộ (POST /api/rooms/:id/archive)
+ */
+export function validateArchiveRoomInput(body: any): ValidationResult<{ reason: string }> {
+  const reason = typeof body?.reason === 'string' ? body.reason.trim() : '';
+  if (reason.length < 5 || reason.length > 500) {
+    return {
+      isValid: false,
+      errors: ['Lý do lưu trữ căn hộ (reason) phải từ 5 đến 500 ký tự.'],
+    };
+  }
+  return { isValid: true, errors: [], parsed: { reason } };
 }

@@ -13,11 +13,11 @@
 
 import express from 'express';
 import jwt from 'jsonwebtoken';
-import { Role, RoomStatus } from '@prisma/client';
+import { Role, StaffDepartment, RoomStatus } from '@prisma/client';
 import rootRouter from '../../app.module';
 import { hashPassword } from '../../common/utils/security';
 import { getJwtSecret } from '../../common/middleware/auth';
-import { ResourceTracker } from '../../test/integration-setup';
+import { createTestSessionToken, ResourceTracker } from '../../test/integration-setup';
 
 interface TestResult {
   name: string;
@@ -155,18 +155,8 @@ export async function runRoomsIntegrationTests(
 
   const secret = getJwtSecret();
 
-  function makeToken(user: { id: number; role: Role; username: string; fullName: string; roomId?: number | null }): string {
-    return jwt.sign(
-      {
-        id: user.id,
-        role: user.role,
-        username: user.username,
-        fullName: user.fullName,
-        roomId: user.roomId || null,
-      },
-      secret,
-      { expiresIn: '1h', algorithm: 'HS256' }
-    );
+  async function makeToken(user: { id: number; role: Role; department?: StaffDepartment | null; username: string; fullName: string; roomId?: number | null }): Promise<string> {
+    return createTestSessionToken(prisma, user, secret, '1h');
   }
 
   try {
@@ -219,31 +209,33 @@ export async function runRoomsIntegrationTests(
       },
     });
     tracker.trackUser(adminUser.id);
-    adminToken = makeToken(adminUser);
+    adminToken = await makeToken(adminUser);
 
     bqlUser = await prisma.user.create({
       data: {
         username: `bql_${RUN_KEY}`,
         password: defaultHash,
         fullName: 'BQL Integration',
-        role: Role.BQL,
+        role: Role.STAFF,
+        department: StaffDepartment.RECEPTION,
         isApproved: true,
       },
     });
     tracker.trackUser(bqlUser.id);
-    bqlToken = makeToken(bqlUser);
+    bqlToken = await makeToken(bqlUser);
 
     techUser = await prisma.user.create({
       data: {
         username: `tch_${RUN_KEY}`,
         password: defaultHash,
         fullName: 'Tech Integration',
-        role: Role.TECHNICIAN,
+        role: Role.STAFF,
+        department: StaffDepartment.TECHNICAL,
         isApproved: true,
       },
     });
     tracker.trackUser(techUser.id);
-    techToken = makeToken(techUser);
+    techToken = await makeToken(techUser);
 
     // Cư dân 1: Đã duyệt và cư trú tại roomOccupied
     residentUser = await prisma.user.create({
@@ -257,7 +249,7 @@ export async function runRoomsIntegrationTests(
       },
     });
     tracker.trackUser(residentUser.id);
-    residentToken = makeToken(residentUser);
+    residentToken = await makeToken(residentUser);
 
     // Cư dân 2: Chưa duyệt và chưa có phòng
     residentUser2 = await prisma.user.create({
@@ -374,10 +366,18 @@ export async function runRoomsIntegrationTests(
     console.log('\n🏗️  BƯỚC 4: Kiểm thử POST /api/rooms & Ràng buộc Unique trên PostgreSQL thật:');
 
     const newRoomNumber = `R-NEW-${RUN_KEY}`;
-    const createRes = await invokeApi({
+    const adminCreateBlocked = await invokeApi({
       method: 'POST',
       url: '/api/rooms',
       token: adminToken,
+      body: { roomNumber: newRoomNumber, floor: 15, area: 92.5 },
+    });
+    assert(adminCreateBlocked.statusCode === 403, 'ADMIN mặc định (thiếu rooms.create) bị chặn 403 khi tạo căn hộ mới');
+
+    const createRes = await invokeApi({
+      method: 'POST',
+      url: '/api/rooms',
+      token: bqlToken,
       body: {
         roomNumber: newRoomNumber,
         floor: 15,
@@ -385,7 +385,7 @@ export async function runRoomsIntegrationTests(
         users: [{ id: 999 }], // Cố ý gửi mass assignment
       },
     });
-    assert(createRes.statusCode === 201, 'ADMIN tạo căn hộ mới thành công trên DB thật (201 Created)');
+    assert(createRes.statusCode === 201, 'BQL (RECEPTION) tạo căn hộ mới thành công trên DB thật (201 Created)');
     assert(createRes.body?.data?.roomNumber === newRoomNumber, 'Trả về đúng số phòng vừa tạo');
     assert(createRes.body?.data?.status === RoomStatus.VACANT, 'Trạng thái mặc định khi tạo mới là VACANT');
     assert(createRes.body?.data?.residentCount === 0, 'Phòng mới tạo có residentCount = 0');
@@ -415,7 +415,7 @@ export async function runRoomsIntegrationTests(
     const createOccupiedRes = await invokeApi({
       method: 'POST',
       url: '/api/rooms',
-      token: adminToken,
+      token: bqlToken,
       body: {
         roomNumber: `R-OCC-${RUN_KEY}`,
         floor: 15,
@@ -429,7 +429,7 @@ export async function runRoomsIntegrationTests(
     const duplicateCreateRes = await invokeApi({
       method: 'POST',
       url: '/api/rooms',
-      token: adminToken,
+      token: bqlToken,
       body: {
         roomNumber: newRoomNumber, // Đã tồn tại
         floor: 15,
@@ -461,7 +461,7 @@ export async function runRoomsIntegrationTests(
     const updateNotFoundRes = await invokeApi({
       method: 'PUT',
       url: '/api/rooms/999999',
-      token: adminToken,
+      token: bqlToken,
       body: { area: 78.5 },
     });
     assert(updateNotFoundRes.statusCode === 404, 'Cập nhật phòng không tồn tại trả về 404 Not Found');
@@ -470,7 +470,7 @@ export async function runRoomsIntegrationTests(
     const updateDuplicateRes = await invokeApi({
       method: 'PUT',
       url: `/api/rooms/${roomVacant.id}`,
-      token: adminToken,
+      token: bqlToken,
       body: { roomNumber: roomOccupied.roomNumber }, // Trùng với roomOccupied
     });
     assert(updateDuplicateRes.statusCode === 409, 'Đổi sang số phòng đã có trên căn hộ khác trả về 409 Conflict');
@@ -503,7 +503,7 @@ export async function runRoomsIntegrationTests(
     const guardMaintSuccess = await invokeApi({
       method: 'PUT',
       url: `/api/rooms/${roomOccupied.id}`,
-      token: adminToken,
+      token: bqlToken,
       body: { status: RoomStatus.MAINTENANCE },
     });
     assert(
@@ -683,7 +683,7 @@ export async function runRoomsIntegrationTests(
     const approveAliasRes = await invokeApi({
       method: 'PUT',
       url: `/api/admin/users/${residentForAlias.id}/approve`,
-      token: adminToken,
+      token: bqlToken,
     });
     assert(
       approveAliasRes.statusCode === 200,
@@ -903,7 +903,7 @@ export async function runRoomsIntegrationTests(
       invokeApi({
         method: 'PUT',
         url: `/api/rooms/${concurRoomMaint.id}`,
-        token: adminToken,
+        token: bqlToken,
         body: { status: RoomStatus.MAINTENANCE },
       }),
       invokeApi({

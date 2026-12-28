@@ -178,11 +178,14 @@ jobs:
 
           ADMIN_PW=$(openssl rand -hex 16)
           APP_PW=$(openssl rand -hex 16)
+          CLEANUP_PW=$(openssl rand -hex 16)
 
           echo "::add-mask::$ADMIN_PW"
           echo "::add-mask::$APP_PW"
+          echo "::add-mask::$CLEANUP_PW"
           echo "POSTGRES_PASSWORD=$ADMIN_PW" >> "$GITHUB_ENV"
           echo "POSTGRES_APP_PASSWORD=$APP_PW" >> "$GITHUB_ENV"
+          echo "POSTGRES_CLEANUP_PASSWORD=$CLEANUP_PW" >> "$GITHUB_ENV"
 
           POSTGRES_PORT="$POSTGRES_PORT" POSTGRES_PASSWORD="$ADMIN_PW" POSTGRES_APP_PASSWORD="$APP_PW" \
             docker compose -f docker-compose.test.yml -p "$COMPOSE_PROJECT_NAME" up -d
@@ -243,6 +246,26 @@ jobs:
             npx prisma migrate deploy --schema=src/database/schema.prisma
           PGPASSWORD="${POSTGRES_PASSWORD}" psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p "${POSTGRES_PORT}" -U test_user -d apartment_test \
             -c 'REVOKE ALL ON TABLE public."_prisma_migrations" FROM test_app_user;'
+          PGPASSWORD="${POSTGRES_PASSWORD}" psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p "${POSTGRES_PORT}" -U test_user -d apartment_test \
+            -c 'REVOKE UPDATE, DELETE, TRUNCATE ON TABLE public."AuditLog" FROM test_app_user;'
+          PGPASSWORD="${POSTGRES_PASSWORD}" psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p "${POSTGRES_PORT}" -U test_user -d apartment_test \
+            -c 'REVOKE UPDATE, DELETE, TRUNCATE ON TABLE public."StockTransaction" FROM test_app_user;'
+          PGPASSWORD="${POSTGRES_PASSWORD}" psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p "${POSTGRES_PORT}" -U test_user -d apartment_test \
+            -c 'REVOKE UPDATE, DELETE, TRUNCATE ON TABLE public."SecurityLog" FROM test_app_user;'
+          PGPASSWORD="${POSTGRES_PASSWORD}" psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p "${POSTGRES_PORT}" -U test_user -d apartment_test <<-'EOSQL'
+          \getenv cleanup_pw POSTGRES_CLEANUP_PASSWORD
+          SELECT NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'test_cleanup_user') AS should_create_cleanup \gset
+          \if :should_create_cleanup
+            CREATE USER test_cleanup_user WITH PASSWORD :'cleanup_pw' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION LOGIN;
+          \else
+            ALTER USER test_cleanup_user WITH PASSWORD :'cleanup_pw' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION LOGIN;
+          \endif
+          GRANT CONNECT ON DATABASE apartment_test TO test_cleanup_user;
+          GRANT USAGE ON SCHEMA public TO test_cleanup_user;
+          GRANT SELECT, DELETE ON ALL TABLES IN SCHEMA public TO test_cleanup_user;
+          REVOKE ALL ON TABLE public."_prisma_migrations" FROM test_cleanup_user;
+          REVOKE ALL ON TABLE public."AuditLog" FROM test_cleanup_user;
+          EOSQL
 
       - name: 11. Run PL/pgSQL ACL Assertions (Fail-Closed)
         run: |
@@ -258,8 +281,8 @@ jobs:
             extra_seqs INT;
             inbound_members INT;
             outbound_members INT;
-            expected_tables TEXT[] := ARRAY['Feedback', 'IdempotencyRecord', 'Invoice', 'MediaAsset', 'Notification', 'Payment', 'Room', 'Ticket', 'User'];
-            expected_seqs TEXT[] := ARRAY['Feedback_id_seq', 'IdempotencyRecord_id_seq', 'Invoice_id_seq', 'MediaAsset_id_seq', 'Notification_id_seq', 'Payment_id_seq', 'Room_id_seq', 'Ticket_id_seq', 'User_id_seq'];
+            expected_tables TEXT[] := ARRAY['AccountingPeriod', 'Asset', 'AuditLog', 'Budget', 'BuildingConfig', 'BuildingDocument', 'ChecklistRun', 'ChecklistRunItem', 'ChecklistTemplate', 'ChecklistTemplateItem', 'Contract', 'ContractExpiryReminder', 'DepartmentPermission', 'EmergencyAlert', 'ExpenseVoucher', 'FeeTariff', 'Feedback', 'HouseholdMember', 'IdempotencyRecord', 'InventoryItem', 'Invoice', 'InvoiceAdjustment', 'InvoiceLineItem', 'MediaAsset', 'Notification', 'NotificationAudience', 'NotificationRead', 'Payment', 'PaymentReversal', 'Permission', 'PreventiveMaintenancePlan', 'PreventiveMaintenanceRun', 'ReportExportJob', 'RolePermission', 'Room', 'SecurityLog', 'ShiftAssignment', 'ShiftSchedule', 'StaffProfile', 'StockTransaction', 'Ticket', 'TicketHistory', 'TicketQuote', 'TicketQuoteLine', 'User', 'UserPermissionOverride', 'UserSession', 'UtilityMeter', 'UtilityReading', 'Vehicle', 'Vendor', 'VisitorLog', 'WorkOrder'];
+            expected_seqs TEXT[] := ARRAY['AccountingPeriod_id_seq', 'Asset_id_seq', 'AuditLog_id_seq', 'Budget_id_seq', 'BuildingDocument_id_seq', 'ChecklistRunItem_id_seq', 'ChecklistRun_id_seq', 'ChecklistTemplateItem_id_seq', 'ChecklistTemplate_id_seq', 'ContractExpiryReminder_id_seq', 'Contract_id_seq', 'DepartmentPermission_id_seq', 'EmergencyAlert_id_seq', 'ExpenseVoucher_id_seq', 'FeeTariff_id_seq', 'Feedback_id_seq', 'HouseholdMember_id_seq', 'IdempotencyRecord_id_seq', 'InventoryItem_id_seq', 'InvoiceAdjustment_id_seq', 'InvoiceLineItem_id_seq', 'Invoice_id_seq', 'MediaAsset_id_seq', 'NotificationAudience_id_seq', 'NotificationRead_id_seq', 'Notification_id_seq', 'PaymentReversal_id_seq', 'Payment_id_seq', 'Permission_id_seq', 'PreventiveMaintenancePlan_id_seq', 'PreventiveMaintenanceRun_id_seq', 'ReportExportJob_id_seq', 'RolePermission_id_seq', 'Room_id_seq', 'SecurityLog_id_seq', 'ShiftAssignment_id_seq', 'ShiftSchedule_id_seq', 'StaffProfile_id_seq', 'StockTransaction_id_seq', 'TicketHistory_id_seq', 'TicketQuoteLine_id_seq', 'TicketQuote_id_seq', 'Ticket_id_seq', 'UserPermissionOverride_id_seq', 'UserSession_id_seq', 'User_id_seq', 'UtilityMeter_id_seq', 'UtilityReading_id_seq', 'Vehicle_id_seq', 'Vendor_id_seq', 'VisitorLog_id_seq', 'WorkOrder_id_seq'];
             expected_checks TEXT[] := ARRAY[
               'Room_area_positive_check',
               'Ticket_rating_range_check',
@@ -270,7 +293,59 @@ jobs:
               'Payment_amount_positive_check',
               'MediaAsset_bytes_positive_check',
               'MediaAsset_resourceType_check',
-              'MediaAsset_deliveryType_check'
+              'MediaAsset_deliveryType_check',
+              'User_role_department_consistency_check',
+              'User_admin_room_null_check',
+              'BuildingConfig_singleton_id_check',
+              'AuditLog_non_empty_meta_check',
+              'TicketHistory_non_empty_check',
+              'TicketQuote_version_positive_check',
+              'TicketQuote_totalAmount_non_negative_check',
+              'TicketQuote_maker_checker_check',
+              'TicketQuoteLine_amounts_valid_check',
+              'EmergencyAlert_false_alarm_note_check',
+              'Invoice_kind_source_key_check',
+              'Invoice_total_non_negative_check',
+              'Invoice_maker_checker_check',
+              'InvoiceLineItem_amounts_valid_check',
+              'FeeTariff_valid_check',
+              'UtilityReading_valid_check',
+              'PaymentReversal_valid_check',
+              'InvoiceAdjustment_valid_check',
+              'ExpenseVoucher_valid_check',
+              'Budget_valid_check',
+              'AccountingPeriod_format_check',
+              'Room_archive_consistency_check',
+              'HouseholdMember_dates_valid_check',
+              'HouseholdMember_status_consistency_check',
+              'Vehicle_plate_and_status_check',
+              'Vehicle_lifecycle_dates_check',
+              'BuildingDocument_valid_check',
+              'Vendor_valid_check',
+              'Asset_location_and_price_check',
+              'PreventiveMaintenancePlan_valid_check',
+              'WorkOrder_valid_check',
+              'PreventiveMaintenanceRun_dates_check',
+              'InventoryItem_stock_non_negative_check',
+              'StockTransaction_valid_check',
+              'Contract_dates_and_value_check',
+              'Contract_maker_checker_check',
+              'Contract_termination_check',
+              'ShiftSchedule_valid_check',
+              'ShiftAssignment_attendance_check',
+              'ChecklistTemplate_valid_check',
+              'ChecklistTemplateItem_valid_check',
+              'ChecklistRun_valid_check',
+              'ChecklistRunItem_valid_check',
+              'VisitorLog_valid_check',
+              'SecurityLog_valid_check',
+              'Notification_targetScope_valid_check',
+              'NotificationAudience_valid_check',
+              'NotificationRead_exactly_one_target_check',
+              'MediaAsset_cleanup_valid_check',
+              'IdempotencyRecord_state_valid_check',
+              'ReportExportJob_rowCount_nonneg_check',
+              'ReportExportJob_attempts_valid_check'
             ];
             elem TEXT;
             tbl_owner TEXT;
@@ -367,8 +442,8 @@ jobs:
 
             -- 7. Application Tables catalog & privilege checks
             SELECT COUNT(*) INTO table_count FROM pg_tables WHERE schemaname = 'public' AND tablename = ANY(expected_tables);
-            IF table_count <> 9 THEN
-              RAISE EXCEPTION 'ACL CHECK FAILED: expected 9 application tables, found %', table_count;
+            IF table_count <> 53 THEN
+              RAISE EXCEPTION 'ACL CHECK FAILED: expected 53 application tables, found %', table_count;
             END IF;
 
             SELECT COUNT(*) INTO extra_tables
@@ -408,11 +483,30 @@ jobs:
               IF NOT has_table_privilege('test_app_user', 'public.' || quote_ident(elem), 'INSERT') THEN
                 RAISE EXCEPTION 'ACL CHECK FAILED: missing INSERT on table %', elem;
               END IF;
-              IF NOT has_table_privilege('test_app_user', 'public.' || quote_ident(elem), 'UPDATE') THEN
-                RAISE EXCEPTION 'ACL CHECK FAILED: missing UPDATE on table %', elem;
-              END IF;
-              IF NOT has_table_privilege('test_app_user', 'public.' || quote_ident(elem), 'DELETE') THEN
-                RAISE EXCEPTION 'ACL CHECK FAILED: missing DELETE on table %', elem;
+              IF elem = 'AuditLog' THEN
+                IF has_table_privilege('test_app_user', 'public."AuditLog"', 'UPDATE') THEN
+                  RAISE EXCEPTION 'ACL CHECK FAILED: test_app_user must NOT have UPDATE on append-only table AuditLog';
+                END IF;
+                IF has_table_privilege('test_app_user', 'public."AuditLog"', 'DELETE') THEN
+                  RAISE EXCEPTION 'ACL CHECK FAILED: test_app_user must NOT have DELETE on append-only table AuditLog';
+                END IF;
+              ELSIF elem = 'StockTransaction' OR elem = 'SecurityLog' THEN
+                IF has_table_privilege('test_app_user', 'public.' || quote_ident(elem), 'UPDATE') THEN
+                  RAISE EXCEPTION 'ACL CHECK FAILED: test_app_user must NOT have UPDATE on append-only table %', elem;
+                END IF;
+                IF has_table_privilege('test_app_user', 'public.' || quote_ident(elem), 'DELETE') THEN
+                  RAISE EXCEPTION 'ACL CHECK FAILED: test_app_user must NOT have DELETE on append-only table %', elem;
+                END IF;
+                IF has_table_privilege('test_app_user', 'public.' || quote_ident(elem), 'TRUNCATE') THEN
+                  RAISE EXCEPTION 'ACL CHECK FAILED: test_app_user must NOT have TRUNCATE on append-only table %', elem;
+                END IF;
+              ELSE
+                IF NOT has_table_privilege('test_app_user', 'public.' || quote_ident(elem), 'UPDATE') THEN
+                  RAISE EXCEPTION 'ACL CHECK FAILED: missing UPDATE on table %', elem;
+                END IF;
+                IF NOT has_table_privilege('test_app_user', 'public.' || quote_ident(elem), 'DELETE') THEN
+                  RAISE EXCEPTION 'ACL CHECK FAILED: missing DELETE on table %', elem;
+                END IF;
               END IF;
               IF has_table_privilege('test_app_user', 'public.' || quote_ident(elem), 'TRUNCATE') THEN
                 RAISE EXCEPTION 'ACL CHECK FAILED: test_app_user must NOT have TRUNCATE on table %', elem;
@@ -435,8 +529,8 @@ jobs:
 
             -- 8. Application Sequences catalog & privilege checks
             SELECT COUNT(*) INTO seq_count FROM pg_sequences WHERE schemaname = 'public' AND sequencename = ANY(expected_seqs);
-            IF seq_count <> 9 THEN
-              RAISE EXCEPTION 'ACL CHECK FAILED: expected 9 application sequences, found %', seq_count;
+            IF seq_count <> 52 THEN
+              RAISE EXCEPTION 'ACL CHECK FAILED: expected 52 application sequences, found %', seq_count;
             END IF;
 
             SELECT COUNT(*) INTO extra_seqs FROM pg_sequences WHERE schemaname = 'public' AND NOT (sequencename = ANY(expected_seqs));
@@ -476,6 +570,55 @@ jobs:
               RAISE EXCEPTION 'SCHEMA CHECK FAILED: expected % custom CHECK constraints in public schema, found %', array_length(expected_checks, 1), check_count;
             END IF;
 
+            -- 9b. Verify Feedback_repliedById_idx (Prompt 8) & IdempotencyRecord_state_leaseExpiresAt_idx (Prompt 9)
+            IF NOT EXISTS (
+              SELECT 1 FROM pg_indexes
+              WHERE schemaname = 'public'
+                AND tablename = 'Feedback'
+                AND indexname = 'Feedback_repliedById_idx'
+            ) THEN
+              RAISE EXCEPTION 'SCHEMA CHECK FAILED: missing index Feedback_repliedById_idx on public.Feedback';
+            END IF;
+            IF NOT EXISTS (
+              SELECT 1 FROM pg_indexes
+              WHERE schemaname = 'public'
+                AND tablename = 'IdempotencyRecord'
+                AND indexname = 'IdempotencyRecord_state_leaseExpiresAt_idx'
+            ) THEN
+              RAISE EXCEPTION 'SCHEMA CHECK FAILED: missing index IdempotencyRecord_state_leaseExpiresAt_idx on public.IdempotencyRecord';
+            END IF;
+            -- 9c. Verify Prompt 10 reporting & async export worker indexes
+            IF NOT EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'Payment' AND indexname = 'Payment_paidAt_idx')
+               OR NOT EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'PaymentReversal' AND indexname = 'PaymentReversal_status_postedAt_idx')
+               OR NOT EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'Invoice' AND indexname = 'Invoice_workflowStatus_issuedAt_id_idx')
+               OR NOT EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'Ticket' AND indexname = 'Ticket_status_slaDueAt_roomId_idx')
+               OR NOT EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'ReportExportJob' AND indexname = 'ReportExportJob_status_nextRetryAt_leaseExpiresAt_idx') THEN
+              RAISE EXCEPTION 'SCHEMA CHECK FAILED: missing one or more Prompt 10 reporting/export worker indexes';
+            END IF;
+
+            -- 10. Isolated Test Cleanup Role Assertions
+            SELECT * INTO rec FROM pg_roles WHERE rolname = 'test_cleanup_user';
+            IF NOT FOUND THEN
+              RAISE EXCEPTION 'ACL CHECK FAILED: role test_cleanup_user does not exist';
+            END IF;
+            IF rec.rolsuper OR rec.rolcreatedb OR rec.rolcreaterole OR rec.rolreplication OR rec.rolbypassrls THEN
+              RAISE EXCEPTION 'ACL CHECK FAILED: test_cleanup_user must be non-superuser least-privilege role';
+            END IF;
+            IF NOT has_table_privilege('test_cleanup_user', 'public."StockTransaction"', 'DELETE') THEN
+              RAISE EXCEPTION 'ACL CHECK FAILED: test_cleanup_user must have DELETE on StockTransaction for fixture teardown';
+            END IF;
+            IF NOT has_table_privilege('test_cleanup_user', 'public."SecurityLog"', 'DELETE') THEN
+              RAISE EXCEPTION 'ACL CHECK FAILED: test_cleanup_user must have DELETE on SecurityLog for fixture teardown';
+            END IF;
+            IF has_table_privilege('test_cleanup_user', 'public."_prisma_migrations"', 'SELECT')
+               OR has_table_privilege('test_cleanup_user', 'public."_prisma_migrations"', 'DELETE') THEN
+              RAISE EXCEPTION 'ACL CHECK FAILED: test_cleanup_user must have ZERO privileges on _prisma_migrations';
+            END IF;
+            IF has_table_privilege('test_cleanup_user', 'public."AuditLog"', 'SELECT')
+               OR has_table_privilege('test_cleanup_user', 'public."AuditLog"', 'DELETE') THEN
+              RAISE EXCEPTION 'ACL CHECK FAILED: test_cleanup_user must have ZERO privileges on AuditLog';
+            END IF;
+
             RAISE NOTICE 'SUCCESS: All PostgreSQL Least-Privilege ACL Assertions & CHECK Constraints PASSED.';
           END $$;
           EOSQL
@@ -492,13 +635,38 @@ jobs:
         run: |
           set -euo pipefail
           DATABASE_URL="postgresql://test_app_user:${POSTGRES_APP_PASSWORD}@127.0.0.1:${POSTGRES_PORT}/apartment_test?schema=public" \
+            TEST_CLEANUP_DATABASE_URL="postgresql://test_cleanup_user:${POSTGRES_CLEANUP_PASSWORD}@127.0.0.1:${POSTGRES_PORT}/apartment_test?schema=public" \
+            MIGRATION_TEST_ADMIN_DATABASE_URL="postgresql://test_user:${POSTGRES_PASSWORD}@127.0.0.1:${POSTGRES_PORT}/apartment_test?schema=public" \
             npm run test:integration
+
+      - name: 13b. Start Isolated Redis 7 & Run Redis Shared Store Tests
+        working-directory: backend
+        run: |
+          set -euo pipefail
+          echo "REDIS_SETUP_STARTED=true" >> "$GITHUB_ENV"
+          REDIS_PORT=6379 docker compose -f ../docker-compose.redis-test.yml -p "${COMPOSE_PROJECT_NAME}-redis" up -d
+          REDIS_CID=$(docker compose -f ../docker-compose.redis-test.yml -p "${COMPOSE_PROJECT_NAME}-redis" ps -q redis-test)
+          for i in $(seq 1 20); do
+            STATUS=$(docker inspect --format '{{json .State.Health.Status}}' "$REDIS_CID" 2>/dev/null || echo '"unknown"')
+            if [ "$STATUS" = '"healthy"' ]; then break; fi
+            sleep 1
+          done
+          if [ "$STATUS" != '"healthy"' ]; then
+            echo "::error::Redis container failed to become healthy!"
+            exit 1
+          fi
+          REDIS_URL="redis://127.0.0.1:6379" npm run test:redis
 
       - name: 14. Teardown Isolated Test Container
         if: always()
         run: |
           set -euo pipefail
           echo "Evaluating teardown for project '$COMPOSE_PROJECT_NAME'..."
+
+          if [ "${REDIS_SETUP_STARTED:-false}" = "true" ]; then
+            echo "Executing project-scoped teardown for '${COMPOSE_PROJECT_NAME}-redis'..."
+            docker compose -f docker-compose.redis-test.yml -p "${COMPOSE_PROJECT_NAME}-redis" down -v --remove-orphans
+          fi
 
           # Case 1 & 2: Kiểm tra xem setup đã từng được bắt đầu hay chưa
           if [ "${POSTGRES_SETUP_STARTED:-false}" != "true" ]; then
@@ -595,7 +763,7 @@ jobs:
         working-directory: web
         run: npm run build
 
-      - name: 7. Scan Web Build Artifacts for Secret Leakage
+      - name: 7. Scan Web Build Artifacts for Secret Leakage, Safe PWA & No Demo Bypass
         working-directory: web
         run: |
           set -euo pipefail
@@ -603,4 +771,286 @@ jobs:
             echo "::error::Sensitive pattern found in built web/dist artifacts!"
             exit 1
           fi
-          echo "Web dist artifact secret scan passed."
+          for f in dist/sw.js dist/manifest.json dist/offline.html; do
+            if [ ! -f "$f" ]; then
+              echo "::error::Required PWA asset missing in build output: $f"
+              exit 1
+            fi
+          done
+          if ! grep -q '/api/' dist/sw.js || ! grep -q '/socket.io/' dist/sw.js; then
+            echo "::error::dist/sw.js is missing mandatory /api/ or /socket.io/ denylist guards!"
+            exit 1
+          fi
+          if grep -rnE '/api/auth/demo|DEMO_BYPASS' dist/; then
+            echo "::error::DEMO bypass endpoint/flag found in built web/dist artifacts!"
+            exit 1
+          fi
+          echo "Web dist artifact secret, PWA denylist, and no-DEMO-bypass scans passed."
+
+  security-audit:
+    name: Security & Dependency Audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: 1. Checkout Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: 2. Setup Node.js 24 LTS
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+
+      - name: 3. Audit Backend Dependencies (0 high/crit, 0 prod moderate)
+        working-directory: backend
+        run: |
+          set -euo pipefail
+          npm ci
+          npm audit --audit-level=high
+          npm audit --omit=dev --audit-level=moderate
+
+      - name: 4. Run Backend OWASP Security Hardening Suite
+        working-directory: backend
+        env:
+          DATABASE_URL: "postgresql://ci_schema_check:ci_schema_check@127.0.0.1:5432/ci_schema_check?schema=public"
+        run: |
+          set -euo pipefail
+          npm run prisma:generate
+          npm run test:owasp
+
+      - name: 5. Audit Web Dependencies (0 moderate+)
+        working-directory: web
+        run: |
+          set -euo pipefail
+          npm ci
+          npm audit --audit-level=moderate
+
+      - name: 6. Audit E2E Dependencies (0 moderate+)
+        working-directory: e2e
+        run: |
+          set -euo pipefail
+          npm ci
+          npm audit --audit-level=moderate
+
+  backup-restore-drill:
+    name: PostgreSQL 16 Backup & Restore Drill
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      COMPOSE_PROJECT_NAME: ci-backup-${{ github.run_id }}-${{ github.run_attempt }}
+      POSTGRES_PORT: 5432
+
+    steps:
+      - name: 1. Checkout Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: 2. Setup Node.js 24 LTS
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: 'npm'
+          cache-dependency-path: backend/package-lock.json
+
+      - name: 3. Install Backend Dependencies
+        working-directory: backend
+        run: npm ci
+
+      - name: 4. Start Isolated PostgreSQL 16 & Deploy Migrations
+        run: |
+          set -euo pipefail
+          echo "BACKUP_PG_STARTED=true" >> "$GITHUB_ENV"
+          ADMIN_PW=$(openssl rand -hex 16)
+          APP_PW=$(openssl rand -hex 16)
+          echo "::add-mask::$ADMIN_PW"
+          echo "::add-mask::$APP_PW"
+          echo "POSTGRES_PASSWORD=$ADMIN_PW" >> "$GITHUB_ENV"
+          echo "POSTGRES_APP_PASSWORD=$APP_PW" >> "$GITHUB_ENV"
+
+          POSTGRES_PORT="$POSTGRES_PORT" POSTGRES_PASSWORD="$ADMIN_PW" POSTGRES_APP_PASSWORD="$APP_PW" \
+            docker compose -f docker-compose.test.yml -p "$COMPOSE_PROJECT_NAME" up -d
+          PG_CID=$(docker compose -f docker-compose.test.yml -p "$COMPOSE_PROJECT_NAME" ps -q postgres-test)
+          for i in $(seq 1 30); do
+            STATUS=$(docker inspect --format '{{json .State.Health.Status}}' "$PG_CID" 2>/dev/null || echo '"unknown"')
+            if [ "$STATUS" = '"healthy"' ]; then break; fi
+            sleep 2
+          done
+          if [ "$STATUS" != '"healthy"' ]; then
+            echo "::error::PostgreSQL container failed to become healthy!"
+            exit 1
+          fi
+          cd backend
+          DATABASE_URL="postgresql://test_user:${ADMIN_PW}@127.0.0.1:${POSTGRES_PORT}/apartment_test?schema=public" \
+            npx prisma migrate deploy --schema=src/database/schema.prisma
+          npm run prisma:generate
+          DATABASE_URL="postgresql://test_user:${ADMIN_PW}@127.0.0.1:${POSTGRES_PORT}/apartment_test?schema=public" \
+            node scripts/backup/seed-backup-drill.mjs
+
+      - name: 5. Run Backup & Isolated Restore Drill inside PG16 Container
+        run: |
+          set -euo pipefail
+          PG_CID=$(docker compose -f docker-compose.test.yml -p "$COMPOSE_PROJECT_NAME" ps -q postgres-test)
+          docker cp backend/scripts/backup/backup-postgres.sh "$PG_CID:/tmp/backup-postgres.sh"
+          docker cp backend/scripts/restore/restore-postgres-drill.sh "$PG_CID:/tmp/restore-postgres-drill.sh"
+          docker exec "$PG_CID" sh -eu -c '
+            export PGHOST=127.0.0.1 PGPORT=5432 PGUSER="$POSTGRES_USER" PGDATABASE="$POSTGRES_DB" PGPASSWORD="$POSTGRES_PASSWORD"
+            export BACKUP_DIR=/tmp/ci_backups SOURCE_DATABASE="$POSTGRES_DB" REQUIRE_NON_EMPTY=true
+            sh /tmp/backup-postgres.sh
+            DUMP=$(ls -1 /tmp/ci_backups/*.dump | head -n 1)
+            sh /tmp/restore-postgres-drill.sh "$DUMP"
+            rm -rf /tmp/ci_backups /tmp/backup-postgres.sh /tmp/restore-postgres-drill.sh
+          '
+
+      - name: 6. Teardown Backup Drill Container
+        if: always()
+        run: |
+          set -euo pipefail
+          if [ "${BACKUP_PG_STARTED:-false}" = "true" ]; then
+            docker compose -f docker-compose.test.yml -p "$COMPOSE_PROJECT_NAME" down -v --remove-orphans
+          fi
+
+  e2e:
+    name: Playwright End-to-End QA (8 Actors & 6 Viewports)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      COMPOSE_PROJECT_NAME: ci-e2e-${{ github.run_id }}-${{ github.run_attempt }}
+      POSTGRES_PORT: 5432
+      REDIS_PORT: 6379
+      E2E_API_URL: http://127.0.0.1:5055
+      E2E_WEB_URL: http://127.0.0.1:4173
+
+    steps:
+      - name: 1. Checkout Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: 2. Setup Node.js 24 LTS
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+
+      - name: 3. Install Dependencies (Backend, Web, E2E)
+        run: |
+          set -euo pipefail
+          (cd backend && npm ci)
+          (cd web && npm ci)
+          (cd e2e && npm ci && npx playwright install chromium --with-deps)
+
+      - name: 4. Start Isolated PG16 & Redis 7, Deploy Migrations, Harden ACLs & Seed E2E
+        run: |
+          set -euo pipefail
+          echo "E2E_INFRA_STARTED=true" >> "$GITHUB_ENV"
+          ADMIN_PW=$(openssl rand -hex 16)
+          APP_PW=$(openssl rand -hex 16)
+          JWT_SEC=$(openssl rand -hex 32)
+          E2E_PW="E2eCi!$(openssl rand -hex 8)"
+          echo "::add-mask::$ADMIN_PW"
+          echo "::add-mask::$APP_PW"
+          echo "::add-mask::$JWT_SEC"
+          echo "::add-mask::$E2E_PW"
+          echo "POSTGRES_PASSWORD=$ADMIN_PW" >> "$GITHUB_ENV"
+          echo "POSTGRES_APP_PASSWORD=$APP_PW" >> "$GITHUB_ENV"
+          echo "E2E_JWT_SECRET=$JWT_SEC" >> "$GITHUB_ENV"
+          echo "E2E_TEST_PASSWORD=$E2E_PW" >> "$GITHUB_ENV"
+
+          POSTGRES_PORT="$POSTGRES_PORT" POSTGRES_PASSWORD="$ADMIN_PW" POSTGRES_APP_PASSWORD="$APP_PW" \
+            docker compose -f docker-compose.test.yml -p "$COMPOSE_PROJECT_NAME" up -d
+          REDIS_PORT="$REDIS_PORT" docker compose -f docker-compose.redis-test.yml -p "${COMPOSE_PROJECT_NAME}-redis" up -d
+
+          PG_CID=$(docker compose -f docker-compose.test.yml -p "$COMPOSE_PROJECT_NAME" ps -q postgres-test)
+          REDIS_CID=$(docker compose -f docker-compose.redis-test.yml -p "${COMPOSE_PROJECT_NAME}-redis" ps -q redis-test)
+          for i in $(seq 1 30); do
+            PS=$(docker inspect --format '{{json .State.Health.Status}}' "$PG_CID" 2>/dev/null || echo '"unknown"')
+            RS=$(docker inspect --format '{{json .State.Health.Status}}' "$REDIS_CID" 2>/dev/null || echo '"unknown"')
+            if [ "$PS" = '"healthy"' ] && [ "$RS" = '"healthy"' ]; then break; fi
+            sleep 2
+          done
+          if [ "$PS" != '"healthy"' ] || [ "$RS" != '"healthy"' ]; then
+            echo "::error::E2E PG16 or Redis failed healthcheck!"
+            exit 1
+          fi
+
+          cd backend
+          DATABASE_URL="postgresql://test_user:${ADMIN_PW}@127.0.0.1:${POSTGRES_PORT}/apartment_test?schema=public" \
+            npx prisma migrate deploy --schema=src/database/schema.prisma
+          npm run prisma:generate
+          npm run build
+
+          PGPASSWORD="$ADMIN_PW" psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p "$POSTGRES_PORT" -U test_user -d apartment_test \
+            -c 'REVOKE ALL ON TABLE public."_prisma_migrations" FROM test_app_user;'
+          PGPASSWORD="$ADMIN_PW" psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p "$POSTGRES_PORT" -U test_user -d apartment_test \
+            -c 'REVOKE UPDATE, DELETE, TRUNCATE ON TABLE public."AuditLog" FROM test_app_user;'
+          PGPASSWORD="$ADMIN_PW" psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p "$POSTGRES_PORT" -U test_user -d apartment_test \
+            -c 'REVOKE UPDATE, DELETE, TRUNCATE ON TABLE public."StockTransaction" FROM test_app_user;'
+          PGPASSWORD="$ADMIN_PW" psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p "$POSTGRES_PORT" -U test_user -d apartment_test \
+            -c 'REVOKE UPDATE, DELETE, TRUNCATE ON TABLE public."SecurityLog" FROM test_app_user;'
+
+          cd ..
+          E2E_DATABASE_URL="postgresql://test_app_user:${APP_PW}@127.0.0.1:${POSTGRES_PORT}/apartment_test?schema=public" \
+            E2E_TEST_PASSWORD="$E2E_PW" node e2e/scripts/seed-e2e.mjs
+
+      - name: 5. Build Web & Start Backend + Web Preview
+        run: |
+          set -euo pipefail
+          (cd web && VITE_API_URL="$E2E_API_URL" npm run build)
+
+          NODE_ENV=development \
+          ENABLE_DEMO_MODE=false \
+          PORT=5055 \
+          DATABASE_URL="postgresql://test_app_user:${POSTGRES_APP_PASSWORD}@127.0.0.1:${POSTGRES_PORT}/apartment_test?schema=public" \
+          REDIS_URL="redis://127.0.0.1:${REDIS_PORT}" \
+          REDIS_FAILURE_POLICY=fail-closed \
+          JWT_SECRET="${E2E_JWT_SECRET}" \
+          CORS_ALLOWED_ORIGINS="http://127.0.0.1:4173,http://localhost:4173" \
+          ALLOW_DEMO_VIETQR=true \
+            node backend/dist/main.js > /tmp/e2e-backend.log 2>&1 &
+          echo "E2E_BACKEND_PID=$!" >> "$GITHUB_ENV"
+
+          (cd web && npx vite preview --host 127.0.0.1 --port 4173 --strictPort) > /tmp/e2e-web.log 2>&1 &
+          echo "E2E_WEB_PID=$!" >> "$GITHUB_ENV"
+
+          for i in $(seq 1 30); do
+            if curl -sf "${E2E_API_URL}/ready" >/dev/null && curl -sf "${E2E_WEB_URL}/login" >/dev/null; then
+              echo "Backend /ready and Web preview are UP!"
+              break
+            fi
+            sleep 1
+          done
+          curl -sf "${E2E_API_URL}/ready"
+          echo ""
+
+      - name: 6. Run Playwright E2E Suite
+        working-directory: e2e
+        run: |
+          set -euo pipefail
+          npx playwright test --reporter=list
+
+      - name: 7. Upload Playwright Report on Failure Only
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-e2e-failure-${{ github.run_id }}
+          path: |
+            e2e/playwright-report/
+            e2e/test-results/
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: 8. Teardown E2E Services & Containers
+        if: always()
+        run: |
+          set -euo pipefail
+          if [ -n "${E2E_BACKEND_PID:-}" ]; then kill "$E2E_BACKEND_PID" 2>/dev/null || true; fi
+          if [ -n "${E2E_WEB_PID:-}" ]; then kill "$E2E_WEB_PID" 2>/dev/null || true; fi
+          if [ "${E2E_INFRA_STARTED:-false}" = "true" ]; then
+            docker compose -f docker-compose.test.yml -p "$COMPOSE_PROJECT_NAME" down -v --remove-orphans
+            docker compose -f docker-compose.redis-test.yml -p "${COMPOSE_PROJECT_NAME}-redis" down -v --remove-orphans
+          fi

@@ -10,12 +10,12 @@ import jwt from 'jsonwebtoken';
 import express from 'express';
 import http from 'http';
 import { v2 as cloudinary } from 'cloudinary';
-import { Role, TicketStatus } from '@prisma/client';
+import { Role, StaffDepartment, TicketStatus } from '@prisma/client';
 import ticketsRouter from './tickets.controller';
 import mediaRouter from '../media/media.controller';
 import { getJwtSecret } from '../../common/middleware/auth';
 import { getCloudinaryConfig } from '../media/media.config';
-import { ResourceTracker } from '../../test/integration-setup';
+import { createTestSessionToken, ResourceTracker } from '../../test/integration-setup';
 
 interface TestResult {
   name: string;
@@ -99,18 +99,8 @@ function invokeTickets(options: {
 /**
  * Tạo token JWT chuẩn với chữ ký HS256 thật cho người dùng test
  */
-function createAuthToken(user: { id: number; role: Role; username: string; fullName: string; roomId?: number | null }): string {
-  return jwt.sign(
-    {
-      id: user.id,
-      role: user.role,
-      username: user.username,
-      fullName: user.fullName,
-      roomId: user.roomId || null,
-    },
-    getJwtSecret(),
-    { expiresIn: '1d', algorithm: 'HS256' }
-  );
+async function createAuthToken(prisma: any, user: { id: number; role: Role; department?: StaffDepartment | null; username: string; fullName: string; roomId?: number | null }): Promise<string> {
+  return createTestSessionToken(prisma, user, getJwtSecret(), '1d');
 }
 
 /**
@@ -175,12 +165,13 @@ export async function runTicketsIntegrationTests(
         password: '$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy',
         fullName: 'Trưởng Ban Quản Lý Test',
         email: `bql_tck_${RUN_KEY}@building.test`,
-        role: Role.BQL,
+        role: Role.STAFF,
+        department: StaffDepartment.RECEPTION,
         isApproved: true,
       },
     });
     tracker.trackUser(bqlUser.id);
-    const bqlToken = createAuthToken(bqlUser);
+    const bqlToken = await createAuthToken(prisma, bqlUser);
 
     // Quản trị viên (ADMIN)
     const adminUser = await prisma.user.create({
@@ -194,7 +185,7 @@ export async function runTicketsIntegrationTests(
       },
     });
     tracker.trackUser(adminUser.id);
-    const adminToken = createAuthToken(adminUser);
+    const adminToken = await createAuthToken(prisma, adminUser);
 
     // Thợ kỹ thuật 1 (Được phân công)
     const techUser1 = await prisma.user.create({
@@ -203,12 +194,13 @@ export async function runTicketsIntegrationTests(
         password: '$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy',
         fullName: 'Nguyễn Văn Thợ 1',
         email: `tech1_tck_${RUN_KEY}@building.test`,
-        role: Role.TECHNICIAN,
+        role: Role.STAFF,
+        department: StaffDepartment.TECHNICAL,
         isApproved: true,
       },
     });
     tracker.trackUser(techUser1.id);
-    const techToken1 = createAuthToken(techUser1);
+    const techToken1 = await createAuthToken(prisma, techUser1);
 
     // Thợ kỹ thuật 2 (Không được phân công - Dùng để kiểm thử phân quyền thợ)
     const techUser2 = await prisma.user.create({
@@ -217,12 +209,13 @@ export async function runTicketsIntegrationTests(
         password: '$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy',
         fullName: 'Trần Văn Thợ 2',
         email: `tech2_tck_${RUN_KEY}@building.test`,
-        role: Role.TECHNICIAN,
+        role: Role.STAFF,
+        department: StaffDepartment.TECHNICAL,
         isApproved: true,
       },
     });
     tracker.trackUser(techUser2.id);
-    const techToken2 = createAuthToken(techUser2);
+    const techToken2 = await createAuthToken(prisma, techUser2);
 
     // Cư dân 1 (Thuộc Phòng 1)
     const residentUser1 = await prisma.user.create({
@@ -237,7 +230,7 @@ export async function runTicketsIntegrationTests(
       },
     });
     tracker.trackUser(residentUser1.id);
-    const residentToken1 = createAuthToken(residentUser1);
+    const residentToken1 = await createAuthToken(prisma, residentUser1);
 
     // Cư dân 2 (Cùng Phòng 1 - Dùng cho kiểm thử lọc trùng lặp 24h giữa 2 người cùng phòng)
     const residentUser2InRoom1 = await prisma.user.create({
@@ -252,7 +245,7 @@ export async function runTicketsIntegrationTests(
       },
     });
     tracker.trackUser(residentUser2InRoom1.id);
-    const residentToken2InRoom1 = createAuthToken(residentUser2InRoom1);
+    const residentToken2InRoom1 = await createAuthToken(prisma, residentUser2InRoom1);
 
     // Cư dân 3 (Thuộc Phòng 2 - Căn hộ khác)
     const residentUser3InRoom2 = await prisma.user.create({
@@ -267,7 +260,7 @@ export async function runTicketsIntegrationTests(
       },
     });
     tracker.trackUser(residentUser3InRoom2.id);
-    const residentToken3InRoom2 = createAuthToken(residentUser3InRoom2);
+    const residentToken3InRoom2 = await createAuthToken(prisma, residentUser3InRoom2);
 
     // Cư dân 4 (Chưa được gán phòng - Dùng để kiểm thử HIEU-001 phân quyền căn hộ)
     const residentUserUnassigned = await prisma.user.create({
@@ -282,7 +275,7 @@ export async function runTicketsIntegrationTests(
       },
     });
     tracker.trackUser(residentUserUnassigned.id);
-    const residentTokenUnassigned = createAuthToken(residentUserUnassigned);
+    const residentTokenUnassigned = await createAuthToken(prisma, residentUserUnassigned);
 
     console.log(`  -> Đã tạo 2 Phòng, 1 BQL, 2 Thợ kỹ thuật, và 4 Cư dân test thành công.\n`);
 
@@ -924,7 +917,7 @@ export async function runTicketsIntegrationTests(
     const badBqlResidentRoleRes = await invokeTickets({
       method: 'POST',
       url: '/',
-      token: adminToken,
+      token: bqlToken,
       body: {
         category: 'Điện-INT-27A2',
         description: 'Thử gán residentId là tài khoản BQL',
@@ -933,7 +926,23 @@ export async function runTicketsIntegrationTests(
     });
     assert(
       badBqlResidentRoleRes.statusCode === 400,
-      'TC-TCK-27A: Chặn ADMIN lập phiếu với residentId vai trò BQL (400 Bad Request)'
+      'TC-TCK-27A: Chặn BQL (RECEPTION) lập phiếu với residentId vai trò STAFF (400 Bad Request)'
+    );
+
+    const adminNoCreateRes = await invokeTickets({
+      method: 'POST',
+      url: '/',
+      token: adminToken,
+      body: {
+        category: 'Điện-INT-27A2-ADM',
+        description: 'ADMIN mặc định ít đặc quyền không có tickets.create',
+        residentId: residentUser1.id,
+        roomId: room1.id,
+      },
+    });
+    assert(
+      adminNoCreateRes.statusCode === 403,
+      'TC-TCK-27A: Chặn ADMIN mặc định (không có tickets.create) lập phiếu thay mặt cư dân (403 Forbidden)'
     );
 
     const badAdminResidentRoleRes = await invokeTickets({
@@ -954,7 +963,7 @@ export async function runTicketsIntegrationTests(
     const missingResidentRes = await invokeTickets({
       method: 'POST',
       url: '/',
-      token: adminToken,
+      token: bqlToken,
       body: {
         category: 'Điện-INT-27A4',
         description: 'Thử gán residentId không tồn tại',
@@ -963,7 +972,7 @@ export async function runTicketsIntegrationTests(
     });
     assert(
       missingResidentRes.statusCode === 404,
-      'TC-TCK-27A: Chặn ADMIN lập phiếu với residentId không tồn tại (404 Not Found)'
+      'TC-TCK-27A: Chặn BQL (RECEPTION) lập phiếu với residentId không tồn tại (404 Not Found)'
     );
 
     const mismatchedRoomRes = await invokeTickets({
@@ -1123,22 +1132,31 @@ export async function runTicketsIntegrationTests(
       });
 
     try {
-      const sigRes = await invokeMediaHttp('POST', '/signature', adminToken, {
+      const adminSigBlocked = await invokeMediaHttp('POST', '/signature', adminToken, {
+        purpose: 'tickets',
+        resourceType: 'image',
+      });
+      assert(
+        adminSigBlocked.statusCode === 403,
+        'TC-TCK-27E: Chặn ADMIN mặc định (không có media.upload_tickets) xin chữ ký tickets (403 Forbidden)'
+      );
+
+      const sigRes = await invokeMediaHttp('POST', '/signature', bqlToken, {
         purpose: 'tickets',
         resourceType: 'image',
       });
       assert(
         sigRes.statusCode === 200 && sigRes.body?.data?.intentToken && sigRes.body?.data?.publicId,
-        'TC-TCK-27E: ADMIN xin chữ ký /api/media/signature cho tickets thành công'
+        'TC-TCK-27E: BQL (RECEPTION) xin chữ ký /api/media/signature cho tickets thành công'
       );
 
       const sigData = sigRes.body.data;
       const expectedFullPublicId = `${sigData.folder}/${sigData.publicId}`;
-      const expectedAdminSecureUrl = `https://res.cloudinary.com/${sigData.cloudName}/image/authenticated/v1729600000/${expectedFullPublicId}.jpg`;
+      const expectedStaffSecureUrl = `https://res.cloudinary.com/${sigData.cloudName}/image/authenticated/v1729600000/${expectedFullPublicId}.jpg`;
 
       (cloudinary.api as any).resource = async (pid: string) => ({
         public_id: pid,
-        secure_url: expectedAdminSecureUrl,
+        secure_url: expectedStaffSecureUrl,
         bytes: 8192,
         format: 'jpg',
         width: 1024,
@@ -1147,14 +1165,14 @@ export async function runTicketsIntegrationTests(
       (cloudinary.utils as any).private_download_url = (pid: string, fmt: string) =>
         `https://res.cloudinary.com/${sigData.cloudName}/image/authenticated/signed/${pid}.${fmt}`;
 
-      const confirmRes = await invokeMediaHttp('POST', '/confirm', adminToken, {
+      const confirmRes = await invokeMediaHttp('POST', '/confirm', bqlToken, {
         publicId: expectedFullPublicId,
         intentToken: sigData.intentToken,
         resourceType: 'image',
       });
       assert(
-        confirmRes.statusCode === 200 && confirmRes.body?.data?.secureUrl === expectedAdminSecureUrl,
-        'TC-TCK-27E: ADMIN xác nhận /api/media/confirm và lưu MediaAsset vào PostgreSQL thành công'
+        confirmRes.statusCode === 200 && confirmRes.body?.data?.secureUrl === expectedStaffSecureUrl,
+        'TC-TCK-27E: BQL (RECEPTION) xác nhận /api/media/confirm và lưu MediaAsset vào PostgreSQL thành công'
       );
 
       const confirmedAsset = await prisma.mediaAsset.findUnique({
@@ -1165,38 +1183,38 @@ export async function runTicketsIntegrationTests(
       }
       assert(
         !!confirmedAsset &&
-          confirmedAsset.uploaderId === adminUser.id &&
+          confirmedAsset.uploaderId === bqlUser.id &&
           confirmedAsset.uploaderId !== residentUser1.id &&
           confirmedAsset.ticketId === null &&
           confirmedAsset.isConfirmed === true,
-        'TC-TCK-27E: MediaAsset sau /confirm giữ uploaderId = actingUserId (ADMIN), không gán thành Resident trước khi lập phiếu'
+        'TC-TCK-27E: MediaAsset sau /confirm giữ uploaderId = actingUserId (BQL), không gán thành Resident trước khi lập phiếu'
       );
 
-      const adminBehalfRes = await invokeTickets({
+      const staffBehalfRes = await invokeTickets({
         method: 'POST',
         url: '/',
-        token: adminToken,
+        token: bqlToken,
         body: {
           category: 'AnNinh-INT-27E',
-          description: 'ADMIN lập phiếu thay mặt cư dân kèm ảnh ADMIN xác nhận qua /confirm',
+          description: 'BQL (RECEPTION) lập phiếu thay mặt cư dân kèm ảnh xác nhận qua /confirm',
           residentId: residentUser1.id,
           roomId: room1.id,
-          mediaUrl: expectedAdminSecureUrl,
+          mediaUrl: expectedStaffSecureUrl,
         },
       });
-      if (adminBehalfRes.body?.data?.id) {
-        tracker.trackTicket(adminBehalfRes.body.data.id);
+      if (staffBehalfRes.body?.data?.id) {
+        tracker.trackTicket(staffBehalfRes.body.data.id);
       }
       const claimedAsset = await prisma.mediaAsset.findUnique({
         where: { publicId: expectedFullPublicId },
       });
       assert(
-        adminBehalfRes.statusCode === 201 &&
-          adminBehalfRes.body?.data?.residentId === residentUser1.id &&
-          claimedAsset?.ticketId === adminBehalfRes.body?.data?.id &&
-          claimedAsset?.uploaderId === adminUser.id &&
+        staffBehalfRes.statusCode === 201 &&
+          staffBehalfRes.body?.data?.residentId === residentUser1.id &&
+          claimedAsset?.ticketId === staffBehalfRes.body?.data?.id &&
+          claimedAsset?.uploaderId === bqlUser.id &&
           claimedAsset?.uploaderId !== residentUser1.id,
-        'TC-TCK-27E: ADMIN tạo phiếu hộ lưu đúng ticket.residentId (Resident), claim đúng ticketId và giữ nguyên MediaAsset.uploaderId (ADMIN)'
+        'TC-TCK-27E: BQL (RECEPTION) tạo phiếu hộ lưu đúng ticket.residentId (Resident), claim đúng ticketId và giữ nguyên MediaAsset.uploaderId (BQL)'
       );
 
       const residentAccessRes = await invokeMediaHttp('GET', `/access/${expectedFullPublicId}`, residentToken1);

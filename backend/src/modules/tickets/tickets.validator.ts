@@ -1,5 +1,13 @@
-import { TicketStatus, Role } from '@prisma/client';
+import { TicketStatus, TicketType, TicketPriority, Role, StaffDepartment } from '@prisma/client';
 import { isValidMediaUrl, sanitizeMaterials, containsBase64Payload } from '../../common/utils/validation';
+
+export function isValidTicketType(val: unknown): val is TicketType {
+  return typeof val === 'string' && Object.values(TicketType).includes(val as TicketType);
+}
+
+export function isValidTicketPriority(val: unknown): val is TicketPriority {
+  return typeof val === 'string' && Object.values(TicketPriority).includes(val as TicketPriority);
+}
 
 /**
  * Kiểm tra xem một giá trị có phải là TicketStatus hợp lệ hay không
@@ -9,7 +17,7 @@ export function isValidTicketStatus(status: unknown): status is TicketStatus {
 }
 
 /**
- * Ma trận chuyển đổi trạng thái (State Machine) và phân quyền vai trò
+ * Ma trận chuyển đổi trạng thái (State Machine) và phân quyền theo Permission RBAC
  */
 export interface StateTransitionResult {
   allowed: boolean;
@@ -20,6 +28,10 @@ export interface StateTransitionResult {
 export interface TransitionCheckOptions {
   hasTechnician?: boolean;
   hasCompletedMediaUrl?: boolean;
+  userDepartment?: StaffDepartment | null;
+  canManage?: boolean;
+  canReopen?: boolean;
+  canWorkOrderUpdate?: boolean;
 }
 
 export function canTransitionTicketStatus(
@@ -30,11 +42,8 @@ export function canTransitionTicketStatus(
   isCreator = false,
   options: TransitionCheckOptions = {}
 ): StateTransitionResult {
-  // Quản trị viên và Ban quản lý có quyền điều phối rộng nhất
-  const isManager = userRole === Role.ADMIN || userRole === Role.BQL;
-
-  // BẮT BUỘC (P0 F-01): Kiểm tra quyền sở hữu/phân công trên bản ghi TRƯỚC mọi kiểm tra trạng thái,
-  // kể cả khi currentStatus === targetStatus (ngăn IDOR & tiết lộ dữ liệu chéo căn hộ).
+  // BẮT BUỘC (P0 F-01 + Prompt 2 RBAC Least-Privilege):
+  // Kiểm tra quyền sở hữu/phân công/permission TRƯỚC mọi kiểm tra trạng thái, kể cả same-status no-op.
   if (!userRole || !Object.values(Role).includes(userRole)) {
     return {
       allowed: false,
@@ -43,13 +52,27 @@ export function canTransitionTicketStatus(
     };
   }
 
-  if (userRole === Role.TECHNICIAN && !isAssignedTechnician) {
+  if (userRole === Role.BQT) {
     return {
       allowed: false,
       errorType: 'FORBIDDEN',
-      reason: 'Bạn không được phân công phụ trách phiếu sự cố này.',
+      reason: 'Ban quản trị (BQT) chỉ có quyền giám sát, không có quyền thay đổi trạng thái phiếu sự cố.',
     };
   }
+
+  // Mặc định tối thiểu (Fail-Closed): ADMIN không có quyền điều phối nghiệp vụ trừ khi được cấp override tickets.assign
+  const isManager =
+    options.canManage !== undefined
+      ? options.canManage
+      : userRole === Role.STAFF && options.userDepartment === StaffDepartment.RECEPTION;
+  const canReopen =
+    options.canReopen !== undefined
+      ? options.canReopen
+      : userRole === Role.ADMIN;
+  const canWorkOrderUpdate =
+    options.canWorkOrderUpdate !== undefined
+      ? options.canWorkOrderUpdate
+      : userRole === Role.STAFF && options.userDepartment === StaffDepartment.TECHNICAL;
 
   if (userRole === Role.RESIDENT && !isCreator) {
     return {
@@ -59,13 +82,43 @@ export function canTransitionTicketStatus(
     };
   }
 
-  // Không cho phép đính kèm/ghi đè completedMediaUrl trên phiếu đã CLOSED hoặc khi chuyển về PENDING
+  if (userRole === Role.ADMIN && !isManager && !canReopen) {
+    return {
+      allowed: false,
+      errorType: 'FORBIDDEN',
+      reason: 'Quản trị viên cần được cấp quyền điều phối hoặc mở lại phiếu để thực hiện thao tác này.',
+    };
+  }
+
+  if (userRole === Role.STAFF && !isManager && !canReopen) {
+    if (!canWorkOrderUpdate) {
+      return {
+        allowed: false,
+        errorType: 'FORBIDDEN',
+        reason: 'Phòng ban của bạn không có quyền cập nhật trạng thái phiếu sự cố.',
+      };
+    }
+    if (!isAssignedTechnician) {
+      return {
+        allowed: false,
+        errorType: 'FORBIDDEN',
+        reason: 'Bạn không được phân công phụ trách phiếu sự cố này.',
+      };
+    }
+  }
+
+  // Không cho phép đính kèm/ghi đè completedMediaUrl trên phiếu đã CLOSED/CANCELLED hoặc khi chuyển về PENDING
   if (options.hasCompletedMediaUrl) {
-    if (currentStatus === TicketStatus.CLOSED || targetStatus === TicketStatus.CLOSED) {
+    if (
+      currentStatus === TicketStatus.CLOSED ||
+      targetStatus === TicketStatus.CLOSED ||
+      currentStatus === TicketStatus.CANCELLED ||
+      targetStatus === TicketStatus.CANCELLED
+    ) {
       return {
         allowed: false,
         errorType: 'INVALID_TRANSITION',
-        reason: 'Phiếu đã đóng (CLOSED), không thể cập nhật hoặc thay đổi ảnh nghiệm thu.',
+        reason: 'Phiếu đã kết thúc (CLOSED/CANCELLED), không thể cập nhật hoặc thay đổi ảnh nghiệm thu.',
       };
     }
     if (targetStatus !== TicketStatus.IN_PROGRESS && targetStatus !== TicketStatus.COMPLETED) {
@@ -77,19 +130,47 @@ export function canTransitionTicketStatus(
     }
   }
 
+  // Với ADMIN chỉ có quyền reopen (không có tickets.assign), chỉ được phép chuyển CLOSED -> IN_PROGRESS
+  if (userRole === Role.ADMIN && !isManager && canReopen) {
+    if (currentStatus === TicketStatus.CLOSED && targetStatus === TicketStatus.IN_PROGRESS) {
+      if (options.hasTechnician === false) {
+        return {
+          allowed: false,
+          errorType: 'INVALID_TRANSITION',
+          reason: 'Phiếu đã đóng chưa có thợ phụ trách, không thể mở lại trực tiếp sang IN_PROGRESS.',
+        };
+      }
+      return { allowed: true };
+    }
+    if (currentStatus === targetStatus) {
+      return {
+        allowed: false,
+        errorType: 'FORBIDDEN',
+        reason: 'Quản trị viên không có quyền điều phối trạng thái phiếu hàng ngày (cần quyền tickets.assign).',
+      };
+    }
+    return {
+      allowed: false,
+      errorType: 'FORBIDDEN',
+      reason: 'Quản trị viên chỉ có quyền mở lại phiếu đã đóng (CLOSED -> IN_PROGRESS); các thao tác khác cần quyền tickets.assign.',
+    };
+  }
+
   if (currentStatus === targetStatus) {
     return { allowed: true };
   }
 
+  const isTechAllowed = isAssignedTechnician && canWorkOrderUpdate;
+
   switch (currentStatus) {
     case TicketStatus.PENDING:
-      // PENDING -> ASSIGNED: Ban quản lý gán việc (yêu cầu có thợ được chỉ định)
+      // PENDING -> ASSIGNED: Nhân sự có quyền tickets.assign gán việc
       if (targetStatus === TicketStatus.ASSIGNED) {
         if (!isManager) {
           return {
             allowed: false,
             errorType: 'FORBIDDEN',
-            reason: 'Chỉ Ban quản lý hoặc Quản trị viên mới có quyền gán việc.',
+            reason: 'Chỉ nhân sự được cấp quyền điều phối (tickets.assign) mới có quyền gán việc.',
           };
         }
         if (options.hasTechnician === false) {
@@ -101,53 +182,57 @@ export function canTransitionTicketStatus(
         }
         return { allowed: true };
       }
-      // PENDING -> CLOSED: Hủy phiếu khi chưa xử lý (Cư dân tự hủy hoặc BQL hủy)
-      if (targetStatus === TicketStatus.CLOSED) {
+      // PENDING -> CANCELLED: Hủy phiếu khi chưa xử lý (Cư dân tự hủy hoặc điều phối viên hủy)
+      if (targetStatus === TicketStatus.CANCELLED) {
         if (!isManager && !isCreator) {
           return {
             allowed: false,
             errorType: 'FORBIDDEN',
-            reason: 'Chỉ người tạo phiếu hoặc Ban quản lý mới có quyền hủy phiếu.',
+            reason: 'Chỉ người tạo phiếu hoặc nhân sự điều phối mới có quyền hủy phiếu.',
           };
         }
         return { allowed: true };
       }
+      // Không dùng CLOSED để thay thế CANCELLED cho phiếu chưa hoàn thành
       return {
         allowed: false,
         errorType: 'INVALID_TRANSITION',
-        reason: `Không thể chuyển trực tiếp từ PENDING sang ${targetStatus}. Cần gán thợ trước.`,
+        reason:
+          targetStatus === TicketStatus.CLOSED
+            ? 'Không dùng CLOSED để hủy phiếu chưa xử lý. Vui lòng chuyển sang CANCELLED.'
+            : `Không thể chuyển trực tiếp từ PENDING sang ${targetStatus}. Cần gán thợ trước.`,
       };
 
     case TicketStatus.ASSIGNED:
-      // ASSIGNED -> IN_PROGRESS: Thợ bắt đầu sửa hoặc BQL xác nhận
+      // ASSIGNED -> IN_PROGRESS: Thợ được giao bắt đầu sửa hoặc điều phối viên xác nhận
       if (targetStatus === TicketStatus.IN_PROGRESS) {
-        if (!isManager && !isAssignedTechnician) {
+        if (!isManager && !isTechAllowed) {
           return {
             allowed: false,
             errorType: 'FORBIDDEN',
-            reason: 'Chỉ Thợ kỹ thuật được chỉ định hoặc Ban quản lý mới có thể chuyển trạng thái Đang sửa (IN_PROGRESS).',
+            reason: 'Chỉ Thợ kỹ thuật được chỉ định hoặc nhân sự điều phối mới có thể chuyển trạng thái Đang sửa (IN_PROGRESS).',
           };
         }
         return { allowed: true };
       }
-      // ASSIGNED -> PENDING: BQL thu hồi gán việc
+      // ASSIGNED -> PENDING: Thu hồi gán việc
       if (targetStatus === TicketStatus.PENDING) {
         if (!isManager) {
           return {
             allowed: false,
             errorType: 'FORBIDDEN',
-            reason: 'Chỉ Ban quản lý mới có quyền hủy gán việc về PENDING.',
+            reason: 'Chỉ nhân sự có quyền điều phối mới có quyền hủy gán việc về PENDING.',
           };
         }
         return { allowed: true };
       }
-      // ASSIGNED -> CLOSED: BQL hủy phiếu
-      if (targetStatus === TicketStatus.CLOSED) {
+      // ASSIGNED -> CANCELLED: Hủy phiếu
+      if (targetStatus === TicketStatus.CANCELLED) {
         if (!isManager) {
           return {
             allowed: false,
             errorType: 'FORBIDDEN',
-            reason: 'Chỉ Ban quản lý mới có quyền hủy phiếu đã gán.',
+            reason: 'Chỉ nhân sự có quyền điều phối mới có quyền hủy phiếu đã gán.',
           };
         }
         return { allowed: true };
@@ -155,17 +240,20 @@ export function canTransitionTicketStatus(
       return {
         allowed: false,
         errorType: 'INVALID_TRANSITION',
-        reason: `Chuyển đổi trạng thái từ ASSIGNED sang ${targetStatus} không hợp lệ.`,
+        reason:
+          targetStatus === TicketStatus.CLOSED
+            ? 'Không dùng CLOSED để hủy phiếu đang xử lý. Vui lòng chuyển sang CANCELLED.'
+            : `Chuyển đổi trạng thái từ ASSIGNED sang ${targetStatus} không hợp lệ.`,
       };
 
     case TicketStatus.IN_PROGRESS:
       // IN_PROGRESS -> COMPLETED: Thợ kỹ thuật đã sửa xong
       if (targetStatus === TicketStatus.COMPLETED) {
-        if (!isManager && !isAssignedTechnician) {
+        if (!isManager && !isTechAllowed) {
           return {
             allowed: false,
             errorType: 'FORBIDDEN',
-            reason: 'Chỉ Thợ kỹ thuật phụ trách hoặc Ban quản lý mới có quyền báo Hoàn thành (COMPLETED).',
+            reason: 'Chỉ Thợ kỹ thuật phụ trách hoặc nhân sự điều phối mới có quyền báo Hoàn thành (COMPLETED).',
           };
         }
         return { allowed: true };
@@ -176,7 +264,18 @@ export function canTransitionTicketStatus(
           return {
             allowed: false,
             errorType: 'FORBIDDEN',
-            reason: 'Chỉ Ban quản lý mới có thể điều phối lại phiếu đang sửa.',
+            reason: 'Chỉ nhân sự có quyền điều phối mới có thể điều phối lại phiếu đang sửa.',
+          };
+        }
+        return { allowed: true };
+      }
+      // IN_PROGRESS -> CANCELLED: Chỉ điều phối viên mới được hủy phiếu đang sửa
+      if (targetStatus === TicketStatus.CANCELLED) {
+        if (!isManager) {
+          return {
+            allowed: false,
+            errorType: 'FORBIDDEN',
+            reason: 'Chỉ nhân sự có quyền điều phối mới có quyền hủy phiếu đang sửa chữa.',
           };
         }
         return { allowed: true };
@@ -188,24 +287,24 @@ export function canTransitionTicketStatus(
       };
 
     case TicketStatus.COMPLETED:
-      // COMPLETED -> CLOSED: Cư dân nghiệm thu chấm điểm hoặc BQL đóng phiếu
+      // COMPLETED -> CLOSED: Cư dân nghiệm thu chấm điểm hoặc điều phối viên đóng phiếu
       if (targetStatus === TicketStatus.CLOSED) {
         if (!isManager && !isCreator) {
           return {
             allowed: false,
             errorType: 'FORBIDDEN',
-            reason: 'Chỉ Cư dân tạo phiếu (khi nghiệm thu) hoặc Ban quản lý mới có quyền đóng phiếu (CLOSED).',
+            reason: 'Chỉ Cư dân tạo phiếu (khi nghiệm thu) hoặc nhân sự điều phối mới có quyền đóng phiếu (CLOSED).',
           };
         }
         return { allowed: true };
       }
-      // COMPLETED -> IN_PROGRESS: Cư dân hoặc BQL từ chối nghiệm thu, yêu cầu sửa lại
+      // COMPLETED -> IN_PROGRESS: Cư dân hoặc điều phối viên từ chối nghiệm thu, yêu cầu sửa lại
       if (targetStatus === TicketStatus.IN_PROGRESS) {
         if (!isManager && !isCreator) {
           return {
             allowed: false,
             errorType: 'FORBIDDEN',
-            reason: 'Chỉ Cư dân hoặc Ban quản lý mới có quyền yêu cầu sửa lại phiếu chưa đạt.',
+            reason: 'Chỉ Cư dân hoặc nhân sự điều phối mới có quyền yêu cầu sửa lại phiếu chưa đạt.',
           };
         }
         return { allowed: true };
@@ -218,7 +317,7 @@ export function canTransitionTicketStatus(
 
     case TicketStatus.CLOSED:
       // CLOSED là trạng thái kết thúc (Terminal State)
-      if (isManager && targetStatus === TicketStatus.IN_PROGRESS) {
+      if (canReopen && targetStatus === TicketStatus.IN_PROGRESS) {
         if (options.hasTechnician === false) {
           return {
             allowed: false,
@@ -226,19 +325,26 @@ export function canTransitionTicketStatus(
             reason: 'Phiếu đã đóng chưa có thợ phụ trách, không thể mở lại trực tiếp sang IN_PROGRESS.',
           };
         }
-        return { allowed: true }; // BQL mở lại sự cố phát sinh
+        return { allowed: true };
       }
-      if (!isManager && targetStatus === TicketStatus.IN_PROGRESS) {
+      if (!canReopen && targetStatus === TicketStatus.IN_PROGRESS) {
         return {
           allowed: false,
           errorType: 'FORBIDDEN',
-          reason: 'Chỉ Quản trị viên hoặc Ban quản lý mới có quyền mở lại phiếu đã đóng (CLOSED).',
+          reason: 'Bạn không có quyền mở lại phiếu đã đóng (cần quyền tickets.reopen).',
         };
       }
       return {
         allowed: false,
         errorType: 'INVALID_TRANSITION',
-        reason: 'Phiếu đã đóng (CLOSED). Không thể thay đổi trạng thái trừ khi Ban quản lý mở lại.',
+        reason: 'Phiếu đã đóng (CLOSED). Không thể thay đổi trạng thái trừ khi người có quyền mở lại.',
+      };
+
+    case TicketStatus.CANCELLED:
+      return {
+        allowed: false,
+        errorType: 'INVALID_TRANSITION',
+        reason: 'Phiếu đã bị hủy (CANCELLED) là trạng thái kết thúc, không thể chuyển trạng thái tiếp.',
       };
 
     default:
@@ -394,6 +500,18 @@ export function validateTicketInput(data: any): { isValid: boolean; errors: stri
     const limitMsg = `Chỉ được đính kèm tối đa ${MAX_TICKET_IMAGES} ảnh cho mỗi phiếu sự cố.`;
     if (!errors.includes(limitMsg)) {
       errors.push(limitMsg);
+    }
+  }
+
+  if (data.ticketType !== undefined && data.ticketType !== null && data.ticketType !== '') {
+    if (!isValidTicketType(data.ticketType)) {
+      errors.push(`Loại yêu cầu (ticketType) không hợp lệ. Chỉ chấp nhận: ${Object.values(TicketType).join(', ')}.`);
+    }
+  }
+
+  if (data.priority !== undefined && data.priority !== null && data.priority !== '') {
+    if (!isValidTicketPriority(data.priority)) {
+      errors.push(`Mức độ ưu tiên (priority) không hợp lệ. Chỉ chấp nhận: ${Object.values(TicketPriority).join(', ')}.`);
     }
   }
 

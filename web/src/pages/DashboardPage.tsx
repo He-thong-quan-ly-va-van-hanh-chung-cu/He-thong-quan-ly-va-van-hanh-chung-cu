@@ -17,6 +17,7 @@ import {
 } from './dashboard/types';
 import { AdminDashboardView } from './dashboard/AdminDashboardView';
 import { BqlDashboardDetailsSection } from './dashboard/BqlDashboardDetailsSection';
+import { OperationalDashboardPanels } from './dashboard/OperationalDashboardPanels';
 
 const TicketDispatchPage = React.lazy(() =>
   import('./TicketDispatchPage').then((m) => ({ default: m.TicketDispatchPage }))
@@ -24,10 +25,16 @@ const TicketDispatchPage = React.lazy(() =>
 const FeedbackManagementPage = React.lazy(() =>
   import('./FeedbackManagementPage').then((m) => ({ default: m.FeedbackManagementPage }))
 );
+const BqtOversightPage = React.lazy(() =>
+  import('./BqtOversightPage').then((m) => ({ default: m.BqtOversightPage }))
+);
 
 export const DashboardPage: React.FC = () => {
   const user = getStoredUser();
-  const isBql = user?.role === 'BQL';
+  const isBql =
+    user?.role === 'STAFF' &&
+    (user?.department === 'RECEPTION' || user?.department === 'OPERATIONS');
+  const isBqt = user?.role === 'BQT';
   const isAdmin = user?.role === 'ADMIN';
   const isMountedRef = useRef<boolean>(true);
   const fetchSeqRef = useRef<number>(0);
@@ -60,7 +67,15 @@ export const DashboardPage: React.FC = () => {
     setErrorMsg('');
 
     try {
-      if (isAdmin) {
+      if (isBqt) {
+    return (
+      <Suspense fallback={<LoadingSpinner text="Đang tải bảng giám sát BQT..." />}>
+        <BqtOversightPage embedded />
+      </Suspense>
+    );
+  }
+
+  if (isAdmin) {
         const summaryRes = (await axiosClient.get(
           API_ENDPOINTS.AUTH.ADMIN_USERS_SUMMARY
         )) as unknown as ApiEnvelope<AdminSystemSummary>;
@@ -153,6 +168,14 @@ export const DashboardPage: React.FC = () => {
     loadDashboardData();
   };
 
+  if (isBqt) {
+    return (
+      <Suspense fallback={<LoadingSpinner text="Đang tải bảng giám sát BQT..." />}>
+        <BqtOversightPage embedded />
+      </Suspense>
+    );
+  }
+
   if (isAdmin) {
     return (
       <AdminDashboardView
@@ -183,6 +206,11 @@ export const DashboardPage: React.FC = () => {
       {errorMsg && <AlertBanner type="error" message={errorMsg} onClose={() => setErrorMsg('')} />}
 
       {/* 2. Nhiệm Vụ Cần Xử Lý Ngay (mở cửa sổ Modal ngay trên Bàn làm việc tổng quan) */}
+      {(user?.department === 'SECURITY' ||
+        user?.department === 'OPERATIONS' ||
+        user?.department === 'RECEPTION') && (
+        <OperationalDashboardPanels department={user.department} />
+      )}
       <BqlDashboardDetailsSection
         isBql={isBql}
         loading={loading}

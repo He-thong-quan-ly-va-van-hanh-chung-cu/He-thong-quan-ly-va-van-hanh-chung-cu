@@ -3,7 +3,7 @@
 // =========================================================================
 
 import assert from 'assert';
-import { RoomStatus, Role } from '@prisma/client';
+import { RoomStatus, Role, StaffDepartment } from '@prisma/client';
 import { generateRooms } from '../seed/generators/room.generator';
 import { generateUsers } from '../seed/generators/user.generator';
 import { DEFAULT_DEMO_PASSWORD, verifyPasswordSync } from '../seed/utils/password';
@@ -108,16 +108,20 @@ runTest('User Test 1: Có đúng 1 ADMIN', () => {
   assert.strictEqual(admins.length, 1, `Phải có đúng 1 ADMIN (nhận ${admins.length})`);
 });
 
-// 2. Có đúng 1 BQL
-runTest('User Test 2: Có đúng 1 BQL', () => {
-  const bqlList = defaultUsers.filter((u) => u.role === Role.BQL);
-  assert.strictEqual(bqlList.length, 1, `Phải có đúng 1 BQL (nhận ${bqlList.length})`);
+// 2. Có đúng 1 BQL (STAFF + RECEPTION)
+runTest('User Test 2: Có đúng 1 BQL (STAFF/RECEPTION)', () => {
+  const bqlList = defaultUsers.filter(
+    (u) => u.role === Role.STAFF && u.department === StaffDepartment.RECEPTION
+  );
+  assert.strictEqual(bqlList.length, 1, `Phải có đúng 1 STAFF/RECEPTION (nhận ${bqlList.length})`);
 });
 
-// 3. Có đúng 5 TECHNICIAN
-runTest('User Test 3: Có đúng 5 TECHNICIAN', () => {
-  const techs = defaultUsers.filter((u) => u.role === Role.TECHNICIAN);
-  assert.strictEqual(techs.length, 5, `Phải có đúng 5 TECHNICIAN (nhận ${techs.length})`);
+// 3. Có đúng 5 TECHNICIAN (STAFF + TECHNICAL)
+runTest('User Test 3: Có đúng 5 TECHNICIAN (STAFF/TECHNICAL)', () => {
+  const techs = defaultUsers.filter(
+    (u) => u.role === Role.STAFF && u.department === StaffDepartment.TECHNICAL
+  );
+  assert.strictEqual(techs.length, 5, `Phải có đúng 5 STAFF/TECHNICAL (nhận ${techs.length})`);
 });
 
 // 4. Có 100–150 RESIDENT
@@ -242,17 +246,18 @@ runTest('User Test 12: Không chứa mật khẩu dạng plaintext trong bản g
 runTest('User Test 12.1: Đủ 4 tài khoản demo chính (ad111, bql111, bkt111, cd111)', () => {
   assert.strictEqual(DEFAULT_DEMO_PASSWORD, '111', 'Mật khẩu demo mặc định phải là 111');
   const roomStatusMap = new Map<number, RoomStatus>(defaultRooms.map((r) => [r.id, r.status]));
-  const expected: Array<{ username: string; role: Role; email: string; expectRoom: boolean }> = [
-    { username: 'ad111', role: Role.ADMIN, email: 'ad111@chungcu.internal', expectRoom: false },
-    { username: 'bql111', role: Role.BQL, email: 'bql111@chungcu.internal', expectRoom: false },
-    { username: 'bkt111', role: Role.TECHNICIAN, email: 'bkt111@chungcu.internal', expectRoom: false },
-    { username: 'cd111', role: Role.RESIDENT, email: 'cd111@example.invalid', expectRoom: true },
+  const expected: Array<{ username: string; role: Role; department?: StaffDepartment | null; email: string; expectRoom: boolean }> = [
+    { username: 'ad111', role: Role.ADMIN, department: null, email: 'ad111@chungcu.internal', expectRoom: false },
+    { username: 'bql111', role: Role.STAFF, department: StaffDepartment.RECEPTION, email: 'bql111@chungcu.internal', expectRoom: false },
+    { username: 'bkt111', role: Role.STAFF, department: StaffDepartment.TECHNICAL, email: 'bkt111@chungcu.internal', expectRoom: false },
+    { username: 'cd111', role: Role.RESIDENT, department: null, email: 'cd111@example.invalid', expectRoom: true },
   ];
 
   for (const spec of expected) {
     const user = defaultUsers.find((u) => u.username === spec.username);
     assert.ok(user, `Thiếu tài khoản demo chính: ${spec.username}`);
     assert.strictEqual(user!.role, spec.role, `Sai role cho ${spec.username}`);
+    assert.strictEqual(user!.department, spec.department, `Sai department cho ${spec.username}`);
     assert.strictEqual(user!.email, spec.email, `Sai email synthetic cho ${spec.username}`);
     assert.strictEqual(user!.isApproved, true, `${spec.username} phải được phê duyệt sẵn`);
     assert.strictEqual(user!.isActive, true, `${spec.username} phải đang hoạt động`);

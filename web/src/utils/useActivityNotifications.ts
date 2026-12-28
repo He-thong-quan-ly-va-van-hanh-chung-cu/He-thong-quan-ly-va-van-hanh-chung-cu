@@ -1,36 +1,26 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { io, type Socket } from 'socket.io-client';
-import axiosClient, { getApiBaseUrl } from '../api/axiosClient';
+// =========================================================================
+// HOOK QUẢN LÝ THÔNG BÁO & TRẠNG THÁI ĐỌC SERVER-SIDE (PROMPT 8/10)
+// - Nguồn sự thật DUY NHẤT: PostgreSQL (NotificationRead) qua REST API
+// - KHÔNG dùng localStorage làm nguồn quyết định unreadCount hay read state
+// - Chỉ chạy MỘT lần import idempotent nếu phát hiện key legacy cũ, rồi xóa ngay
+// - Đồng bộ realtime cross-tab / cross-browser qua singleton RealtimeClient
+// =========================================================================
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import axiosClient from '../api/axiosClient';
 import { API_ENDPOINTS } from '../api/endpoints';
 import { type ApiEnvelope, getStoredToken, getStoredUser, subscribeAuthSessionChanges } from './auth';
+import { subscribeRealtimeEvent } from './realtimeClient';
 import {
   ACTIVITY_READ_STORAGE_PREFIX,
   type ActivityEventType,
   type ActivityItem,
-  type ActivityReadState,
-  countUnreadActivities,
-  createDefaultReadState,
   getActivitySeeAllPath,
-  isActivityItemUnread,
+  isSafeInternalTargetPath,
 } from './activityNotifications';
 
 const MAX_ACTIVITY_ITEMS = 30;
 const HARD_MAX_ACTIVITY_ITEMS = 50;
-const MAX_READ_IDS = 120;
-const MAX_SERVER_DISCONNECT_RETRIES = 3;
-const SOCKET_STABILITY_WINDOW_MS = 30_000;
-
-const activityReadListeners = new Set<() => void>();
-
-function notifyActivityReadListeners(): void {
-  activityReadListeners.forEach((listener) => {
-    try {
-      listener();
-    } catch {
-      // Ignore individual subscriber failures
-    }
-  });
-}
 
 interface IncomingActivitySocketPayload {
   id: string;
@@ -40,45 +30,51 @@ interface IncomingActivitySocketPayload {
   detail?: string;
   createdAt: string;
   actorUserId?: number | null;
+  notificationId?: number | null;
+  priority?: string;
+  entityType?: string;
   targetPathByRole?: Partial<Record<string, string>>;
 }
 
-function readStoredReadState(userId: number | null | undefined): ActivityReadState {
-  if (!userId) return createDefaultReadState();
-  try {
-    if (typeof localStorage === 'undefined') return createDefaultReadState();
-    const raw = localStorage.getItem(`${ACTIVITY_READ_STORAGE_PREFIX}${userId}`);
-    if (!raw) return createDefaultReadState();
-    const parsed = JSON.parse(raw) as Partial<ActivityReadState>;
-    if (!parsed || typeof parsed.lastReadAt !== 'string') {
-      return createDefaultReadState();
-    }
-    return {
-      lastReadAt: parsed.lastReadAt,
-      readIds: Array.isArray(parsed.readIds)
-        ? parsed.readIds.filter((id): id is string => typeof id === 'string').slice(-MAX_READ_IDS)
-        : [],
-    };
-  } catch {
-    return createDefaultReadState();
-  }
+interface IncomingReadSyncPayload {
+  userId?: number;
+  notificationId?: number | null;
+  activityKey?: string | null;
+  readAt?: string;
 }
 
-function saveStoredReadState(userId: number | null | undefined, state: ActivityReadState): void {
-  if (!userId) return;
+interface ActivityApiResponse extends ApiEnvelope<ActivityItem[]> {
+  unreadCount?: number;
+}
+
+const importedLegacyUsers = new Set<number>();
+
+async function migrateLegacyLocalStorageOnce(userId: number): Promise<void> {
+  if (importedLegacyUsers.has(userId)) return;
   try {
     if (typeof localStorage === 'undefined') return;
-    localStorage.setItem(
-      `${ACTIVITY_READ_STORAGE_PREFIX}${userId}`,
-      JSON.stringify({
-        lastReadAt: state.lastReadAt,
-        readIds: state.readIds.slice(-MAX_READ_IDS),
-      })
-    );
+    const key = `${ACTIVITY_READ_STORAGE_PREFIX}${userId}`;
+    const raw = localStorage.getItem(key);
+    if (!raw) {
+      importedLegacyUsers.add(userId);
+      return;
+    }
+    importedLegacyUsers.add(userId);
+    const parsed = JSON.parse(raw) as { lastReadAt?: unknown; readIds?: unknown };
+    const readIds = Array.isArray(parsed?.readIds)
+      ? parsed.readIds.filter((x): x is string => typeof x === 'string').slice(-120)
+      : [];
+    const lastReadAt = typeof parsed?.lastReadAt === 'string' ? parsed.lastReadAt : null;
+
+    await axiosClient.post(API_ENDPOINTS.NOTIFICATIONS.ACTIVITY_IMPORT_READ_STATE, {
+      readIds,
+      lastReadAt,
+    });
+    // Xóa key legacy sau khi import thành công để PostgreSQL là nguồn duy nhất
+    localStorage.removeItem(key);
   } catch {
-    // Ignore storage quota errors
-  } finally {
-    notifyActivityReadListeners();
+    // Allow retry on next load if network failed
+    importedLegacyUsers.delete(userId);
   }
 }
 
@@ -94,10 +90,8 @@ export function useActivityNotifications(rawLimit: number = MAX_ACTIVITY_ITEMS) 
   }));
 
   const [items, setItems] = useState<ActivityItem[]>([]);
+  const [serverUnreadCount, setServerUnreadCount] = useState<number>(0);
   const [loading, setLoading] = useState(false);
-  const [readState, setReadState] = useState<ActivityReadState>(() =>
-    readStoredReadState(getStoredUser()?.id ?? null)
-  );
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -127,35 +121,39 @@ export function useActivityNotifications(rawLimit: number = MAX_ACTIVITY_ITEMS) 
     };
   }, []);
 
+  // Xóa sạch trạng thái cũ ngay lập tức khi đổi tài khoản / logout (chống rò chéo user)
   useEffect(() => {
-    // Xóa sạch danh sách cũ ngay lập tức khi đổi tài khoản / vai trò (chống rò rỉ chéo giữa các actor)
     fetchSeqRef.current += 1;
     setItems([]);
-    setReadState(readStoredReadState(sessionState.userId));
-    const syncReadState = () => {
-      if (!isMountedRef.current) return;
-      setReadState(readStoredReadState(sessionState.userId));
-    };
-    activityReadListeners.add(syncReadState);
-    return () => {
-      activityReadListeners.delete(syncReadState);
-    };
+    setServerUnreadCount(0);
   }, [sessionState.userId, sessionState.role, sessionState.token]);
 
-  const fetchActivity = useCallback(async () => {
+  const fetchFromServer = useCallback(async () => {
     if (!sessionState.token || !sessionState.userId) {
       setItems([]);
+      setServerUnreadCount(0);
       return;
     }
     const seq = ++fetchSeqRef.current;
     setLoading(true);
     try {
-      const res = (await axiosClient.get(
-        `${API_ENDPOINTS.NOTIFICATIONS.ACTIVITY}?limit=${effectiveLimit}`
-      )) as unknown as ApiEnvelope<ActivityItem[]>;
+      await migrateLegacyLocalStorageOnce(sessionState.userId);
+      const [activityRes, countRes] = await Promise.all([
+        axiosClient.get(
+          `${API_ENDPOINTS.NOTIFICATIONS.ACTIVITY}?limit=${effectiveLimit}`
+        ) as unknown as Promise<ActivityApiResponse>,
+        axiosClient.get(
+          API_ENDPOINTS.NOTIFICATIONS.UNREAD_COUNT
+        ) as unknown as Promise<ApiEnvelope<{ unreadCount: number }>>,
+      ]);
       if (seq !== fetchSeqRef.current || !isMountedRef.current) return;
-      if (res?.success && Array.isArray(res.data)) {
-        setItems(res.data.slice(0, effectiveLimit));
+      if (activityRes?.success && Array.isArray(activityRes.data)) {
+        setItems(activityRes.data.slice(0, effectiveLimit));
+      }
+      if (countRes?.success && typeof countRes.data?.unreadCount === 'number') {
+        setServerUnreadCount(Math.max(0, countRes.data.unreadCount));
+      } else if (typeof activityRes?.unreadCount === 'number') {
+        setServerUnreadCount(Math.max(0, activityRes.unreadCount));
       }
     } catch {
       // Fail silently for passive notification bell
@@ -167,184 +165,159 @@ export function useActivityNotifications(rawLimit: number = MAX_ACTIVITY_ITEMS) 
   }, [effectiveLimit, sessionState.token, sessionState.userId]);
 
   useEffect(() => {
-    void fetchActivity();
-  }, [fetchActivity]);
+    void fetchFromServer();
+  }, [fetchFromServer]);
 
-  // Socket.IO realtime cho cả 4 actor
+  // Đăng ký sự kiện qua single-socket RealtimeClient dùng chung (không tạo kết nối thứ 2)
   useEffect(() => {
-    let disposed = false;
-    let generation = 0;
-    let socket: Socket | null = null;
-    let stabilityTimer: ReturnType<typeof setTimeout> | null = null;
+    const role = sessionState.role;
+    const currentUserId = sessionState.userId;
+    if (!sessionState.token || !role || !currentUserId) return;
 
-    const clearStability = () => {
-      if (stabilityTimer) {
-        clearTimeout(stabilityTimer);
-        stabilityTimer = null;
-      }
-    };
+    const unsubActivity = subscribeRealtimeEvent('activity:new', (payload: IncomingActivitySocketPayload) => {
+      if (!payload || typeof payload.id !== 'string') return;
+      const candidatePath =
+        (payload.targetPathByRole && role && payload.targetPathByRole[role]) ||
+        getActivitySeeAllPath(role);
+      const resolvedPath = isSafeInternalTargetPath(candidatePath) ? candidatePath : '/notifications';
+      const nextItem: ActivityItem = {
+        id: payload.id,
+        type: payload.type,
+        title: payload.title,
+        description: payload.description,
+        ...(typeof payload.detail === 'string' ? { detail: payload.detail } : {}),
+        createdAt: payload.createdAt || new Date().toISOString(),
+        actorUserId: payload.actorUserId ?? null,
+        notificationId: payload.notificationId ?? null,
+        priority: payload.priority || 'NORMAL',
+        entityType: payload.entityType || 'Notification',
+        targetPath: resolvedPath,
+        isRead: false,
+        readAt: null,
+      };
+      setItems((prev) => {
+        const exists = prev.some((it) => it.id === nextItem.id);
+        if (!exists) {
+          setServerUnreadCount((c) => c + 1);
+        }
+        const deduped = prev.filter((it) => it.id !== nextItem.id);
+        return [nextItem, ...deduped].slice(0, effectiveLimit);
+      });
+    });
 
-    const stop = () => {
-      generation += 1;
-      clearStability();
-      socket?.removeAllListeners();
-      socket?.disconnect();
-      socket = null;
-    };
-
-    const start = () => {
-      if (disposed) return;
-      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-      const token = sessionState.token;
-      const role = sessionState.role;
-      const baseUrl = getApiBaseUrl() || (typeof window !== 'undefined' ? window.location.origin : '');
-      if (!token || !role || !baseUrl) {
-        stop();
+    const unsubRead = subscribeRealtimeEvent('notification:read', (payload: IncomingReadSyncPayload) => {
+      if (payload?.userId && Number(payload.userId) !== currentUserId) return;
+      const key = payload?.activityKey || (payload?.notificationId ? `notif-${payload.notificationId}` : '');
+      const readAt = payload?.readAt || new Date().toISOString();
+      if (!key) {
+        void fetchFromServer();
         return;
       }
-
-      stop();
-      const attempt = generation;
-
-      try {
-        const client = io(baseUrl.replace(/\/+$/, ''), {
-          autoConnect: false,
-          auth: { token },
-          transports: ['websocket', 'polling'],
-          reconnectionAttempts: 5,
-          timeout: 10_000,
-        });
-
-        socket = client;
-        let serverDisconnects = 0;
-        let exhausted = false;
-
-        client.on('connect', () => {
-          if (disposed || socket !== client || attempt !== generation) return;
-          clearStability();
-          stabilityTimer = setTimeout(() => {
-            if (!disposed && socket === client && attempt === generation) {
-              serverDisconnects = 0;
-            }
-          }, SOCKET_STABILITY_WINDOW_MS);
-        });
-
-        client.on('activity:new', (payload: IncomingActivitySocketPayload) => {
-          if (disposed || socket !== client || attempt !== generation) return;
-          if (!payload || typeof payload.id !== 'string') return;
-          const resolvedPath =
-            (payload.targetPathByRole && role && payload.targetPathByRole[role]) ||
-            getActivitySeeAllPath(role);
-          const nextItem: ActivityItem = {
-            id: payload.id,
-            type: payload.type,
-            title: payload.title,
-            description: payload.description,
-            ...(typeof payload.detail === 'string' ? { detail: payload.detail } : {}),
-            createdAt: payload.createdAt || new Date().toISOString(),
-            actorUserId: payload.actorUserId ?? null,
-            targetPath: resolvedPath,
-          };
-          setItems((prev) => {
-            const deduped = prev.filter((it) => it.id !== nextItem.id);
-            return [nextItem, ...deduped].slice(0, effectiveLimit);
-          });
-        });
-
-        client.on('auth:revoked', () => {
-          if (disposed || socket !== client || attempt !== generation) return;
-          exhausted = true;
-          stop();
-        });
-
-        client.on('disconnect', (reason: string) => {
-          clearStability();
-          if (disposed || socket !== client || attempt !== generation) return;
-          if (reason === 'io server disconnect') {
-            if (exhausted || serverDisconnects >= MAX_SERVER_DISCONNECT_RETRIES) {
-              exhausted = true;
-              return;
-            }
-            serverDisconnects += 1;
-            client.connect();
+      setItems((prev) => {
+        let decremented = false;
+        const next = prev.map((it) => {
+          const matches =
+            it.id === key ||
+            (payload?.notificationId && it.notificationId === payload.notificationId);
+          if (matches && !it.isRead) {
+            decremented = true;
+            return { ...it, isRead: true, readAt };
           }
+          return it;
         });
+        if (decremented) {
+          setServerUnreadCount((c) => Math.max(0, c - 1));
+        }
+        return next;
+      });
+    });
 
-        client.connect();
-      } catch {
-        // Ignore socket connection errors in restricted environments
-      }
-    };
+    const unsubReadAll = subscribeRealtimeEvent('notification:read-all', (payload: { userId?: number; cutoff?: string }) => {
+      if (payload?.userId && Number(payload.userId) !== currentUserId) return;
+      const cutoffMs = payload?.cutoff ? new Date(payload.cutoff).getTime() : Date.now();
+      const nowIso = new Date().toISOString();
+      setItems((prev) =>
+        prev.map((it) => {
+          const itemMs = new Date(it.createdAt).getTime();
+          if (!Number.isNaN(itemMs) && itemMs <= cutoffMs) {
+            return { ...it, isRead: true, readAt: it.readAt || nowIso };
+          }
+          return it;
+        })
+      );
+      void fetchFromServer();
+    });
+
+    const unsubReconnect = subscribeRealtimeEvent('connect', () => {
+      void fetchFromServer();
+    });
 
     const handleVisibility = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
-        start();
-        void fetchActivity();
-      } else {
-        stop();
+        void fetchFromServer();
       }
     };
-
-    start();
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', handleVisibility);
     }
 
     return () => {
-      disposed = true;
+      unsubActivity();
+      unsubRead();
+      unsubReadAll();
+      unsubReconnect();
       if (typeof document !== 'undefined') {
         document.removeEventListener('visibilitychange', handleVisibility);
       }
-      stop();
     };
-  }, [effectiveLimit, fetchActivity, sessionState.role, sessionState.token, sessionState.userId]);
+  }, [effectiveLimit, fetchFromServer, sessionState.role, sessionState.token, sessionState.userId]);
 
   const markAsRead = useCallback(
     (itemId: string) => {
-      if (!itemId) return;
-      setReadState((prev) => {
-        if (prev.readIds.includes(itemId)) return prev;
-        const next: ActivityReadState = {
-          lastReadAt: prev.lastReadAt,
-          readIds: [...prev.readIds, itemId].slice(-MAX_READ_IDS),
-        };
-        saveStoredReadState(sessionState.userId, next);
-        return next;
+      if (!itemId || !sessionState.token || !sessionState.userId) return;
+      const target = items.find((i) => i.id === itemId);
+      const wasUnread = target ? !target.isRead : false;
+      const nowIso = new Date().toISOString();
+
+      // Optimistic update + authoritative PostgreSQL write
+      if (wasUnread) {
+        setItems((prev) => prev.map((it) => (it.id === itemId ? { ...it, isRead: true, readAt: nowIso } : it)));
+        setServerUnreadCount((c) => Math.max(0, c - 1));
+      }
+
+      const promise = target?.notificationId
+        ? axiosClient.post(API_ENDPOINTS.NOTIFICATIONS.MARK_READ(target.notificationId))
+        : axiosClient.post(API_ENDPOINTS.NOTIFICATIONS.ACTIVITY_MARK_READ(itemId));
+
+      void promise.catch(() => {
+        // Revert via authoritative server fetch if request failed
+        void fetchFromServer();
       });
     },
-    [sessionState.userId]
+    [fetchFromServer, items, sessionState.token, sessionState.userId]
   );
 
   const markAllAsRead = useCallback(() => {
-    const latestMs = items.reduce((max, item) => {
-      const t = new Date(item.createdAt).getTime();
-      return Number.isNaN(t) ? max : Math.max(max, t);
-    }, Date.now());
-    const next: ActivityReadState = {
-      lastReadAt: new Date(Math.max(Date.now(), latestMs)).toISOString(),
-      readIds: [],
-    };
-    saveStoredReadState(sessionState.userId, next);
-    setReadState(next);
-  }, [items, sessionState.userId]);
+    if (!sessionState.token || !sessionState.userId) return;
+    const cutoffIso = new Date().toISOString();
+    setItems((prev) => prev.map((it) => ({ ...it, isRead: true, readAt: it.readAt || cutoffIso })));
+    setServerUnreadCount(0);
 
-  const isUnread = useCallback(
-    (item: ActivityItem) => isActivityItemUnread(item, sessionState.userId, readState),
-    [readState, sessionState.userId]
-  );
+    void axiosClient
+      .post(API_ENDPOINTS.NOTIFICATIONS.ACTIVITY_READ_ALL, { before: cutoffIso })
+      .then(() => fetchFromServer())
+      .catch(() => fetchFromServer());
+  }, [fetchFromServer, sessionState.token, sessionState.userId]);
 
-  const unreadCount = useMemo(
-    () => countUnreadActivities(items, sessionState.userId, readState),
-    [items, readState, sessionState.userId]
-  );
+  const isUnread = useCallback((item: ActivityItem) => !item.isRead, []);
 
   return {
     items,
-    unreadCount,
+    unreadCount: serverUnreadCount,
     loading,
     isUnread,
     markAsRead,
     markAllAsRead,
-    refresh: fetchActivity,
+    refresh: fetchFromServer,
   };
 }

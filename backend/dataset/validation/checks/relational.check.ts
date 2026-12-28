@@ -4,8 +4,20 @@
 // Đặc tả: Milestone 10.1 — Red Team Fix: Kiểm toán khóa ngoại, unique constraint & ID 8 models
 // =========================================================================
 
-import { Role, RoomStatus } from '@prisma/client';
+import { Role, StaffDepartment, RoomStatus } from '@prisma/client';
 import { CheckResult, DatasetSnapshot } from './types';
+
+function isManagerRoleOrDept(u: { role: Role; department?: StaffDepartment | null }): boolean {
+  return (
+    u.role === Role.ADMIN ||
+    (u.role === Role.STAFF &&
+      (u.department === StaffDepartment.RECEPTION || u.department === StaffDepartment.OPERATIONS))
+  );
+}
+
+function isTechnicianStaff(u: { role: Role; department?: StaffDepartment | null }): boolean {
+  return u.role === Role.STAFF && u.department === StaffDepartment.TECHNICAL;
+}
 
 export { CheckResult };
 
@@ -188,12 +200,15 @@ export function validateRelationalIntegrity(snapshot: DatasetSnapshot): CheckRes
 
   // 2. Quan hệ Room / User
   for (const u of snapshot.users) {
-    if (u.role === Role.ADMIN || u.role === Role.BQL || u.role === Role.TECHNICIAN) {
+    if (u.role === Role.ADMIN || u.role === Role.STAFF || u.role === Role.BQT) {
       if (u.roomId !== null) {
         staffWithRoomId++;
         errors.push(
           `Nhân sự #${u.id} (${u.username}, vai trò: ${u.role}) không được phép có roomId nhưng có roomId = ${u.roomId}.`
         );
+      }
+      if (u.role === Role.STAFF && !u.department) {
+        errors.push(`Nhân viên #${u.id} (${u.username}) có role STAFF nhưng thiếu department.`);
       }
     } else if (u.roomId !== null) {
       const assignedRoom = roomMap.get(u.roomId);
@@ -230,10 +245,10 @@ export function validateRelationalIntegrity(snapshot: DatasetSnapshot): CheckRes
       invalidUserRefs++;
       errors.push(`Ticket #${t.id} tham chiếu residentId ${t.residentId} không tồn tại.`);
     } else {
-      // Backend cấm TECHNICIAN tạo ticket
-      if (creator.role === Role.TECHNICIAN) {
+      // Backend cấm kỹ thuật viên tạo ticket
+      if (isTechnicianStaff(creator)) {
         errors.push(
-          `Ticket #${t.id} có người tạo mang vai trò TECHNICIAN (Thợ kỹ thuật bị cấm tạo phiếu báo hỏng).`
+          `Ticket #${t.id} có người tạo mang vai trò STAFF/TECHNICAL (Kỹ thuật viên bị cấm tạo phiếu báo hỏng).`
         );
       }
       // Sự cố thuộc căn hộ yêu cầu người tạo là RESIDENT
@@ -249,9 +264,9 @@ export function validateRelationalIntegrity(snapshot: DatasetSnapshot): CheckRes
       if (!tech) {
         invalidUserRefs++;
         errors.push(`Ticket #${t.id} tham chiếu technicianId ${t.technicianId} không tồn tại.`);
-      } else if (tech.role !== Role.TECHNICIAN) {
+      } else if (!isTechnicianStaff(tech)) {
         errors.push(
-          `Ticket #${t.id} gán technicianId ${t.technicianId} cho người dùng mang vai trò ${tech.role} (không phải TECHNICIAN).`
+          `Ticket #${t.id} gán technicianId ${t.technicianId} cho người dùng mang vai trò ${tech.role}/${tech.department ?? 'NONE'} (không phải STAFF/TECHNICAL).`
         );
       }
     }
@@ -337,19 +352,21 @@ export function validateRelationalIntegrity(snapshot: DatasetSnapshot): CheckRes
       if (!author) {
         invalidUserRefs++;
         errors.push(`Thông báo #${n.id} tham chiếu authorId ${n.authorId} không tồn tại.`);
-      } else if (author.role !== Role.ADMIN && author.role !== Role.BQL) {
+      } else if (!isManagerRoleOrDept(author)) {
         errors.push(
-          `Thông báo #${n.id} có tác giả mang vai trò ${author.role} (chỉ ADMIN hoặc BQL mới có quyền phát thông báo).`
+          `Thông báo #${n.id} có tác giả mang vai trò ${author.role}/${author.department ?? 'NONE'} (chỉ ADMIN hoặc nhân sự BQL RECEPTION/OPERATIONS mới có quyền phát thông báo).`
         );
       }
     }
 
-    if (n.targetRoom !== null && n.targetRoom !== 'TECHNICIAN') {
-      if (!roomNumberSet.has(n.targetRoom)) {
-        errors.push(
-          `Thông báo #${n.id} có targetRoom '${n.targetRoom}' không tồn tại trong danh sách số phòng căn hộ.`
-        );
-      }
+    if (n.targetRoom === 'TECHNICIAN' || n.targetRoom === 'INTERNAL_CONTRACTS') {
+      errors.push(
+        `Thông báo #${n.id} sử dụng magic string legacy '${n.targetRoom}' trong targetRoom.`
+      );
+    } else if (n.targetRoom !== null && !roomNumberSet.has(n.targetRoom)) {
+      errors.push(
+        `Thông báo #${n.id} có targetRoom '${n.targetRoom}' không tồn tại trong danh sách số phòng căn hộ.`
+      );
     }
   }
 

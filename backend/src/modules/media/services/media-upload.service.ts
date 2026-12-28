@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { Role } from '@prisma/client';
+import { Role, StaffDepartment } from '@prisma/client';
 import prisma from '../../../database/prisma';
 import { sanitizeForLog } from '../../../common/middleware/error-handler';
 import {
@@ -8,7 +8,7 @@ import {
   DELIVERY_TYPE_BY_PURPOSE,
   MEDIA_LIMITS,
 } from '../media.config';
-import { SignatureRequestInput, ConfirmRequestInput } from '../media.validator';
+import { SignatureRequestInput, ConfirmRequestInput, isValidCloudinaryUrl } from '../media.validator';
 import {
   UploadIntentPayload,
   SignatureResponseData,
@@ -24,7 +24,7 @@ import { validateMediaPermission } from './media-permission.service';
  * 1. CẤP CHỮ KÝ TẢI LÊN TRỰC TIẾP (DIRECT SIGNED UPLOAD)
  */
 export async function createUploadSignature(
-  currentUser: { id: number; role: Role; roomId?: number | null },
+  currentUser: { id: number; role: Role; department?: StaffDepartment | null; roomId?: number | null; permissions?: string[] },
   input: SignatureRequestInput
 ): Promise<SignatureResponseData> {
   const { purpose, resourceType, ticketId } = input;
@@ -44,8 +44,16 @@ export async function createUploadSignature(
   const randomEntropy = crypto.randomBytes(6).toString('hex');
   const publicId = `${purpose}_u${currentUser.id}_${Date.now()}_${randomEntropy}`;
 
-  // 5. Thiết lập giới hạn định dạng và dung lượng theo loại tệp
-  const limits = resourceType === 'video' ? MEDIA_LIMITS.VIDEO : MEDIA_LIMITS.IMAGE;
+  // 5. Thiết lập giới hạn định dạng và dung lượng theo loại tệp & mục đích
+  const limits =
+    purpose === 'documents'
+      ? {
+          MAX_BYTES: MEDIA_LIMITS.DOCUMENT.MAX_BYTES,
+          ALLOWED_FORMATS: resourceType === 'raw' ? ['pdf'] : MEDIA_LIMITS.IMAGE.ALLOWED_FORMATS,
+        }
+      : resourceType === 'video'
+        ? MEDIA_LIMITS.VIDEO
+        : MEDIA_LIMITS.IMAGE;
   const timestamp = Math.floor(Date.now() / 1000);
 
   const tags = `apartment,${purpose},u_${currentUser.id}${ticketId ? `,t_${ticketId}` : ''}`;
@@ -58,6 +66,7 @@ export async function createUploadSignature(
     public_id: publicId,
     timestamp,
     overwrite: false,
+    allowed_formats: limits.ALLOWED_FORMATS.join(','),
     tags,
     context,
   };
@@ -73,6 +82,7 @@ export async function createUploadSignature(
     userId: currentUser.id,
     userRole: currentUser.role,
     purpose,
+    cloudName: config.cloudName,
     ticketId,
     publicId,
     folder,
@@ -109,7 +119,7 @@ export async function createUploadSignature(
  * 2. XÁC NHẬN VÀ KIỂM DUYỆT TÀI SẢN ĐÃ TẢI LÊN (CONFIRM UPLOADED ASSET)
  */
 export async function confirmUploadedAsset(
-  currentUser: { id: number; role: Role; roomId?: number | null },
+  currentUser: { id: number; role: Role; department?: StaffDepartment | null; roomId?: number | null; permissions?: string[] },
   input: ConfirmRequestInput
 ): Promise<ConfirmedAssetData> {
   const { publicId, intentToken, resourceType } = input;
@@ -142,7 +152,10 @@ export async function confirmUploadedAsset(
   );
 
   // 2. Xác minh cấu hình Cloudinary và khởi tạo client để truy vấn Admin API
-  requireCloudinaryConfig();
+  const config = requireCloudinaryConfig();
+  if (intent.cloudName && intent.cloudName !== config.cloudName) {
+    throw new Error('MISMATCHED_CLOUD_NAME: Intent Token không khớp với cấu hình Cloudinary hiện tại của máy chủ.');
+  }
   const cloudinary = initCloudinaryClient();
 
   // 3. Truy vấn trực tiếp Cloudinary Admin API theo đúng deliveryType đã ký
@@ -172,8 +185,33 @@ export async function confirmUploadedAsset(
     throw new Error('ASSET_NOT_FOUND: Không tìm thấy tài sản trên Cloudinary.');
   }
 
+  // 3B. Xác minh chặt chẽ cloud_name, public_id, resource_type và type từ Cloudinary Admin API
+  if (
+    resource.public_id &&
+    resource.public_id !== intent.publicId &&
+    resource.public_id !== expectedFullPublicId
+  ) {
+    throw new Error('MISMATCHED_PUBLIC_ID: public_id trả về từ Cloudinary không khớp với Intent Token.');
+  }
+  if (resource.resource_type && String(resource.resource_type).toLowerCase() !== resourceType) {
+    throw new Error('MISMATCHED_RESOURCE_TYPE: Loại tài nguyên thực tế trên Cloudinary không khớp với chính sách đã cấp.');
+  }
+  if (resource.type && String(resource.type).toLowerCase() !== verifiedDeliveryType) {
+    throw new Error('MISMATCHED_DELIVERY_TYPE: Chế độ lưu trữ (deliveryType) thực tế trên Cloudinary không khớp với chính sách.');
+  }
+  if (!resource.secure_url || !isValidCloudinaryUrl(String(resource.secure_url), config.cloudName)) {
+    throw new Error('INVALID_CLOUD_URL: Đường dẫn secure_url từ Cloudinary không khớp cloud_name máy chủ.');
+  }
+
   const actualBytes = Number(resource.bytes);
-  const actualFormat = String(resource.format || '').toLowerCase();
+  let actualFormat = String(resource.format || '').trim().toLowerCase();
+  if (!actualFormat && resourceType === 'raw') {
+    const candidatePath = String(resource.public_id || resource.secure_url || '').split('?')[0];
+    const extMatch = /\.([a-zA-Z0-9]+)$/.exec(candidatePath);
+    if (extMatch) {
+      actualFormat = extMatch[1].toLowerCase();
+    }
+  }
 
   // 4. Kiểm tra giới hạn dung lượng thực tế (chặn 0 byte / NaN / vượt hạn mức)
   if (!Number.isInteger(actualBytes) || actualBytes <= 0 || actualBytes > intent.maxBytes) {
@@ -304,7 +342,7 @@ export async function confirmUploadedAsset(
  */
 export function generateSignedAccessUrl(
   publicId: string,
-  resourceType: 'image' | 'video' = 'image',
+  resourceType: 'image' | 'video' | 'raw' = 'image',
   expiresInSeconds = 3600,
   format?: string | null,
   deliveryType?: 'upload' | 'authenticated' | 'private'
@@ -317,7 +355,9 @@ export function generateSignedAccessUrl(
       ? format.trim().toLowerCase()
       : resourceType === 'video'
         ? 'mp4'
-        : 'jpg';
+        : resourceType === 'raw'
+          ? 'pdf'
+          : 'jpg';
 
   const expiresAt = Math.floor(Date.now() / 1000) + expiresInSeconds;
   return cloudinary.utils.private_download_url(publicId, resolvedFormat, {

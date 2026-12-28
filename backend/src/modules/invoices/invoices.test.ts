@@ -3,7 +3,7 @@
 // Phụ trách: Hiếu (Bảo vệ tính toàn vẹn tài chính, RBAC, Room Isolation, Anti-IDOR, VietQR)
 // Chạy bằng: npx ts-node src/modules/invoices/invoices.test.ts
 // =========================================================================
-import { Prisma, Role, InvoiceStatus, PaymentMethod } from '@prisma/client';
+import { Prisma, Role, StaffDepartment, InvoiceStatus, PaymentMethod } from '@prisma/client';
 import {
   isValidMonthFormat,
   normalizeMonth,
@@ -217,8 +217,8 @@ async function runAllTests() {
 
   const partialStatusVal = validatePaymentUpdateInput({ status: 'PARTIALLY_PAID' });
   assert(
-    !partialStatusVal.isValid && partialStatusVal.errors.some(e => e.includes('Không hỗ trợ thanh toán một phần')),
-    'Chặn trạng thái PARTIALLY_PAID (bắt buộc thanh toán toàn bộ trong 1 lần)'
+    partialStatusVal.isValid && partialStatusVal.parsed?.status === InvoiceStatus.PARTIALLY_PAID,
+    'Validator chấp nhận PARTIALLY_PAID (chính sách động allowPartialPayment kiểm tra trong transaction)'
   );
 
   const invalidMethodVal = validatePaymentUpdateInput({ status: 'PAID', paymentMethod: 'BITCOIN' });
@@ -255,7 +255,7 @@ async function runAllTests() {
   assert(unauthPutStatus.statusCode === 401, 'Router từ chối PUT /:id/status không có token (401 Unauthorized)');
 
   // 5.2 Phân quyền Thợ kỹ thuật: Bị cấm truy cập toàn bộ quản lý tài chính/hóa đơn (403 Forbidden)
-  const techUser = { id: 20, role: Role.TECHNICIAN };
+  const techUser = { id: 20, role: Role.STAFF, department: StaffDepartment.TECHNICAL };
 
   const techGet = await invokeInvoicesRouter({ method: 'GET', url: '/', user: techUser });
   assert(techGet.statusCode === 403, 'Router chặn Thợ kỹ thuật truy cập danh sách hóa đơn GET / (403 Forbidden)');
@@ -291,11 +291,27 @@ async function runAllTests() {
   const originalFindMany = prisma.invoice.findMany;
   const originalCount = prisma.invoice.count;
   const originalFindUnique = prisma.invoice.findUnique;
+  const originalBuildingConfigFindUnique = (prisma as any).buildingConfig?.findUnique;
+  const originalBuildingConfigCreate = (prisma as any).buildingConfig?.create;
+  (prisma as any).buildingConfig = {
+    ...(prisma as any).buildingConfig,
+    findUnique: async () => ({
+      id: 1,
+      buildingName: 'Test Building',
+      bankId: process.env.BQL_BANK_ID || null,
+      bankAccountNo: process.env.BQL_ACCOUNT_NO || null,
+      bankAccountName: process.env.BQL_ACCOUNT_NAME || null,
+      allowPartialPayment: false,
+      allowBillingNonOccupiedRooms: false,
+      approvalThresholds: { expenseAdminMax: 5000000, requireBqtAbove: 20000000 },
+    }),
+    create: async ({ data }: any) => data,
+  };
 
   (prisma.invoice as any).count = async () => 1;
   (prisma.invoice as any).findMany = async (args: any) => {
     capturedFindManyWhere = args?.where;
-    return [{ id: 1, roomId: 101, month: '2026-10', totalAmount: '500000', paidAmount: '0', status: 'UNPAID', room: { roomNumber: '101' }, payments: [] }];
+    return [{ id: 1, roomId: 101, month: '2026-10', workflowStatus: 'ISSUED', totalAmount: '500000', paidAmount: '0', status: 'UNPAID', room: { roomNumber: '101' }, payments: [] }];
   };
 
   // 6.1 Cư dân gọi GET /: query ?roomId=999 bị phớt lờ, luôn khóa chặt theo token roomId
@@ -322,8 +338,8 @@ async function runAllTests() {
     'GET /: Cư dân chưa gán căn hộ nhận danh sách rỗng [] an toàn mà không lỗi máy chủ'
   );
 
-  // 6.3 BQL gọi GET / có thể lọc theo roomId bất kỳ
-  const bqlUser = { id: 2, role: Role.BQL };
+  // 6.3 Kế toán (STAFF/ACCOUNTING) gọi GET / có thể lọc theo roomId bất kỳ
+  const bqlUser = { id: 2, role: Role.STAFF, department: StaffDepartment.ACCOUNTING };
   await invokeInvoicesRouter({
     method: 'GET',
     url: '/',
@@ -360,10 +376,10 @@ async function runAllTests() {
   (prisma.invoice as any).findUnique = async (args: any) => {
     if (args?.where?.id === 999) return null; // Hóa đơn không tồn tại
     if (args?.where?.id === 200) {
-      return { id: 200, roomId: 202, month: '2026-10', totalAmount: '1200000', paidAmount: '0', status: 'UNPAID', room: { roomNumber: '202' } };
+      return { id: 200, roomId: 202, month: '2026-10', workflowStatus: 'ISSUED', totalAmount: '1200000', paidAmount: '0', status: 'UNPAID', room: { roomNumber: '202' } };
     }
     if (args?.where?.id === 100) {
-      return { id: 100, roomId: 101, month: '2026-10', totalAmount: '500000', paidAmount: '0', status: 'UNPAID', room: { roomNumber: '101' } };
+      return { id: 100, roomId: 101, month: '2026-10', workflowStatus: 'ISSUED', totalAmount: '500000', paidAmount: '0', status: 'UNPAID', room: { roomNumber: '101' } };
     }
     return null;
   };
@@ -412,7 +428,7 @@ async function runAllTests() {
       ownQrRes.body?.data?.bankId === 'VCB' &&
       ownQrRes.body?.data?.accountNo === '1020304050' &&
       ownQrRes.body?.data?.accountName === 'BAN QUAN LY CHUNG CU' &&
-      ownQrRes.body?.data?.transferContent === 'HOA DON PHONG 101 T2026-10',
+      ownQrRes.body?.data?.transferContent === 'HD P101 T2026-10',
     'GET /:id/vietqr: Cư dân truy cập QR của đúng phòng mình thành công kèm đầy đủ thông tin B01 (200 OK)'
   );
 
@@ -488,6 +504,7 @@ async function runAllTests() {
     id: 100,
     roomId: 101,
     month: '2026-10',
+    workflowStatus: 'ISSUED',
     totalAmount: '500000',
     paidAmount: '500000',
     status: InvoiceStatus.PAID,
@@ -513,6 +530,7 @@ async function runAllTests() {
     id: 100,
     roomId: 101,
     month: '2026-10',
+    workflowStatus: 'ISSUED',
     totalAmount: new Prisma.Decimal('500000'),
     paidAmount: new Prisma.Decimal('300000'), // Còn lại 200,000 VND
     status: InvoiceStatus.PARTIALLY_PAID,
@@ -520,10 +538,26 @@ async function runAllTests() {
     payments: [],
   };
 
+  const mockBuildingConfigStub = {
+    findUnique: async () => ({
+      id: 1,
+      buildingName: 'Test Building',
+      allowPartialPayment: false,
+      allowBillingNonOccupiedRooms: false,
+      approvalThresholds: { expenseAdminMax: 5000000, requireBqtAbove: 20000000 },
+    }),
+    create: async ({ data }: any) => data,
+  };
+  const mockAccountingPeriodStub = { findUnique: async () => null };
+  const mockAuditLogStub = { create: async () => ({}) };
+
   (prisma as any).$transaction = async (fn: any) => {
     const mockTx = {
       $executeRawUnsafe: async () => {},
       $queryRaw: async () => [{ id: 100 }],
+      buildingConfig: mockBuildingConfigStub,
+      accountingPeriod: mockAccountingPeriodStub,
+      auditLog: mockAuditLogStub,
       invoice: {
         findUnique: async () => mockInvoiceInDb,
         update: async (args: any) => {
@@ -614,36 +648,46 @@ async function runAllTests() {
     body: { status: 'PAID' },
   });
   assert(
-    lockFailRes.statusCode === 409 && lockFailRes.body.message.includes('xử lý giao dịch thanh toán khác'),
+    lockFailRes.statusCode === 409 && lockFailRes.body.message.includes('khóa an toàn'),
     'PostgreSQL lỗi khóa dòng ở production -> trả về 409 Conflict an toàn, không chạy thiếu bảo vệ'
   );
   process.env.NODE_ENV = originalNodeEnv;
 
   // 7.4 Xử lý lỗi trùng lặp P2002 do Race Condition khi tạo hóa đơn
-  (prisma.room as any).findUnique = async () => ({ id: 101, roomNumber: '101' });
-  (prisma.invoice as any).findUnique = async () => null; // findUnique ban đầu chưa thấy
-  (prisma.invoice as any).create = async () => {
-    const err: any = new Error('Unique constraint failed on the fields: (`roomId`,`month`)');
-    err.code = 'P2002';
-    throw err;
+  (prisma as any).$transaction = async (fn: any) => {
+    const mockTx = {
+      room: { findUnique: async () => ({ id: 101, roomNumber: '101' }) },
+      invoice: {
+        findUnique: async () => null,
+        create: async () => {
+          const err: any = new Error('Unique constraint failed on the fields: (`billingCycleKey`)');
+          err.code = 'P2002';
+          throw err;
+        },
+      },
+      accountingPeriod: { findUnique: async () => null },
+      auditLog: { create: async () => ({}) },
+    };
+    return fn(mockTx);
   };
 
-  const p2002Res = await invokeInvoicesRouter({
-    method: 'POST',
-    url: '/',
-    user: bqlUser,
-    body: validCreateInput,
-  });
-  assert(
-    p2002Res.statusCode === 409 && p2002Res.body.message.includes('chống trùng lặp'),
-    'Bắt lỗi Race Condition Prisma P2002 và trả về HTTP 409 Conflict an toàn'
-  );
+    const p2002Res = await invokeInvoicesRouter({
+      method: 'POST',
+      url: '/',
+      user: bqlUser,
+      body: validCreateInput,
+    });
+    assert(
+      p2002Res.statusCode === 409 && p2002Res.body.message.includes('chống trùng lặp'),
+      'Bắt lỗi Race Condition Prisma P2002 và trả về HTTP 409 Conflict an toàn'
+    );
 
   // 7.5 Chống mâu thuẫn trạng thái với số tiền (Status Derivation & Anti-Mismatch) & trùng transactionCode
   mockInvoiceInDb = {
     id: 100,
     roomId: 101,
     month: '2026-10',
+    workflowStatus: 'ISSUED',
     totalAmount: new Prisma.Decimal('500000'),
     paidAmount: new Prisma.Decimal('300000'),
     status: InvoiceStatus.PARTIALLY_PAID,
@@ -655,6 +699,9 @@ async function runAllTests() {
     const mockTx = {
       $executeRawUnsafe: async () => {},
       $queryRaw: async () => [{ id: 100 }],
+      buildingConfig: mockBuildingConfigStub,
+      accountingPeriod: mockAccountingPeriodStub,
+      auditLog: mockAuditLogStub,
       invoice: {
         findUnique: async () => mockInvoiceInDb,
         update: async (args: any) => {
@@ -719,6 +766,7 @@ async function runAllTests() {
     id: 102,
     roomId: 101,
     month: '2026-11',
+    workflowStatus: 'ISSUED',
     totalAmount: new Prisma.Decimal('500000'),
     paidAmount: new Prisma.Decimal('0'),
     status: InvoiceStatus.UNPAID,
@@ -774,19 +822,31 @@ async function runAllTests() {
     'Chặn khoản phí vượt trần an toàn DECIMAL(12,2)'
   );
 
-  // 7.4 Phân tách IT Admin: ADMIN bị chặn truy cập toàn bộ API tài chính/hóa đơn (403 Forbidden)
+  // 7.4 Least-Privilege ADMIN: được xem tổng quan (invoices.view_all), NHƯNG bị chặn mọi thao tác ghi (POST/PUT 403)
   const adminUser = { id: 1, role: Role.ADMIN };
   const adminGetInvoices = await invokeInvoicesRouter({ method: 'GET', url: '/', user: adminUser });
-  assert(adminGetInvoices.statusCode === 403, 'IT Admin: Chặn ADMIN xem danh sách hóa đơn GET / (403 Forbidden)');
+  assert(adminGetInvoices.statusCode === 200, 'ADMIN giám sát: được xem danh sách hóa đơn GET / (200 OK)');
 
   const adminPostInvoice = await invokeInvoicesRouter({ method: 'POST', url: '/', user: adminUser, body: validCreateInput });
-  assert(adminPostInvoice.statusCode === 403, 'IT Admin: Chặn ADMIN lập hóa đơn POST / (403 Forbidden)');
+  assert(adminPostInvoice.statusCode === 403, 'ADMIN ít đặc quyền: bị chặn lập hóa đơn POST / (403 Forbidden)');
 
-  const adminMyInvoice = await invokeInvoicesRouter({ method: 'GET', url: '/my-invoice', user: adminUser });
-  assert(adminMyInvoice.statusCode === 403, 'IT Admin: Chặn ADMIN xem GET /my-invoice (403 Forbidden)');
+  const adminMyInvoice = await invokeInvoicesRouter({ method: 'GET', url: '/my-invoice', user: adminUser, query: { roomId: '101' } });
+  assert(adminMyInvoice.statusCode === 200, 'ADMIN giám sát: tra cứu được GET /my-invoice?roomId=101 (200 OK)');
 
+  const prevEnvForAdminQr = process.env.NODE_ENV;
+  process.env.NODE_ENV = 'test';
+  process.env.BQL_BANK_ID = 'VCB';
+  process.env.BQL_ACCOUNT_NO = '0011001234567';
+  process.env.BQL_ACCOUNT_NAME = 'BQL CHUNG CU TEST';
+  const prevFindUniqueForAdminQr = (prisma.invoice as any).findUnique;
+  (prisma.invoice as any).findUnique = async (args: any) =>
+    args?.where?.id === 100
+      ? { id: 100, roomId: 101, month: '2026-10', workflowStatus: 'ISSUED', totalAmount: '500000', paidAmount: '0', status: 'UNPAID', room: { roomNumber: '101' } }
+      : null;
   const adminVietQr = await invokeInvoicesRouter({ method: 'GET', url: '/100/vietqr', user: adminUser, params: { id: '100' } });
-  assert(adminVietQr.statusCode === 403, 'IT Admin: Chặn ADMIN sinh VietQR GET /:id/vietqr (403 Forbidden)');
+  (prisma.invoice as any).findUnique = prevFindUniqueForAdminQr;
+  process.env.NODE_ENV = prevEnvForAdminQr;
+  assert(adminVietQr.statusCode === 200, 'ADMIN giám sát: xem được QR hóa đơn GET /:id/vietqr (200 OK)', `status=${adminVietQr.statusCode} msg=${adminVietQr.body?.message}`);
 
   const adminPutStatus = await invokeInvoicesRouter({
     method: 'PUT',
@@ -795,7 +855,7 @@ async function runAllTests() {
     params: { id: '100' },
     body: { paidAmount: '100000' },
   });
-  assert(adminPutStatus.statusCode === 403, 'IT Admin: Chặn ADMIN đối soát thanh toán PUT /:id/status (403 Forbidden)');
+  assert(adminPutStatus.statusCode === 403, 'ADMIN ít đặc quyền: bị chặn đối soát thanh toán PUT /:id/status (403 Forbidden)');
 
   // Khôi phục stubs & env
   if (prevBankId !== undefined) process.env.BQL_BANK_ID = prevBankId;

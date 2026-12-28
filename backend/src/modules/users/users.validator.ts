@@ -1,4 +1,4 @@
-import { Role } from '@prisma/client';
+import { Role, StaffDepartment } from '@prisma/client';
 import { normalizePhone, validatePasswordStrength } from '../../common/utils/security';
 import { MAX_POSTGRES_INT4, parsePositiveInt } from '../../common/utils/validation';
 
@@ -10,6 +10,7 @@ export interface ValidationResult<T> {
 
 export interface AdminUsersQuery {
   role?: Role;
+  department?: StaffDepartment;
   isActive?: boolean;
   page: number;
   limit: number;
@@ -21,8 +22,12 @@ export interface CreateStaffInput {
   password: string;
   fullName: string;
   role: Role;
+  department: StaffDepartment | null;
   phone?: string | null;
   email?: string | null;
+  employeeCode?: string | null;
+  jobTitle?: string | null;
+  internalPhone?: string | null;
 }
 
 export interface CreateResidentInput {
@@ -48,12 +53,21 @@ export interface AdminResetPasswordInput {
 export interface ResidentsQuery {
   roomId?: number;
   isApproved?: boolean;
+  isActive?: boolean;
   page: number;
   limit: number;
   search?: string;
 }
 
-const ALLOWED_STAFF_ROLES: Role[] = [Role.BQL, Role.TECHNICIAN];
+const ALLOWED_CREATE_STAFF_ROLES: Role[] = [Role.STAFF, Role.BQT];
+const ASSIGNABLE_DEPARTMENTS: StaffDepartment[] = [
+  StaffDepartment.RECEPTION,
+  StaffDepartment.TECHNICAL,
+  StaffDepartment.SECURITY,
+  StaffDepartment.ACCOUNTING,
+  StaffDepartment.OPERATIONS,
+  StaffDepartment.OTHER,
+];
 
 /**
  * Validate query params cho API GET /api/admin/users
@@ -69,6 +83,16 @@ export function validateAdminUsersQuery(query: any): ValidationResult<AdminUsers
       role = roleStr as Role;
     } else {
       errors.push(`Tham số 'role' không hợp lệ. Các giá trị hợp lệ: ${Object.values(Role).join(', ')}.`);
+    }
+  }
+
+  let department: StaffDepartment | undefined;
+  if (q.department !== undefined && q.department !== '') {
+    const deptStr = String(q.department).toUpperCase();
+    if (Object.values(StaffDepartment).includes(deptStr as StaffDepartment)) {
+      department = deptStr as StaffDepartment;
+    } else {
+      errors.push(`Tham số 'department' không hợp lệ. Các giá trị hợp lệ: ${Object.values(StaffDepartment).join(', ')}.`);
     }
   }
 
@@ -117,7 +141,7 @@ export function validateAdminUsersQuery(query: any): ValidationResult<AdminUsers
   return {
     isValid: true,
     errors: [],
-    parsed: { role, isActive, page, limit, search },
+    parsed: { role, department, isActive, page, limit, search },
   };
 }
 
@@ -208,15 +232,42 @@ export function validateCreateStaffInput(body: any): ValidationResult<CreateStaf
 
   const base = parseAccountIdentityFields(body, errors);
 
-  // Role - Chỉ cho phép BQL hoặc TECHNICIAN
-  if (!body.role) {
-    errors.push(`Vai trò (role) là bắt buộc. Chỉ cho phép: ${ALLOWED_STAFF_ROLES.join(', ')}.`);
-  } else {
-    const roleStr = String(body.role).toUpperCase();
-    if (!ALLOWED_STAFF_ROLES.includes(roleStr as Role)) {
-      errors.push(`Vai trò '${body.role}' không được phép tạo qua API này. Chỉ cho phép tạo: ${ALLOWED_STAFF_ROLES.join(', ')}.`);
-    }
+  // Role - Chỉ cho phép tạo STAFF (gắn phòng ban hợp lệ, cấm UNASSIGNED) hoặc BQT độc lập
+  const roleStr = body.role ? String(body.role).toUpperCase() : '';
+  if (!roleStr) {
+    errors.push(`Vai trò (role) là bắt buộc. Chỉ cho phép: ${ALLOWED_CREATE_STAFF_ROLES.join(', ')}.`);
+  } else if (!ALLOWED_CREATE_STAFF_ROLES.includes(roleStr as Role)) {
+    errors.push(`Vai trò '${body.role}' không được phép tạo qua API này. Chỉ cho phép tạo: ${ALLOWED_CREATE_STAFF_ROLES.join(', ')}.`);
   }
+
+  let department: StaffDepartment | null = null;
+  if (roleStr === Role.STAFF) {
+    const deptStr = body.department ? String(body.department).trim().toUpperCase() : '';
+    if (!deptStr) {
+      errors.push(`Nhân viên STAFF bắt buộc phải chọn phòng ban (${ASSIGNABLE_DEPARTMENTS.join(', ')}).`);
+    } else if (deptStr === StaffDepartment.UNASSIGNED) {
+      errors.push('Không được phép tạo nhân viên mới ở phòng ban UNASSIGNED.');
+    } else if (!ASSIGNABLE_DEPARTMENTS.includes(deptStr as StaffDepartment)) {
+      errors.push(`Phòng ban '${body.department}' không hợp lệ. Chỉ cho phép: ${ASSIGNABLE_DEPARTMENTS.join(', ')}.`);
+    } else {
+      department = deptStr as StaffDepartment;
+    }
+  } else if (roleStr === Role.BQT && body.department !== undefined && body.department !== null && body.department !== '') {
+    errors.push('Tài khoản BQT là actor độc lập, không thuộc phòng ban nhân viên Ban quản lý.');
+  }
+
+  const employeeCode =
+    typeof body.employeeCode === 'string' && body.employeeCode.trim()
+      ? body.employeeCode.trim().slice(0, 40)
+      : null;
+  const jobTitle =
+    typeof body.jobTitle === 'string' && body.jobTitle.trim()
+      ? body.jobTitle.trim().slice(0, 100)
+      : null;
+  const internalPhone =
+    typeof body.internalPhone === 'string' && body.internalPhone.trim()
+      ? body.internalPhone.trim().slice(0, 30)
+      : null;
 
   if (errors.length > 0) {
     return { isValid: false, errors };
@@ -229,9 +280,13 @@ export function validateCreateStaffInput(body: any): ValidationResult<CreateStaf
       username: base.username,
       password: base.password,
       fullName: base.fullName,
-      role: String(body.role).toUpperCase() as Role,
+      role: roleStr as Role,
+      department,
       phone: base.phone,
       email: base.email,
+      employeeCode,
+      jobTitle,
+      internalPhone,
     },
   };
 }
@@ -261,17 +316,14 @@ export function validateCreateResidentInput(body: any): ValidationResult<CreateR
     }
   }
 
+  // Bảo mật Prompt 5: Quyền residents.create KHÔNG được phép tự đặt isApproved = true để bỏ qua residents.approve
   let isApproved = false;
   if (body.isApproved !== undefined) {
     if (typeof body.isApproved !== 'boolean') {
       errors.push('Trường isApproved phải là giá trị boolean.');
-    } else {
-      isApproved = body.isApproved;
+    } else if (body.isApproved === true) {
+      errors.push('Tài khoản cư dân tạo mới bắt buộc ở trạng thái chờ duyệt (isApproved=false). Vui lòng phê duyệt qua endpoint riêng có quyền residents.approve.');
     }
-  }
-
-  if (isApproved && roomId === null) {
-    errors.push('Cần chọn căn hộ (roomId) khi phê duyệt ngay tài khoản cư dân.');
   }
 
   if (errors.length > 0) {
@@ -322,6 +374,18 @@ export function validateResidentsQuery(query: any): ValidationResult<ResidentsQu
     }
   }
 
+  let isActive: boolean | undefined;
+  if (q.isActive !== undefined && q.isActive !== '') {
+    const val = String(q.isActive).toLowerCase().trim();
+    if (val === 'true') {
+      isActive = true;
+    } else if (val === 'false') {
+      isActive = false;
+    } else {
+      errors.push("Tham số 'isActive' phải là giá trị boolean ('true' hoặc 'false').");
+    }
+  }
+
   let page = 1;
   if (q.page !== undefined && q.page !== '') {
     const parsedPage = parsePositiveInt(q.page);
@@ -355,7 +419,7 @@ export function validateResidentsQuery(query: any): ValidationResult<ResidentsQu
   return {
     isValid: true,
     errors: [],
-    parsed: { roomId, isApproved, page, limit, search },
+    parsed: { roomId, isApproved, isActive, page, limit, search },
   };
 }
 

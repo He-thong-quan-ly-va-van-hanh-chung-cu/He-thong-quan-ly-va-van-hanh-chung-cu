@@ -1,5 +1,7 @@
 // =========================================================================
-// TIỆN ÍCH THUẦN CHO CHUÔNG THÔNG BÁO HOẠT ĐỘNG (ALL 4 ACTORS)
+// TIỆN ÍCH THUẦN CHO CHUÔNG THÔNG BÁO HOẠT ĐỘNG & DEEP-LINK (PROMPT 8/10)
+// Giữ nguyên các pure exports cho tương thích design-system-dashboard.test.js & auth-rbac.test.js.
+// Trạng thái đã đọc chính thức được lưu trên PostgreSQL (NotificationRead).
 // =========================================================================
 
 export type ActivityEventType =
@@ -14,6 +16,8 @@ export type ActivityEventType =
   | 'NOTIFICATION_POSTED'
   | 'USER_CREATED';
 
+export type NotificationPriorityValue = 'LOW' | 'NORMAL' | 'HIGH' | 'URGENT';
+
 export interface ActivityItem {
   id: string;
   type: ActivityEventType;
@@ -23,6 +27,11 @@ export interface ActivityItem {
   createdAt: string;
   actorUserId?: number | null;
   targetPath: string;
+  notificationId?: number | null;
+  priority?: NotificationPriorityValue | string;
+  entityType?: string;
+  isRead?: boolean;
+  readAt?: string | null;
 }
 
 export interface ActivityReadState {
@@ -33,6 +42,67 @@ export interface ActivityReadState {
 export const ACTIVITY_READ_STORAGE_PREFIX = 'activity_read_state_v1:';
 export const DEFAULT_UNREAD_WINDOW_MS = 24 * 60 * 60 * 1000;
 
+export const ALLOWED_NOTIFICATION_PATH_PREFIXES = [
+  '/dashboard',
+  '/notifications',
+  '/announcements',
+  '/account',
+  '/tickets',
+  '/quotes',
+  '/emergency',
+  '/billing',
+  '/finance',
+  '/meters',
+  '/rooms',
+  '/residents',
+  '/households',
+  '/vehicles',
+  '/documents',
+  '/feedback',
+  '/assets',
+  '/maintenance',
+  '/inventory',
+  '/vendors',
+  '/contracts',
+  '/operations',
+  '/security',
+  '/technician',
+  '/admin',
+  '/resident',
+];
+
+export function isSafeInternalTargetPath(raw: string | null | undefined): boolean {
+  if (!raw || typeof raw !== 'string') return false;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 250) return false;
+  if (!trimmed.startsWith('/') || trimmed.startsWith('//')) return false;
+  const lower = trimmed.toLowerCase();
+  if (lower.includes('javascript:') || lower.includes('data:') || lower.includes('vbscript:') || trimmed.includes('://')) {
+    return false;
+  }
+  const pathname = trimmed.split('?')[0].split('#')[0];
+  if (pathname.split('/').some((seg) => seg === '..')) return false;
+  return ALLOWED_NOTIFICATION_PATH_PREFIXES.some(
+    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
+  );
+}
+
+export function getNotificationPriorityMeta(priority?: string | null): {
+  label: string;
+  className: string;
+} {
+  switch (String(priority || 'NORMAL').toUpperCase()) {
+    case 'URGENT':
+      return { label: 'Khẩn cấp', className: 'bg-rose-100 text-rose-700 border border-rose-200' };
+    case 'HIGH':
+      return { label: 'Cao', className: 'bg-amber-100 text-amber-800 border border-amber-200' };
+    case 'LOW':
+      return { label: 'Thấp', className: 'bg-slate-100 text-slate-600 border border-slate-200' };
+    default:
+      return { label: 'Bình thường', className: 'bg-sky-50 text-sky-700 border border-sky-200' };
+  }
+}
+
 export function createDefaultReadState(now: number = Date.now()): ActivityReadState {
   return {
     lastReadAt: new Date(now - DEFAULT_UNREAD_WINDOW_MS).toISOString(),
@@ -41,11 +111,14 @@ export function createDefaultReadState(now: number = Date.now()): ActivityReadSt
 }
 
 export function isActivityItemUnread(
-  item: Pick<ActivityItem, 'id' | 'createdAt' | 'actorUserId'>,
+  item: Pick<ActivityItem, 'id' | 'createdAt' | 'actorUserId' | 'isRead'>,
   currentUserId: number | null | undefined,
   readState: ActivityReadState
 ): boolean {
   if (!item || !item.id) return false;
+  if (typeof item.isRead === 'boolean') {
+    return !item.isRead;
+  }
   if (currentUserId && item.actorUserId && item.actorUserId === currentUserId) {
     return false;
   }
@@ -60,7 +133,7 @@ export function isActivityItemUnread(
 }
 
 export function countUnreadActivities(
-  items: ReadonlyArray<Pick<ActivityItem, 'id' | 'createdAt' | 'actorUserId'>>,
+  items: ReadonlyArray<Pick<ActivityItem, 'id' | 'createdAt' | 'actorUserId' | 'isRead'>>,
   currentUserId: number | null | undefined,
   readState: ActivityReadState
 ): number {

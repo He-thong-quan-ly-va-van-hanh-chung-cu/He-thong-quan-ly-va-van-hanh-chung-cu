@@ -4,7 +4,7 @@
 // =========================================================================
 import assert from 'assert';
 import jwt from 'jsonwebtoken';
-import { Role, TicketStatus } from '@prisma/client';
+import { Role, StaffDepartment, TicketStatus } from '@prisma/client';
 import { v2 as cloudinary } from 'cloudinary';
 import {
   isCloudinaryConfigured,
@@ -28,6 +28,8 @@ import {
   confirmedAssetsStore,
 } from './media.service';
 import prisma from '../../database/prisma';
+import { installUnitTestRbacStubs, signMockSessionJwt } from '../../test/mock-rbac';
+installUnitTestRbacStubs(prisma);
 import { getJwtSecret } from '../../common/middleware/auth';
 
 let totalAssertions = 0;
@@ -39,7 +41,7 @@ function check(condition: boolean, message: string) {
 }
 
 function generateTestToken(payload: { id: number; role: Role; username: string; fullName: string; roomId?: number | null }): string {
-  return jwt.sign(payload, getJwtSecret(), { expiresIn: '1h' });
+  return signMockSessionJwt(payload, getJwtSecret(), { expiresIn: '1h' });
 }
 
 async function runMediaUnitTests() {
@@ -269,7 +271,7 @@ async function runMediaUnitTests() {
     let techTicketsBlocked = false;
     try {
       await createUploadSignature(
-        { id: 801, role: Role.TECHNICIAN },
+        { id: 801, role: Role.STAFF, department: StaffDepartment.TECHNICAL },
         { purpose: 'tickets', resourceType: 'image', ticketId: 1 }
       );
     } catch (err: any) {
@@ -279,7 +281,7 @@ async function runMediaUnitTests() {
 
     // D. Thợ kỹ thuật yêu cầu purpose materials cho phiếu được giao (IN_PROGRESS) -> Thành công
     const techSig = await createUploadSignature(
-      { id: 801, role: Role.TECHNICIAN },
+      { id: 801, role: Role.STAFF, department: StaffDepartment.TECHNICAL },
       { purpose: 'materials', resourceType: 'image', ticketId: 1 }
     );
     check(techSig.folder === 'apartment/materials/ticket_1', 'Folder vật tư được thiết lập chính xác');
@@ -288,7 +290,7 @@ async function runMediaUnitTests() {
     let techOtherTicketBlocked = false;
     try {
       await createUploadSignature(
-        { id: 801, role: Role.TECHNICIAN },
+        { id: 801, role: Role.STAFF, department: StaffDepartment.TECHNICAL },
         { purpose: 'materials', resourceType: 'image', ticketId: 2 } // Phiếu 2 chưa gán thợ
       );
     } catch (err: any) {
@@ -310,7 +312,7 @@ async function runMediaUnitTests() {
 
     // G. Ban Quản Lý yêu cầu announcements (thông báo tòa nhà) -> Thành công
     const bqlSig = await createUploadSignature(
-      { id: 900, role: Role.BQL },
+      { id: 900, role: Role.STAFF, department: StaffDepartment.RECEPTION },
       { purpose: 'announcements', resourceType: 'image' }
     );
     check(bqlSig.folder === 'apartment/announcements', 'Folder thông báo chung được cấp đúng');
@@ -422,7 +424,7 @@ async function runMediaUnitTests() {
     (cloudinary.api as any).resource = async (publicId: string) => {
       return {
         public_id: publicId,
-        secure_url: `https://res.cloudinary.com/test/${publicId}.png`,
+        secure_url: `https://res.cloudinary.com/apartment_cloud_test/image/authenticated/${publicId}.png`,
         bytes: 8 * 1024 * 1024, // 8 MB (Vượt trần 5 MB)
         format: 'png',
       };
@@ -449,7 +451,7 @@ async function runMediaUnitTests() {
     (cloudinary.api as any).resource = async (publicId: string) => {
       return {
         public_id: publicId,
-        secure_url: `https://res.cloudinary.com/test/${publicId}.exe`,
+        secure_url: `https://res.cloudinary.com/apartment_cloud_test/image/authenticated/${publicId}.exe`,
         bytes: 500 * 1024,
         format: 'exe', // Định dạng cấm
       };
@@ -567,7 +569,7 @@ async function runMediaUnitTests() {
 
       // 6B.1: BQL lấy intent announcements, sau đó bị đổi role thành RESIDENT -> confirm bị từ chối
       const bqlAnnSig = await createUploadSignature(
-        { id: 900, role: Role.BQL },
+        { id: 900, role: Role.STAFF, department: StaffDepartment.RECEPTION },
         { purpose: 'announcements', resourceType: 'image' }
       );
       const bqlFullPublicId = `${bqlAnnSig.folder}/${bqlAnnSig.publicId}`;
@@ -591,7 +593,7 @@ async function runMediaUnitTests() {
       let fakeFolderRejected = false;
       try {
         await confirmUploadedAsset(
-          { id: 900, role: Role.BQL },
+          { id: 900, role: Role.STAFF, department: StaffDepartment.RECEPTION },
           {
             publicId: `apartment/wrong_folder/${bqlAnnSig.publicId}`,
             intentToken: bqlAnnSig.intentToken,
@@ -605,7 +607,7 @@ async function runMediaUnitTests() {
 
       // 6B.2: TECHNICIAN lấy intent materials khi đang được assign, sau đó bị gỡ phân công -> từ chối
       const techMatSig = await createUploadSignature(
-        { id: 801, role: Role.TECHNICIAN },
+        { id: 801, role: Role.STAFF, department: StaffDepartment.TECHNICAL },
         { purpose: 'materials', resourceType: 'image', ticketId: 10 }
       );
       const techFullPublicId = `${techMatSig.folder}/${techMatSig.publicId}`;
@@ -621,7 +623,7 @@ async function runMediaUnitTests() {
       let unassignedTechRejected = false;
       try {
         await confirmUploadedAsset(
-          { id: 801, role: Role.TECHNICIAN },
+          { id: 801, role: Role.STAFF, department: StaffDepartment.TECHNICAL },
           { publicId: techFullPublicId, intentToken: techMatSig.intentToken, resourceType: 'image' }
         );
       } catch (err: any) {
@@ -643,7 +645,7 @@ async function runMediaUnitTests() {
       let closedStatusRejected = false;
       try {
         await confirmUploadedAsset(
-          { id: 801, role: Role.TECHNICIAN },
+          { id: 801, role: Role.STAFF, department: StaffDepartment.TECHNICAL },
           { publicId: techFullPublicId, intentToken: techMatSig.intentToken, resourceType: 'image' }
         );
       } catch (err: any) {
@@ -663,27 +665,22 @@ async function runMediaUnitTests() {
         status: TicketStatus.IN_PROGRESS,
       };
 
-      // 6B.4: Resident chuyển phòng khiến quan hệ ticket không còn hợp lệ -> confirm bị từ chối
-      const residentSig = await createUploadSignature(
-        { id: 102, role: Role.RESIDENT, roomId: 1 }, // Đồng cư dân phòng 1
-        { purpose: 'tickets', resourceType: 'image', ticketId: 10 }
-      );
-      const residentFullPublicId = `${residentSig.folder}/${residentSig.publicId}`;
-      let movedCoResidentRejected = false;
+      // 6B.4: Prompt 3 §9 — Đồng cư dân cùng phòng không phải chủ phiếu bị chặn ngay từ /signature và /confirm
+      let coResidentSigRejected = false;
       try {
-        await confirmUploadedAsset(
-          { id: 102, role: Role.RESIDENT, roomId: 2 }, // Đã chuyển sang phòng 2
-          { publicId: residentFullPublicId, intentToken: residentSig.intentToken, resourceType: 'image' }
+        await createUploadSignature(
+          { id: 102, role: Role.RESIDENT, roomId: 1 }, // Đồng cư dân phòng 1
+          { purpose: 'tickets', resourceType: 'image', ticketId: 10 }
         );
       } catch (err: any) {
-        movedCoResidentRejected = err.message.includes('FORBIDDEN_TICKET_ACCESS');
+        coResidentSigRejected = err.message.includes('FORBIDDEN_TICKET_ACCESS');
       }
       check(
-        movedCoResidentRejected === true && upsertCalledCount === 0,
-        'REVALIDATION: Đồng cư dân chuyển sang phòng khác -> /confirm tickets bị từ chối'
+        coResidentSigRejected === true && upsertCalledCount === 0,
+        'PROMPT 3 §9: Đồng cư dân cùng phòng bị chặn tải ảnh sự cố cho phiếu của cư dân khác'
       );
 
-      // Cũng chặn nếu chính người tạo ticket ban đầu đã chuyển sang phòng khác (khác ticket.roomId)
+      // Chủ phiếu vẫn xác nhận được hợp lệ dù có đổi phòng (ownership gắn theo residentId)
       const creatorIntentToken = generateIntentToken({
         userId: 101,
         userRole: Role.RESIDENT,
@@ -698,10 +695,10 @@ async function runMediaUnitTests() {
         timestamp: now,
         exp: now + 900,
       });
-      let movedCreatorRejected = false;
+      let coResidentConfirmRejected = false;
       try {
         await confirmUploadedAsset(
-          { id: 101, role: Role.RESIDENT, roomId: 2 },
+          { id: 102, role: Role.RESIDENT, roomId: 1 },
           {
             publicId: 'apartment/tickets/ticket_10/tickets_u101_room_moved',
             intentToken: creatorIntentToken,
@@ -709,16 +706,16 @@ async function runMediaUnitTests() {
           }
         );
       } catch (err: any) {
-        movedCreatorRejected = err.message.includes('FORBIDDEN_TICKET_ACCESS');
+        coResidentConfirmRejected = err.message.includes('FORBIDDEN') || err.message.includes('ownership');
       }
       check(
-        movedCreatorRejected === true && upsertCalledCount === 0,
-        'REVALIDATION: Chủ phiếu đã chuyển phòng khác với căn hộ trên phiếu -> /confirm tickets bị từ chối'
+        coResidentConfirmRejected === true && upsertCalledCount === 0,
+        'PROMPT 3 §9: Đồng cư dân bị chặn /confirm ảnh ticket thuộc chủ phiếu khác'
       );
 
       // 6B.5: User vẫn có quyền hợp lệ (TECHNICIAN, BQL, ADMIN) -> confirm tiếp tục hoạt động với cả folder/publicId
       const techOkConfirmed = await confirmUploadedAsset(
-        { id: 801, role: Role.TECHNICIAN },
+        { id: 801, role: Role.STAFF, department: StaffDepartment.TECHNICAL },
         { publicId: techFullPublicId, intentToken: techMatSig.intentToken, resourceType: 'image' }
       );
       check(
@@ -727,11 +724,11 @@ async function runMediaUnitTests() {
       );
 
       const bqlTicketSig = await createUploadSignature(
-        { id: 900, role: Role.BQL },
+        { id: 900, role: Role.STAFF, department: StaffDepartment.RECEPTION },
         { purpose: 'tickets', resourceType: 'image', ticketId: 10 }
       );
       const bqlTicketConfirmed = await confirmUploadedAsset(
-        { id: 900, role: Role.BQL },
+        { id: 900, role: Role.STAFF, department: StaffDepartment.RECEPTION },
         {
           publicId: `${bqlTicketSig.folder}/${bqlTicketSig.publicId}`,
           intentToken: bqlTicketSig.intentToken,
@@ -744,11 +741,11 @@ async function runMediaUnitTests() {
       );
 
       const adminMatSig = await createUploadSignature(
-        { id: 901, role: Role.ADMIN },
+        { id: 901, role: Role.ADMIN, permissions: ['media.upload_materials', 'tickets.view_all'] },
         { purpose: 'materials', resourceType: 'image', ticketId: 10 }
       );
       const adminMatConfirmed = await confirmUploadedAsset(
-        { id: 901, role: Role.ADMIN },
+        { id: 901, role: Role.ADMIN, permissions: ['media.upload_materials', 'tickets.view_all'] },
         {
           publicId: `${adminMatSig.folder}/${adminMatSig.publicId}`,
           intentToken: adminMatSig.intentToken,
@@ -757,7 +754,7 @@ async function runMediaUnitTests() {
       );
       check(
         adminMatConfirmed.purpose === 'materials' && upsertCalledCount === 3,
-        'REVALIDATION: Luồng ADMIN tải và xác nhận ảnh materials vẫn hoạt động bình thường'
+        'REVALIDATION: Luồng ADMIN được cấp override media.upload_materials tải & xác nhận ảnh materials thành công'
       );
 
       // 6B.6: DB lỗi khi revalidate -> Production Fail-Closed, không persist MediaAsset
@@ -770,7 +767,7 @@ async function runMediaUnitTests() {
       confirmedAssetsStore.delete(prodDbOutagePublicId);
       const prodDbOutageToken = generateIntentToken({
         userId: 801,
-        userRole: Role.TECHNICIAN,
+        userRole: Role.STAFF,
         purpose: 'materials',
         ticketId: 10,
         publicId: 'materials_u801_db_outage',
@@ -786,7 +783,7 @@ async function runMediaUnitTests() {
       let dbErrorCaught = false;
       try {
         await confirmUploadedAsset(
-          { id: 801, role: Role.TECHNICIAN },
+          { id: 801, role: Role.STAFF, department: StaffDepartment.TECHNICAL },
           { publicId: prodDbOutagePublicId, intentToken: prodDbOutageToken, resourceType: 'image' }
         );
       } catch (err: any) {
@@ -1258,6 +1255,127 @@ async function runMediaUnitTests() {
           !validateConfirmRequest({ publicId: 'tickets/a', intentToken: 'tok', bytes: true as any }).isValid,
         'validateConfirmRequest chặn bytes không hữu hạn (Infinity) hoặc kiểu boolean'
       );
+
+      // Prompt 8: Chặn ticketId trên non-ticket purpose (documents / assets)
+      check(
+        !validateSignatureRequest({ purpose: 'documents', resourceType: 'raw', ticketId: 10 }).isValid &&
+          !validateSignatureRequest({ purpose: 'assets', resourceType: 'image', ticketId: 10 }).isValid,
+        'Prompt 8: Chặn gửi ticketId trên các purpose không phải tickets/materials'
+      );
+
+      // Prompt 8: Recoverable cleanup (DELETE_FAILED + retry, announcements protected, không đổi isConfirmed=false)
+      let failedUpdateData: any = null;
+      const retryMockPrisma = {
+        mediaAsset: {
+          findMany: async () => [
+            {
+              id: 77,
+              publicId: 'apartment/documents/orphan_doc',
+              url: 'https://res.cloudinary.com/apartment_cloud_test/raw/authenticated/orphan_doc.pdf',
+              purpose: 'documents',
+              resourceType: 'raw',
+              deliveryType: 'authenticated',
+              ticketId: null,
+              assetId: null,
+              cleanupStatus: 'AVAILABLE',
+              cleanupAttempts: 0,
+              createdAt: new Date(Date.now() - 48 * 3600 * 1000),
+            },
+            {
+              id: 88,
+              publicId: 'apartment/announcements/banner',
+              url: 'https://res.cloudinary.com/apartment_cloud_test/image/upload/banner.png',
+              purpose: 'announcements',
+              resourceType: 'image',
+              deliveryType: 'upload',
+              ticketId: null,
+              assetId: null,
+              cleanupStatus: 'AVAILABLE',
+              cleanupAttempts: 0,
+              createdAt: new Date(Date.now() - 48 * 3600 * 1000),
+            },
+          ],
+          updateMany: async ({ data }: any) => {
+            if (data.cleanupStatus === 'DELETE_FAILED') failedUpdateData = data;
+            if ('isConfirmed' in data) {
+              throw new Error('Cleanup MUST NOT flip isConfirmed=false');
+            }
+            return { count: 1 };
+          },
+          deleteMany: async () => ({ count: 1 }),
+        },
+      };
+      const failRes = await reconcileOrphanedMediaAssets({
+        dryRun: false,
+        prismaClient: retryMockPrisma,
+        destroyFn: async () => {
+          throw new Error('Transient Cloudinary timeout');
+        },
+        logger: () => {},
+      });
+      check(
+        failRes.protectedCount === 1 &&
+          failRes.failedCount === 1 &&
+          failedUpdateData?.cleanupStatus === 'DELETE_FAILED' &&
+          failedUpdateData?.cleanupAttempts === 1 &&
+          Boolean(failedUpdateData?.cleanupRetryAfter),
+        'Prompt 8: Cleanup bảo vệ announcements, không sửa isConfirmed=false và chuyển DELETE_FAILED retryable khi lỗi mạng'
+      );
+
+      // Prompt 8: Raw PDF confirm derives format from public_id when Cloudinary returns empty format
+      const prevRes = cloudinary.api.resource;
+      const prevMem = process.env.MEDIA_ALLOW_IN_MEMORY_FALLBACK;
+      process.env.MEDIA_ALLOW_IN_MEMORY_FALLBACK = 'true';
+      const pdfTok = generateIntentToken({
+        userId: 901,
+        userRole: Role.STAFF,
+        purpose: 'documents',
+        cloudName: 'apartment_cloud_test',
+        publicId: 'doc_u901_test.pdf',
+        folder: 'apartment/documents',
+        resourceType: 'raw',
+        deliveryType: 'authenticated',
+        allowedFormats: ['pdf'],
+        maxBytes: 10 * 1024 * 1024,
+        timestamp: Math.floor(Date.now() / 1000),
+        exp: Math.floor(Date.now() / 1000) + 900,
+      });
+      (cloudinary.api as any).resource = async () => ({
+        public_id: 'apartment/documents/doc_u901_test.pdf',
+        secure_url: 'https://res.cloudinary.com/apartment_cloud_test/raw/authenticated/apartment/documents/doc_u901_test.pdf',
+        resource_type: 'raw',
+        type: 'authenticated',
+        bytes: 12000,
+        format: '',
+      });
+      const pdfConfirmed = await confirmUploadedAsset(
+        { id: 901, role: Role.STAFF, department: StaffDepartment.OPERATIONS },
+        { publicId: 'apartment/documents/doc_u901_test.pdf', intentToken: pdfTok, resourceType: 'raw' }
+      );
+      check(pdfConfirmed.format === 'pdf', 'Prompt 8: Raw PDF confirm suy luận đúng format=pdf khi Cloudinary trả format rỗng');
+
+      // Wrong cloud_name on secure_url rejected
+      (cloudinary.api as any).resource = async () => ({
+        public_id: 'apartment/documents/doc_u901_test.pdf',
+        secure_url: 'https://res.cloudinary.com/WRONG_CLOUD/raw/authenticated/apartment/documents/doc_u901_test.pdf',
+        resource_type: 'raw',
+        type: 'authenticated',
+        bytes: 12000,
+        format: 'pdf',
+      });
+      let wrongCloudBlocked = false;
+      try {
+        await confirmUploadedAsset(
+          { id: 901, role: Role.STAFF, department: StaffDepartment.OPERATIONS },
+          { publicId: 'apartment/documents/doc_u901_test.pdf', intentToken: pdfTok, resourceType: 'raw' }
+        );
+      } catch (e: any) {
+        wrongCloudBlocked = String(e?.message || '').includes('INVALID_CLOUD_URL');
+      }
+      check(wrongCloudBlocked, 'Prompt 8: Từ chối secure_url sai cloud_name từ Cloudinary Admin API');
+      (cloudinary.api as any).resource = prevRes;
+      if (prevMem !== undefined) process.env.MEDIA_ALLOW_IN_MEMORY_FALLBACK = prevMem;
+      else delete process.env.MEDIA_ALLOW_IN_MEMORY_FALLBACK;
     } finally {
       if (origAllowInMemory !== undefined) process.env.MEDIA_ALLOW_IN_MEMORY_FALLBACK = origAllowInMemory;
       else delete process.env.MEDIA_ALLOW_IN_MEMORY_FALLBACK;

@@ -1,6 +1,12 @@
 import React from 'react';
 import { AlertBanner, Button, Modal } from '../../components/common';
-import { RoomFormData, RoomItem, RoomStatusType } from './types';
+import {
+  ROOM_TYPE_LABELS,
+  RoomFormData,
+  RoomItem,
+  RoomStatusType,
+  RoomTypeValue,
+} from './types';
 
 interface RoomFormModalProps {
   isOpen: boolean;
@@ -25,14 +31,18 @@ export const RoomFormModal: React.FC<RoomFormModalProps> = ({
   onClose,
   onSubmit,
 }) => {
-  if (!editingRoom) return null;
+  const isEdit = Boolean(editingRoom);
 
   return (
     <Modal
       isOpen={isOpen}
       onClose={() => !submitting && onClose()}
-      title={`Cập Nhật Căn Hộ: ${editingRoom.roomNumber}`}
-      description="Điền đầy đủ các thông số kỹ thuật của căn hộ vào hệ thống tòa nhà."
+      title={isEdit ? `Cập Nhật Căn Hộ: ${editingRoom?.roomNumber}` : 'Thêm Căn Hộ Mới'}
+      description={
+        isEdit
+          ? 'Điều chỉnh thông số kỹ thuật, loại căn hộ và trạng thái cư trú.'
+          : 'Tạo căn hộ mới (mặc định Trống hoặc Đang bảo trì; không thể khởi tạo OCCUPIED khi chưa có cư dân).'
+      }
       maxWidth="md"
       footer={
         <>
@@ -40,7 +50,7 @@ export const RoomFormModal: React.FC<RoomFormModalProps> = ({
             Hủy bỏ
           </Button>
           <Button variant="primary" type="submit" form="room-form-modal" isLoading={submitting}>
-            Lưu cập nhật
+            {isEdit ? 'Lưu cập nhật' : 'Tạo căn hộ'}
           </Button>
         </>
       }
@@ -94,21 +104,38 @@ export const RoomFormModal: React.FC<RoomFormModalProps> = ({
           </div>
         </div>
 
-        <div>
-          <label className="block text-xs font-bold uppercase text-slate-600 mb-1">
-            Trạng thái căn hộ
-          </label>
-          <select
-            value={formData.status}
-            onChange={(e) =>
-              setFormData({ ...formData, status: e.target.value as RoomStatusType })
-            }
-            className="w-full px-3 py-2.5 h-11 border border-slate-300 rounded-lg text-sm outline-none focus:ring-2 focus:ring-indigo-500 bg-white"
-          >
-            <option value="VACANT">Phòng trống</option>
-            {editingRoom && <option value="OCCUPIED">Đang có người ở</option>}
-            <option value="MAINTENANCE">Đang bảo trì</option>
-          </select>
+        <div className="grid grid-cols-2 gap-4">
+          <div>
+            <label className="block text-xs font-bold uppercase text-slate-600 mb-1">
+              Loại căn hộ
+            </label>
+            <select
+              value={formData.type}
+              onChange={(e) => setFormData({ ...formData, type: e.target.value as RoomTypeValue })}
+              className="w-full px-3 py-2.5 h-11 border border-slate-300 rounded-lg text-sm outline-none focus:ring-2 focus:ring-indigo-500 bg-white"
+            >
+              {Object.entries(ROOM_TYPE_LABELS).map(([k, label]) => (
+                <option key={k} value={k}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold uppercase text-slate-600 mb-1">
+              Trạng thái căn hộ
+            </label>
+            <select
+              value={formData.status}
+              onChange={(e) => setFormData({ ...formData, status: e.target.value as RoomStatusType })}
+              className="w-full px-3 py-2.5 h-11 border border-slate-300 rounded-lg text-sm outline-none focus:ring-2 focus:ring-indigo-500 bg-white"
+            >
+              <option value="VACANT">Phòng trống</option>
+              {isEdit && <option value="OCCUPIED">Đang có người ở</option>}
+              <option value="MAINTENANCE">Đang bảo trì</option>
+            </select>
+          </div>
         </div>
       </form>
     </Modal>
