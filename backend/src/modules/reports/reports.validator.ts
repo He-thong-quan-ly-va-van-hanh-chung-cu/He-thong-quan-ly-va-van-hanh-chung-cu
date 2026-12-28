@@ -7,6 +7,10 @@ import {
   StaffDepartment,
   TicketPriority,
 } from '@prisma/client';
+import {
+  CANONICAL_CATEGORY_WHITESPACE_RE,
+  normalizeBudgetCategory,
+} from '../finance/budget-scope.util';
 
 export type ReportBasis = 'accrual' | 'cash' | 'both';
 export type ReportType =
@@ -94,7 +98,8 @@ export function periodBoundsUtc(period: string): { start: Date; end: Date } {
 
 export function validateReportFilters(
   query: Record<string, any> | undefined,
-  defaultCutoff: Date = new Date()
+  defaultCutoff: Date = new Date(),
+  options?: { reportType?: ReportType }
 ): { isValid: boolean; errors: string[]; data: ParsedReportFilters } {
   const q = query && typeof query === 'object' && !Array.isArray(query) ? query : {};
   const errors: string[] = [];
@@ -187,9 +192,13 @@ export function validateReportFilters(
 
   let category: string | null = null;
   if (q.category !== undefined && q.category !== null && q.category !== '') {
-    const c = String(q.category).trim();
-    if (c.length > 80) errors.push('Tham số category tối đa 80 ký tự.');
-    else category = c;
+    const collapsed = String(q.category).replace(CANONICAL_CATEGORY_WHITESPACE_RE, ' ').trim();
+    if (collapsed.length > 80) {
+      errors.push('Tham số category tối đa 80 ký tự.');
+    } else if (collapsed.length > 0) {
+      category =
+        options?.reportType === 'financial' ? normalizeBudgetCategory(collapsed) : collapsed;
+    }
   }
 
   let status: string | null = null;

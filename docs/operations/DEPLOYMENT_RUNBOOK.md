@@ -27,17 +27,22 @@ Target architecture: single medium-scale apartment building (`Node.js 24 LTS`, `
 
 ## 2. Release & Rollout Sequence
 
-1. **Pre-migration check for legacy duplicate finance categories (mandatory before `20261231100000_normalize_finance_categories`):**
+1. **Pre-migration check for legacy duplicate finance categories on the production database (mandatory before `20261231100000_normalize_finance_categories`):**
    ```sql
-   SELECT "fiscalYear", "period",
-          upper(regexp_replace(btrim("category"), '\s+', ' ', 'g')) AS canonical_category,
-          COUNT(*) AS row_count,
-          array_agg("id" ORDER BY "id") AS budget_ids
+   SELECT
+     "fiscalYear",
+     "period",
+     upper(btrim(regexp_replace("category", E'[[:space:]\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF]+', ' ', 'g'))) AS canonical_category,
+     COUNT(*) AS row_count,
+     array_agg("id" ORDER BY "id") AS budget_ids
    FROM "Budget"
-   GROUP BY "fiscalYear", "period", upper(regexp_replace(btrim("category"), '\s+', ' ', 'g'))
+   GROUP BY
+     "fiscalYear",
+     "period",
+     upper(btrim(regexp_replace("category", E'[[:space:]\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF]+', ' ', 'g')))
    HAVING COUNT(*) > 1;
    ```
-   Migration `20261231100000_normalize_finance_categories` **aborts safely** (`FINANCE_CATEGORY_NORMALIZATION_CONFLICT`) without modifying, merging, or deleting any rows if duplicates exist. Resolve conflicts manually with Finance/BQT before re-running `prisma migrate deploy`.
+   This query uses the **exact same canonical expression** as `migration.sql` (collapsing ASCII/Unicode whitespace — including leading/trailing tabs `\t`, newlines `\n`, carriage returns `\r`, NBSP `\u00A0`, and repeated internal spaces — *before* `btrim` and `upper`). Migration `20261231100000_normalize_finance_categories` **aborts safely** (`FINANCE_CATEGORY_NORMALIZATION_CONFLICT`) before any `UPDATE` without modifying, merging, or deleting any rows if duplicates exist. Resolve conflicts manually with Finance/BQT before re-running `prisma migrate deploy`. Note: production database migration has **not** been executed from this repository audit — run the check above against production before deploying.
 
 2. **Finance policy configuration check (`BuildingConfig.approvalThresholds`):**
    - Numeric thresholds (`expenseAdminMax`, `requireBqtAbove`, `invoiceBqtAbove`, `adjustmentBqtAbove`, `reversalBqtAbove`) must be strictly `> 0`; use `null` + `confirmDisableThresholds: true` to remove a key. Any legacy DB value `0` stays enforced as `Decimal(0)` across both submit routing and Maker-Checker.
@@ -51,8 +56,8 @@ Target architecture: single medium-scale apartment building (`Node.js 24 LTS`, `
    npx prisma migrate deploy --schema=src/database/schema.prisma
    npx prisma migrate status --schema=src/database/schema.prisma
    ```
-2. **Enforce least-privilege ACLs** on runtime DB role (`AuditLog`, `StockTransaction`, `SecurityLog`, `_prisma_migrations`).
-3. **Build & start Backend:**
+4. **Enforce least-privilege ACLs** on runtime DB role (`AuditLog`, `StockTransaction`, `SecurityLog`, `_prisma_migrations`).
+5. **Build & start Backend:**
    ```sh
    cd backend
    npm ci --omit=dev
@@ -60,17 +65,17 @@ Target architecture: single medium-scale apartment building (`Node.js 24 LTS`, `
    npm run build
    node dist/main.js
    ```
-4. **Build & deploy Web Portal:**
+6. **Build & deploy Web Portal:**
    ```sh
    cd web
    npm ci
    VITE_API_URL="https://api.your-domain" npm run build
    ```
    Serve `web/dist/` over HTTPS with SPA fallback to `index.html`, `Cache-Control: no-cache` on `index.html` and `sw.js`, and immutable caching on hashed `assets/*`.
-5. **Verify health & readiness:**
+7. **Verify health & readiness:**
    - `GET /health` → HTTP `200`
    - `GET /ready` → HTTP `200` with `{"status":"ready","database":"connected","redis":"connected"}` (when `REDIS_URL` configured)
-6. **Schedule operational jobs** per [`SCHEDULED_JOBS.md`](./SCHEDULED_JOBS.md) (including `job:export-worker`, `job:expired-records-cleanup`, `job:media-cleanup`, `job:maintenance`, `job:contract-reminders`).
+8. **Schedule operational jobs** per [`SCHEDULED_JOBS.md`](./SCHEDULED_JOBS.md) (including `job:export-worker`, `job:expired-records-cleanup`, `job:media-cleanup`, `job:maintenance`, `job:contract-reminders`).
 
 ## 3. Rollback Procedure
 

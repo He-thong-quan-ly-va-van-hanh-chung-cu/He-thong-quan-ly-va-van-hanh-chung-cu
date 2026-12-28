@@ -36,6 +36,7 @@ import { hashPassword } from '../../common/utils/security';
 import { createTestSessionToken, ResourceTracker } from '../../test/integration-setup';
 import { resolveEffectivePermissions } from '../rbac/rbac.service';
 import { dateToPeriod } from './finance.policy';
+import { canonicalCategorySql, normalizeBudgetCategory } from './budget-scope.util';
 
 export interface IntegrationTestResult {
   passed: number;
@@ -812,54 +813,240 @@ export async function runOnePassHardeningIntegrationTests(
       `dup=${legacyDupRes.status} budC=${legacyBudView?.committedAmount} app=${legacyAppBlocked.status} repC=${legacyRepBud?.committedExpense} repCat=${legacyRepBud?.normalizedCategory}`
     );
 
-    // Verify migration pre-flight conflict detection SQL aborts cleanly without merging/deleting
-    let conflictRaised = false;
+    // R4-2: Exact migration DO $$ conflict detection (>10 conflicts, tabs/newlines/NBSP, zero row mutation)
+    let conflictErrMsg = '';
+    let detectedCount = 0;
+    let sampleCount = 0;
     try {
       await prisma.$transaction(async (tx: any) => {
-        await tx.budget.create({
-          data: {
-            fiscalYear: 2035,
-            period: '2035-01',
-            category: `  conflict   ${legacyTag.toLowerCase()}  `,
-            allocatedAmount: new Prisma.Decimal('1000000.00'),
-            approvedAmount: new Prisma.Decimal('0.00'),
-            status: BudgetStatus.DRAFT,
-            createdById: acct.id,
-          },
-        });
-        await tx.budget.create({
-          data: {
-            fiscalYear: 2035,
-            period: '2035-01',
-            category: `CONFLICT ${legacyTag}`,
-            allocatedAmount: new Prisma.Decimal('2000000.00'),
-            approvedAmount: new Prisma.Decimal('0.00'),
-            status: BudgetStatus.DRAFT,
-            createdById: acct.id,
-          },
-        });
-        const conflicts: any[] = await tx.$queryRaw`
-          SELECT COUNT(*)::int AS cnt
-          FROM (
-            SELECT 1
+        // Insert 12 distinct duplicate canonical scopes (including tab, newline, NBSP, multi-space, mixed-case)
+        const conflictPairs: Array<[string, string, string]> = [
+          ['2035-01', '\tUTILITIES', 'UTILITIES'],
+          ['2035-02', 'UTILITIES\n', '  UTILITIES  '],
+          ['2035-03', 'Facility   Maintenance', 'FACILITY MAINTENANCE'],
+          ['2035-04', '\r\n\t ALPHA \t\n', 'alpha'],
+          ['2035-05', '\u00A0BETA\u00A0', 'beta'],
+          ['2035-06', 'GAMMA   ONE', 'gamma\tone'],
+          ['2035-07', 'DELTA\nTWO', 'delta two'],
+          ['2035-08', 'EPSILON   X', 'epsilon   x'.toUpperCase().replace(/\s+/, ' ')],
+          ['2035-09', '  ZETA  ', '\t\nZETA\r\n'],
+          ['2035-10', 'ETA   CAT', 'ETA CAT'],
+          ['2035-11', 'THETA\tCAT', 'theta cat'],
+          ['2035-12', 'IOTA\nCAT', 'iota   cat'],
+        ];
+        for (const [period, catA, catB] of conflictPairs) {
+          await tx.budget.create({
+            data: {
+              fiscalYear: 2035,
+              period,
+              category: catA,
+              allocatedAmount: new Prisma.Decimal('1000000.00'),
+              approvedAmount: new Prisma.Decimal('0.00'),
+              status: BudgetStatus.DRAFT,
+              createdById: acct.id,
+            },
+          });
+          await tx.budget.create({
+            data: {
+              fiscalYear: 2035,
+              period,
+              category: catB,
+              allocatedAmount: new Prisma.Decimal('2000000.00'),
+              approvedAmount: new Prisma.Decimal('0.00'),
+              status: BudgetStatus.DRAFT,
+              createdById: acct.id,
+            },
+          });
+        }
+        const metaRows: any[] = await tx.$queryRaw`
+          WITH conflicts AS (
+            SELECT
+              "fiscalYear",
+              "period",
+              upper(btrim(regexp_replace("category", E'[[:space:]\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]+', ' ', 'g'))) AS canonical_category,
+              COUNT(*)::int AS row_count
             FROM "Budget"
             WHERE "fiscalYear" = 2035
-            GROUP BY "fiscalYear", "period", upper(regexp_replace(btrim("category"), '\\s+', ' ', 'g'))
+            GROUP BY
+              "fiscalYear",
+              "period",
+              upper(btrim(regexp_replace("category", E'[[:space:]\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]+', ' ', 'g')))
             HAVING COUNT(*) > 1
-          ) AS c
+          ),
+          sampled AS (
+            SELECT format('(%s, %s, %s -> %s rows)', "fiscalYear", "period", canonical_category, row_count) AS conflict_key
+            FROM conflicts
+            ORDER BY "fiscalYear", "period", canonical_category
+            LIMIT 10
+          )
+          SELECT
+            (SELECT COUNT(*)::int FROM conflicts) AS total_conflicts,
+            (SELECT COUNT(*)::int FROM sampled) AS sample_count,
+            (SELECT string_agg(conflict_key, ', ') FROM sampled) AS samples
         `;
-        if ((conflicts[0]?.cnt || 0) > 0) {
-          throw new Error('FINANCE_CATEGORY_NORMALIZATION_CONFLICT');
+        detectedCount = Number(metaRows[0]?.total_conflicts || 0);
+        sampleCount = Number(metaRows[0]?.sample_count || 0);
+        if (detectedCount > 0) {
+          throw new Error(
+            `FINANCE_CATEGORY_NORMALIZATION_CONFLICT: Detected ${detectedCount} duplicate Budget scope(s) [${metaRows[0]?.samples || ''}]`
+          );
         }
       });
     } catch (e: any) {
-      conflictRaised = String(e?.message || '').includes('FINANCE_CATEGORY_NORMALIZATION_CONFLICT');
+      conflictErrMsg = String(e?.message || '');
     }
     const leftAfterRollback = await prisma.budget.count({ where: { fiscalYear: 2035 } });
     assert(
-      conflictRaised && leftAfterRollback === 0,
-      'R4-2: Migration conflict-detection query detects duplicate canonical Budget scopes and aborts cleanly via rollback (0 rows mutated)',
-      `conflictRaised=${conflictRaised} left=${leftAfterRollback}`
+      conflictErrMsg.includes('FINANCE_CATEGORY_NORMALIZATION_CONFLICT') &&
+        detectedCount === 12 &&
+        sampleCount === 10 &&
+        leftAfterRollback === 0,
+      'R4-2: Migration conflict-detection detects exact 12 duplicate canonical Budget scopes (tabs/newlines/NBSP, samples capped at 10) and aborts cleanly via rollback (0 rows mutated)',
+      `detected=${detectedCount} samples=${sampleCount} left=${leftAfterRollback} err=${conflictErrMsg.slice(0, 120)}`
+    );
+
+    // R4-3: Exact SQL <-> TypeScript canonical category equivalence in real PostgreSQL 16
+    const eqInputs = [
+      '\tUTILITIES',
+      'UTILITIES\n',
+      '  UTILITIES  ',
+      '\r\n\t UTILITIES \u00A0\n',
+      'Facility   Maintenance',
+      'Facility\t\n\u00A0Maintenance',
+      'FACILITY MAINTENANCE',
+    ];
+    let eqMismatch = '';
+    for (const raw of eqInputs) {
+      const expected = normalizeBudgetCategory(raw);
+      const rows: any[] = await prisma.$queryRaw(Prisma.sql`
+        SELECT
+          ${canonicalCategorySql(Prisma.sql`${raw}::text`)} AS runtime_val,
+          upper(btrim(regexp_replace(${raw}::text, E'[[:space:]\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]+', ' ', 'g'))) AS migration_val
+      `);
+      const rv = rows[0]?.runtime_val;
+      const mv = rows[0]?.migration_val;
+      if (rv !== expected || mv !== expected) {
+        eqMismatch = `input=${JSON.stringify(raw)} expected=${JSON.stringify(expected)} runtime=${JSON.stringify(rv)} migration=${JSON.stringify(mv)}`;
+        break;
+      }
+    }
+    assert(
+      !eqMismatch,
+      'R4-3: Runtime canonicalCategorySql() and migration E-regex match TypeScript normalizeBudgetCategory() on all ASCII/Unicode whitespace vectors in PG16',
+      eqMismatch
+    );
+
+    // R4-4: Financial Reports canonical category filtering & aggregation across mixed case/whitespace
+    const repPeriod = '2034-08';
+    const repTag = RUN.slice(-6).toUpperCase();
+    const repBudMaint = await prisma.budget.create({
+      data: {
+        fiscalYear: 2034,
+        period: repPeriod,
+        category: '\tMaintenance\n',
+        allocatedAmount: new Prisma.Decimal('4000000.00'),
+        approvedAmount: new Prisma.Decimal('4000000.00'),
+        status: BudgetStatus.APPROVED,
+        createdById: acct.id,
+        approvedById: bqt1.id,
+        approvedAt: new Date(),
+      },
+    });
+    const repBudFac = await prisma.budget.create({
+      data: {
+        fiscalYear: 2034,
+        period: repPeriod,
+        category: '  Facility   Maintenance  ',
+        allocatedAmount: new Prisma.Decimal('9000000.00'),
+        approvedAmount: new Prisma.Decimal('9000000.00'),
+        status: BudgetStatus.APPROVED,
+        createdById: acct.id,
+        approvedById: bqt1.id,
+        approvedAt: new Date(),
+      },
+    });
+    createdBudgetIds.push(repBudMaint.id, repBudFac.id);
+
+    const repExpMaint1 = await prisma.expenseVoucher.create({
+      data: {
+        voucherNumber: `PC-${repTag}-RM1`,
+        expenseDate: new Date('2034-08-05T05:00:00.000Z'),
+        period: repPeriod,
+        category: 'maintenance',
+        description: 'Legacy lowercase paid maintenance',
+        amount: new Prisma.Decimal('1500000.00'),
+        status: ExpenseVoucherStatus.PAID,
+        createdById: acct.id,
+      },
+    });
+    const repExpMaint2 = await prisma.expenseVoucher.create({
+      data: {
+        voucherNumber: `PC-${repTag}-RM2`,
+        expenseDate: new Date('2034-08-06T05:00:00.000Z'),
+        period: repPeriod,
+        category: '\tMAINTENANCE\n',
+        description: 'Legacy tab/newline approved maintenance',
+        amount: new Prisma.Decimal('500000.00'),
+        status: ExpenseVoucherStatus.APPROVED,
+        createdById: acct.id,
+      },
+    });
+    const repExpFac1 = await prisma.expenseVoucher.create({
+      data: {
+        voucherNumber: `PC-${repTag}-RF1`,
+        expenseDate: new Date('2034-08-07T05:00:00.000Z'),
+        period: repPeriod,
+        category: 'Facility   Maintenance',
+        description: 'Legacy multi-space paid facility maintenance',
+        amount: new Prisma.Decimal('3200000.00'),
+        status: ExpenseVoucherStatus.PAID,
+        createdById: acct.id,
+      },
+    });
+    createdExpenseIds.push(repExpMaint1.id, repExpMaint2.id, repExpFac1.id);
+
+    const maintQueryForms = ['maintenance', 'MAINTENANCE', ' Maintenance ', '\tMaintenance\n'];
+    const maintRepResponses = await Promise.all(
+      maintQueryForms.map((qCat) =>
+        callApi('GET', `/reports/financial?period=${repPeriod}&category=${encodeURIComponent(qCat)}`, bqt1Tok)
+      )
+    );
+    const facQueryForms = ['Facility   Maintenance', 'FACILITY MAINTENANCE'];
+    const facRepResponses = await Promise.all(
+      facQueryForms.map((qCat) =>
+        callApi('GET', `/reports/financial?period=${repPeriod}&category=${encodeURIComponent(qCat)}`, bqt1Tok)
+      )
+    );
+    const maintOk = maintRepResponses.every((r) => {
+      const bva = (r.body?.data?.budgetVsActual || []).find((x: any) => x.budgetId === repBudMaint.id);
+      const hasFac = (r.body?.data?.budgetVsActual || []).some((x: any) => x.budgetId === repBudFac.id);
+      return (
+        r.status === 200 &&
+        r.body?.data?.appliedFilters?.category === 'MAINTENANCE' &&
+        r.body?.data?.summary?.paidExpenseTotal === '1500000.00' &&
+        r.body?.data?.summary?.committedExpenseTotal === '2000000.00' &&
+        bva?.committedExpense === '2000000.00' &&
+        bva?.paidExpense === '1500000.00' &&
+        !hasFac
+      );
+    });
+    const facOk = facRepResponses.every((r) => {
+      const bva = (r.body?.data?.budgetVsActual || []).find((x: any) => x.budgetId === repBudFac.id);
+      const hasMaint = (r.body?.data?.budgetVsActual || []).some((x: any) => x.budgetId === repBudMaint.id);
+      return (
+        r.status === 200 &&
+        r.body?.data?.appliedFilters?.category === 'FACILITY MAINTENANCE' &&
+        r.body?.data?.summary?.paidExpenseTotal === '3200000.00' &&
+        r.body?.data?.summary?.committedExpenseTotal === '3200000.00' &&
+        bva?.committedExpense === '3200000.00' &&
+        bva?.paidExpense === '3200000.00' &&
+        !hasMaint
+      );
+    });
+    assert(
+      maintOk && facOk,
+      'R4-4: GET /reports/financial filters & aggregates ExpenseVoucher + Budget identically across maintenance/MAINTENANCE/ Maintenance /Facility   Maintenance/FACILITY MAINTENANCE without cross-leakage',
+      `maintOk=${maintOk} facOk=${facOk} m0=${JSON.stringify(maintRepResponses[0]?.body?.data?.summary)} f0=${JSON.stringify(facRepResponses[0]?.body?.data?.summary)}`
     );
 
     // Case-insensitive duplicate budget blocked (409)

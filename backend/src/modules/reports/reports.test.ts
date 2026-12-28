@@ -239,6 +239,71 @@ async function run() {
   });
   assert(invRes.valuation.available === false, 'Inventory report honestly reports valuation.available=false');
 
+  // 1b. Canonical category filtering for financial reports (tabs, newlines, multi-space, mixed case)
+  const vCat1 = validateReportFilters({ category: '  Facility\t  Maintenance\n' }, undefined, { reportType: 'financial' });
+  const vCatBlank = validateReportFilters({ category: ' \t\n ' }, undefined, { reportType: 'financial' });
+  assert(
+    vCat1.isValid && vCat1.data.category === 'FACILITY MAINTENANCE' && vCatBlank.isValid && vCatBlank.data.category === null,
+    'Financial report filter collapses tabs/newlines/spaces, uppercases, and treats whitespace-only as null'
+  );
+
+  const capturedExpenseCats: any[] = [];
+  const capturedBudgetCats: any[] = [];
+  const catMockDb = {
+    buildingConfig: { findUnique: async () => ({ timezone: 'Asia/Ho_Chi_Minh' }) },
+    invoice: {
+      aggregate: async () => ({ _count: { id: 0 }, _sum: {} }),
+      groupBy: async () => [],
+    },
+    invoiceLineItem: { groupBy: async () => [] },
+    payment: { aggregate: async () => ({ _count: { id: 0 }, _sum: {} }), groupBy: async () => [], findMany: async () => [] },
+    paymentReversal: { aggregate: async () => ({ _count: { id: 0 }, _sum: {} }), groupBy: async () => [], findMany: async () => [] },
+    expenseVoucher: {
+      groupBy: async ({ where, by }: any) => {
+        if (by.includes('category')) capturedExpenseCats.push(where.category);
+        return where.category === 'MAINTENANCE'
+          ? [{ status: 'PAID', category: 'MAINTENANCE', _count: { id: 1 }, _sum: { amount: new Prisma.Decimal('200000') } }]
+          : where.category === 'FACILITY MAINTENANCE'
+            ? [{ status: 'PAID', category: 'FACILITY MAINTENANCE', _count: { id: 1 }, _sum: { amount: new Prisma.Decimal('350000') } }]
+            : [];
+      },
+    },
+    budget: {
+      findMany: async ({ where }: any) => {
+        capturedBudgetCats.push(where.category);
+        return where.category === 'MAINTENANCE'
+          ? [{ id: 1, fiscalYear: 2026, period: '2026-12', category: 'MAINTENANCE', allocatedAmount: new Prisma.Decimal('500000'), approvedAmount: new Prisma.Decimal('500000') }]
+          : where.category === 'FACILITY MAINTENANCE'
+            ? [{ id: 2, fiscalYear: 2026, period: '2026-12', category: 'FACILITY MAINTENANCE', allocatedAmount: new Prisma.Decimal('600000'), approvedAmount: new Prisma.Decimal('600000') }]
+            : [];
+      },
+    },
+  };
+  const maintVariants = ['maintenance', 'MAINTENANCE', ' Maintenance '];
+  const maintResults = await Promise.all(
+    maintVariants.map((cat) =>
+      getFinancialReport(validateReportFilters({ period: '2026-12', category: cat }).data, catMockDb)
+    )
+  );
+  const facVariants = ['Facility   Maintenance', 'FACILITY MAINTENANCE'];
+  const facResults = await Promise.all(
+    facVariants.map((cat) =>
+      getFinancialReport(validateReportFilters({ period: '2026-12', category: cat }).data, catMockDb)
+    )
+  );
+  assert(
+    capturedExpenseCats.slice(0, 3).every((c) => c === 'MAINTENANCE') &&
+      capturedBudgetCats.slice(0, 3).every((c) => c === 'MAINTENANCE') &&
+      maintResults.every((r) => r.appliedFilters.category === 'MAINTENANCE' && r.summary.paidExpenseTotal === '200000.00' && r.budgetVsActual[0]?.approvedBudget === '500000.00'),
+    'Financial report canonicalizes maintenance/MAINTENANCE/ Maintenance  in both ExpenseVoucher & Budget queries'
+  );
+  assert(
+    capturedExpenseCats.slice(3).every((c) => c === 'FACILITY MAINTENANCE') &&
+      capturedBudgetCats.slice(3).every((c) => c === 'FACILITY MAINTENANCE') &&
+      facResults.every((r) => r.appliedFilters.category === 'FACILITY MAINTENANCE' && r.summary.paidExpenseTotal === '350000.00' && r.budgetVsActual[0]?.approvedBudget === '600000.00'),
+    'Financial report canonicalizes Facility   Maintenance and FACILITY MAINTENANCE identically'
+  );
+
   // 8. RBAC endpoint isolation (mock DB principal sync for unit test)
   const origUserFindUnique = (prisma.user as any).findUnique;
   const mockUsers: Record<number, any> = {

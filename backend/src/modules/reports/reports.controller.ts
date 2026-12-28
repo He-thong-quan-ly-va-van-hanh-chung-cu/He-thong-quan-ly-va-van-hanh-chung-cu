@@ -48,8 +48,12 @@ router.use((req: Request, res: Response, next) => {
   return next();
 });
 
-function parseOr400(req: Request, res: Response) {
-  const parsed = validateReportFilters(req.query);
+function parseOr400(req: Request, res: Response, reportType?: ReportType) {
+  const parsed = validateReportFilters(
+    req.query,
+    undefined,
+    reportType ? { reportType } : undefined
+  );
   if (!parsed.isValid) {
     res.status(400).json({
       success: false,
@@ -62,7 +66,7 @@ function parseOr400(req: Request, res: Response) {
 }
 
 router.get('/financial', requirePermissions('reports.financial.view'), async (req: Request, res: Response) => {
-  const filters = parseOr400(req, res);
+  const filters = parseOr400(req, res, 'financial');
   if (!filters) return;
   try {
     const data = await getFinancialReport(filters);
@@ -172,7 +176,7 @@ router.post('/export', sensitiveActionRateLimiter, async (req: Request, res: Res
     });
   }
 
-  const parsed = validateReportFilters(req.body?.filters || {});
+  const parsed = validateReportFilters(req.body?.filters || {}, undefined, { reportType });
   if (!parsed.isValid) {
     return res.status(400).json({ success: false, data: null, message: parsed.errors.join(' ') });
   }

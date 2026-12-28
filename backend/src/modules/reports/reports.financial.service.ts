@@ -17,7 +17,7 @@ import defaultPrisma from '../../database/prisma';
 import { getOrCreateBuildingConfig } from '../settings/settings.service';
 import { hasRequestPermission } from '../../common/middleware/auth';
 import { ParsedReportFilters, periodBoundsUtc, serializeAppliedFilters } from './reports.validator';
-import { normalizeBudgetCategory } from '../finance/budget-scope.util';
+import { canonicalCategorySql, normalizeBudgetCategory } from '../finance/budget-scope.util';
 
 const ZERO = new Prisma.Decimal('0.00');
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -122,9 +122,39 @@ export async function getFinancialReport(
     ...(dateFilter ? { postedAt: dateFilter } : {}),
   };
 
+  const canonicalCategory = filters.category
+    ? normalizeBudgetCategory(filters.category) || null
+    : null;
+  const hasRawSql = typeof prisma.$queryRaw === 'function';
+
+  let expenseCategoryFilter: string | Prisma.StringFilter | undefined = canonicalCategory ?? undefined;
+  let budgetCategoryFilter: string | Prisma.StringFilter | undefined = canonicalCategory ?? undefined;
+  if (canonicalCategory && hasRawSql) {
+    const [rawExpCats, rawBudCats] = await Promise.all([
+      prisma.$queryRaw(Prisma.sql`
+        SELECT DISTINCT "category"
+        FROM "ExpenseVoucher"
+        WHERE ${canonicalCategorySql()} = ${canonicalCategory}
+      `),
+      prisma.$queryRaw(Prisma.sql`
+        SELECT DISTINCT "category"
+        FROM "Budget"
+        WHERE ${canonicalCategorySql()} = ${canonicalCategory}
+      `),
+    ]);
+    if (Array.isArray(rawExpCats) && rawExpCats.every((r: any) => typeof r?.category === 'string')) {
+      const vals = rawExpCats.map((r: any) => r.category as string);
+      expenseCategoryFilter = vals.length > 0 ? { in: vals } : canonicalCategory;
+    }
+    if (Array.isArray(rawBudCats) && rawBudCats.every((r: any) => typeof r?.category === 'string')) {
+      const vals = rawBudCats.map((r: any) => r.category as string);
+      budgetCategoryFilter = vals.length > 0 ? { in: vals } : canonicalCategory;
+    }
+  }
+
   const expenseWhere: Prisma.ExpenseVoucherWhereInput = {
     ...(periodFilter ? { period: periodFilter } : {}),
-    ...(filters.category ? { category: filters.category } : {}),
+    ...(expenseCategoryFilter !== undefined ? { category: expenseCategoryFilter } : {}),
     ...(filters.vendorId ? { vendorId: filters.vendorId } : {}),
   };
 
@@ -132,10 +162,9 @@ export async function getFinancialReport(
     status: BudgetStatus.APPROVED,
     ...(filters.year !== null ? { fiscalYear: filters.year } : {}),
     ...(periodFilter && typeof periodFilter === 'string' ? { period: { in: [periodFilter, 'ANNUAL'] } } : {}),
-    ...(filters.category ? { category: filters.category } : {}),
+    ...(budgetCategoryFilter !== undefined ? { category: budgetCategoryFilter } : {}),
   };
 
-  const hasRawSql = typeof prisma.$queryRaw === 'function';
   const monthlyPaymentConds: Prisma.Sql[] = [Prisma.sql`i."workflowStatus" = 'ISSUED'`];
   if (filters.roomId) monthlyPaymentConds.push(Prisma.sql`i."roomId" = ${filters.roomId}`);
   if (filters.from) monthlyPaymentConds.push(Prisma.sql`p."paidAt" >= ${filters.from}`);
@@ -476,7 +505,7 @@ export async function getFinancialReport(
     basis: filters.basis,
     snapshotAt: snapshotAt.toISOString(),
     timezone,
-    appliedFilters: serializeAppliedFilters(filters),
+    appliedFilters: serializeAppliedFilters({ ...filters, category: canonicalCategory }),
     definitions: {
       accrualBasis: 'Chỉ cộng hóa đơn có workflowStatus=ISSUED; loại bỏ DRAFT, PENDING_APPROVAL và VOIDED.',
       cashBasis: 'Dòng tiền thực thu = SUM(Payment.amount) - SUM(PaymentReversal.amount WHERE status=POSTED).',

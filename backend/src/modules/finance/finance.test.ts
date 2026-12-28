@@ -26,6 +26,8 @@ import {
   summarizeInvoiceLineItems,
 } from './finance.policy';
 import {
+  CANONICAL_CATEGORY_WHITESPACE_PATTERN,
+  canonicalCategorySql,
   evaluateUnbudgetedExpensePolicy,
   findBudgetByCanonicalScopeTx,
   getApprovedMonthlyPeriodsForAnnualScope,
@@ -277,7 +279,20 @@ async function runTests() {
   }
   assert(badTzThrew, 'assertValidIanaTimezone throws INVALID_TIMEZONE on bad zone');
 
-  // 11. Canonical category matching helpers (multi-space + mixed-case)
+  // 11. Canonical category matching helpers (tabs, newlines, NBSP, multi-space + mixed-case)
+  assert(normalizeBudgetCategory('\tUTILITIES') === 'UTILITIES', 'normalizeBudgetCategory strips leading tab');
+  assert(normalizeBudgetCategory('UTILITIES\n') === 'UTILITIES', 'normalizeBudgetCategory strips trailing newline');
+  assert(normalizeBudgetCategory('\r\n\t UTILITIES \t\n') === 'UTILITIES', 'normalizeBudgetCategory strips mixed ASCII whitespace');
+  assert(normalizeBudgetCategory('\u00A0UTILITIES\u00A0') === 'UTILITIES', 'normalizeBudgetCategory strips Unicode NBSP');
+  assert(normalizeBudgetCategory('Facility   Maintenance') === 'FACILITY MAINTENANCE', 'normalizeBudgetCategory collapses repeated spaces');
+  assert(normalizeBudgetCategory('Facility\t\n\u00A0Maintenance') === 'FACILITY MAINTENANCE', 'normalizeBudgetCategory collapses tabs/newlines/NBSP');
+  const canonSqlFrag = canonicalCategorySql();
+  assert(
+    canonSqlFrag.sql.includes('upper(btrim(regexp_replace(') &&
+      !canonSqlFrag.sql.includes('regexp_replace(btrim(') &&
+      canonSqlFrag.values.includes(CANONICAL_CATEGORY_WHITESPACE_PATTERN),
+    'canonicalCategorySql collapses before btrim and binds exact whitespace pattern'
+  );
   const canonTx = {
     budget: {
       findMany: async ({ where }: any) => [

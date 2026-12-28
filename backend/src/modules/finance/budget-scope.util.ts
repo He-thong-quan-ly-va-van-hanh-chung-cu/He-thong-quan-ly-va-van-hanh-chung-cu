@@ -10,13 +10,37 @@
 import { BudgetStatus, ExpenseVoucherStatus, Prisma } from '@prisma/client';
 
 /**
- * Chuẩn hóa khóa danh mục ngân sách/chi phí: trim, gộp khoảng trắng thừa, viết HOA.
- * Ví dụ: "  Maintenance  ", "maintenance", "MAINTENANCE" -> "MAINTENANCE".
+ * Exact locale-independent whitespace character class shared between TypeScript and PostgreSQL:
+ *   - ASCII whitespace: \t (U+0009), \n (U+000A), \v (U+000B), \f (U+000C), \r (U+000D), space (U+0020)
+ *   - Unicode whitespace: U+00A0, U+1680, U+2000..U+200A, U+2028, U+2029, U+202F, U+205F, U+3000, U+FEFF
+ *
+ * Equivalent PostgreSQL SQL expression (collapses FIRST, then trims leading/trailing spaces, then uppercases):
+ *   upper(btrim(regexp_replace("category", E'[[:space:]\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF]+', ' ', 'g')))
+ */
+export const CANONICAL_CATEGORY_WHITESPACE_PATTERN =
+  '[\u0009-\u000D \u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF]+';
+
+export const CANONICAL_CATEGORY_WHITESPACE_RE = new RegExp(
+  CANONICAL_CATEGORY_WHITESPACE_PATTERN,
+  'g'
+);
+
+/**
+ * Bound-parameter PostgreSQL canonical category expression (avoids JS/SQL backslash escaping drift).
+ */
+export function canonicalCategorySql(columnSql: Prisma.Sql = Prisma.sql`"category"`): Prisma.Sql {
+  return Prisma.sql`upper(btrim(regexp_replace(${columnSql}, ${CANONICAL_CATEGORY_WHITESPACE_PATTERN}, ' ', 'g')))`;
+}
+
+/**
+ * Chuẩn hóa khóa danh mục ngân sách/chi phí: gộp mọi chuỗi whitespace thành 1 dấu cách,
+ * loại bỏ whitespace đầu/cuối SAU khi gộp, rồi viết HOA.
+ * Ví dụ: "\tUtilities\n", "  utilities  ", "Facility   Maintenance" -> "UTILITIES", "FACILITY MAINTENANCE".
  */
 export function normalizeBudgetCategory(raw: unknown): string {
   return String(raw ?? '')
+    .replace(CANONICAL_CATEGORY_WHITESPACE_RE, ' ')
     .trim()
-    .replace(/\s+/g, ' ')
     .toUpperCase();
 }
 
@@ -125,7 +149,7 @@ export function buildAnnualExpensePeriodFilter(
 
 /**
  * Tính tổng ExpenseVoucher.amount bằng Decimal chính xác ở PostgreSQL theo danh mục chuẩn hóa
- * (upper(regexp_replace(btrim("category"), '\s+', ' ', 'g'))).
+ * qua canonicalCategorySql() (đồng nhất 100% với normalizeBudgetCategory).
  * Fallback sang Prisma aggregate chỉ khi môi trường unit mock không trả về cột `total`.
  */
 export async function sumExpensesByCanonicalCategoryTx(
@@ -152,7 +176,7 @@ export async function sumExpensesByCanonicalCategoryTx(
 
   if (typeof tx?.$queryRaw === 'function') {
     const conds: Prisma.Sql[] = [
-      Prisma.sql`upper(regexp_replace(btrim("category"), '\\s+', ' ', 'g')) = ${normalizedCategory}`,
+      Prisma.sql`${canonicalCategorySql()} = ${normalizedCategory}`,
       Prisma.sql`"status"::text IN (${Prisma.join(statuses.map((s) => String(s)))})`,
     ];
     if (excludeExpenseId !== undefined) {
