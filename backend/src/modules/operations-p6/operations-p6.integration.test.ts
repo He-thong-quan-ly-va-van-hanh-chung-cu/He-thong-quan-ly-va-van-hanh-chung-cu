@@ -21,6 +21,7 @@ import {
   AssetCategory,
   AssetLocationType,
   AssetStatus,
+  BudgetStatus,
   ContractReminderType,
   ContractStatus,
   ExpenseVoucherStatus,
@@ -39,6 +40,7 @@ import { getJwtSecret } from '../../common/middleware/auth';
 import { hashPassword } from '../../common/utils/security';
 import { resetAllRateLimiters } from '../../common/middleware/rate-limit';
 import { createTestSessionToken, ResourceTracker } from '../../test/integration-setup';
+import { dateToPeriod } from '../finance/finance.policy';
 
 export interface IntegrationTestResult {
   passed: number;
@@ -103,6 +105,7 @@ export async function runOperationsP6IntegrationTests(
 
   const RUN = `p6_${Date.now()}_${Math.floor(Math.random() * 10000)}`;
   const createdExpenseIds: number[] = [];
+  const createdBudgetIds: number[] = [];
   const createdNotifIds: number[] = [];
 
   try {
@@ -567,7 +570,23 @@ export async function runOperationsP6IntegrationTests(
     );
     assert(!leaked, 'P6-CTR-5: RESIDENT cannot see internal contract expiry notifications');
 
-    // Contract -> ExpenseVoucher -> Approve -> Pay workflow!
+    // Contract -> ExpenseVoucher -> Approve -> Pay workflow (seed realistic APPROVED budget for fail-closed policy)
+    const expPeriod = dateToPeriod(new Date());
+    const expBudget = await prisma.budget.create({
+      data: {
+        fiscalYear: Number(expPeriod.slice(0, 4)),
+        period: expPeriod,
+        category: 'MAINTENANCE',
+        allocatedAmount: new Prisma.Decimal('50000000.00'),
+        approvedAmount: new Prisma.Decimal('50000000.00'),
+        status: BudgetStatus.APPROVED,
+        createdById: acct.user.id,
+        approvedById: bqt.user.id,
+        approvedAt: new Date(),
+      },
+    });
+    createdBudgetIds.push(expBudget.id);
+
     const expCreate = await callApi({
       method: 'POST',
       path: '/finance/expenses',
@@ -619,6 +638,9 @@ export async function runOperationsP6IntegrationTests(
     try {
       if (createdExpenseIds.length > 0) {
         await prisma.expenseVoucher.deleteMany({ where: { id: { in: createdExpenseIds } } });
+      }
+      if (createdBudgetIds.length > 0) {
+        await prisma.budget.deleteMany({ where: { id: { in: createdBudgetIds } } });
       }
       if (createdNotifIds.length > 0) {
         for (const nid of createdNotifIds) tracker.trackNotification(nid);

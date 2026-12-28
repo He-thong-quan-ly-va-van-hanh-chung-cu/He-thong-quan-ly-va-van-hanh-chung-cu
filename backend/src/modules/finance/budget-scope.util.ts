@@ -1,13 +1,13 @@
 // =========================================================================
 // SHARED BUDGET SCOPE & CATEGORY NORMALIZATION HELPERS
-// One-Pass Final Hardening (Fixes 1 & 6):
 //   - Single source of truth for category normalization (trim + collapse spaces + uppercase)
+//   - Canonical budget & expense lookup/sum helpers handling un-migrated multi-space/case variants
 //   - Annual budget excludes ONLY months with APPROVED monthly budgets
 //     (DRAFT, PENDING_APPROVAL, REJECTED NEVER override ANNUAL)
-//   - Policy check for categories requiring an APPROVED budget before expense approval
+//   - Fail-closed default unbudgeted expense policy evaluator
 // =========================================================================
 
-import { BudgetStatus, Prisma } from '@prisma/client';
+import { BudgetStatus, ExpenseVoucherStatus, Prisma } from '@prisma/client';
 
 /**
  * Chuẩn hóa khóa danh mục ngân sách/chi phí: trim, gộp khoảng trắng thừa, viết HOA.
@@ -21,7 +21,55 @@ export function normalizeBudgetCategory(raw: unknown): string {
 }
 
 /**
- * Lấy danh sách các kỳ tháng (YYYY-MM) có ngân sách APPROVED cùng fiscalYear và category.
+ * Tìm Budget theo scope chuẩn hóa (collapse khoảng trắng + không phân biệt hoa thường),
+ * hoạt động chính xác cả với dữ liệu legacy chưa chạy migration chuẩn hóa.
+ */
+export async function findBudgetByCanonicalScopeTx(
+  tx: any,
+  params: {
+    fiscalYear: number;
+    period: string;
+    category: string;
+    status?: BudgetStatus;
+    select?: Record<string, boolean>;
+  }
+): Promise<any | null> {
+  const { fiscalYear, period, category, status, select } = params;
+  const normalizedCategory = normalizeBudgetCategory(category);
+  const where: Record<string, unknown> = { fiscalYear, period };
+  if (status) where.status = status;
+
+  if (typeof tx?.budget?.findMany === 'function') {
+    const query: Record<string, unknown> = { where };
+    if (select) {
+      query.select = { ...select, category: true };
+    }
+    const rows = await tx.budget.findMany(query);
+    if (!Array.isArray(rows)) return null;
+    for (const row of rows) {
+      if (row && (row.category === undefined || normalizeBudgetCategory(row.category) === normalizedCategory)) {
+        return row;
+      }
+    }
+    return null;
+  }
+
+  if (typeof tx?.budget?.findFirst === 'function') {
+    const query: Record<string, unknown> = {
+      where: {
+        ...where,
+        category: { equals: normalizedCategory, mode: 'insensitive' },
+      },
+    };
+    if (select) query.select = select;
+    return tx.budget.findFirst(query);
+  }
+
+  return null;
+}
+
+/**
+ * Lấy danh sách các kỳ tháng (YYYY-MM) có ngân sách APPROVED cùng fiscalYear và category (canonical).
  * TUYỆT ĐỐI chỉ lọc status === APPROVED; DRAFT, PENDING_APPROVAL, REJECTED không ghi đè ANNUAL.
  */
 export async function getApprovedMonthlyPeriodsForAnnualScope(
@@ -36,20 +84,22 @@ export async function getApprovedMonthlyPeriodsForAnnualScope(
   const rows = await tx.budget.findMany({
     where: {
       fiscalYear,
-      category: { equals: normalizedCategory, mode: 'insensitive' },
       status: BudgetStatus.APPROVED,
       period: { not: 'ANNUAL' },
     },
-    select: { period: true },
+    select: { period: true, category: true },
   });
   if (!Array.isArray(rows) || rows.length === 0) {
     return [];
   }
   const unique = new Set<string>();
   for (const r of rows) {
-    if (typeof r?.period === 'string' && r.period !== 'ANNUAL') {
-      unique.add(r.period);
+    if (typeof r?.period !== 'string' || r.period === 'ANNUAL') continue;
+    // Preserve compatibility with unit mocks returning only { period }, while strictly filtering real rows.
+    if (r.category !== undefined && normalizeBudgetCategory(r.category) !== normalizedCategory) {
+      continue;
     }
+    unique.add(r.period);
   }
   return Array.from(unique).sort();
 }
@@ -74,30 +124,145 @@ export function buildAnnualExpensePeriodFilter(
 }
 
 /**
- * Xác định danh mục có bắt buộc phải có ngân sách APPROVED theo BuildingConfig.approvalThresholds.
- * Hỗ trợ:
- *   - allowUnbudgetedExpenses: false => MỌI danh mục đều bắt buộc có ngân sách APPROVED
- *   - requireApprovedBudgetCategories: ['*', 'MAINTENANCE', ...] => danh sách danh mục bắt buộc
+ * Tính tổng ExpenseVoucher.amount bằng Decimal chính xác ở PostgreSQL theo danh mục chuẩn hóa
+ * (upper(regexp_replace(btrim("category"), '\s+', ' ', 'g'))).
+ * Fallback sang Prisma aggregate chỉ khi môi trường unit mock không trả về cột `total`.
+ */
+export async function sumExpensesByCanonicalCategoryTx(
+  tx: any,
+  params: {
+    category: string;
+    statuses: ExpenseVoucherStatus[];
+    period?: string;
+    fiscalYear?: number;
+    excludedMonthlyPeriods?: string[];
+    excludeExpenseId?: number;
+  }
+): Promise<Prisma.Decimal> {
+  const {
+    category,
+    statuses,
+    period,
+    fiscalYear,
+    excludedMonthlyPeriods = [],
+    excludeExpenseId,
+  } = params;
+  const normalizedCategory = normalizeBudgetCategory(category);
+  if (!statuses.length) return new Prisma.Decimal('0.00');
+
+  if (typeof tx?.$queryRaw === 'function') {
+    const conds: Prisma.Sql[] = [
+      Prisma.sql`upper(regexp_replace(btrim("category"), '\\s+', ' ', 'g')) = ${normalizedCategory}`,
+      Prisma.sql`"status"::text IN (${Prisma.join(statuses.map((s) => String(s)))})`,
+    ];
+    if (excludeExpenseId !== undefined) {
+      conds.push(Prisma.sql`"id" <> ${excludeExpenseId}`);
+    }
+    if (period !== undefined) {
+      conds.push(Prisma.sql`"period" = ${period}`);
+    } else if (fiscalYear !== undefined) {
+      conds.push(Prisma.sql`"period" LIKE ${`${fiscalYear}-%`}`);
+      if (excludedMonthlyPeriods.length > 0) {
+        conds.push(Prisma.sql`"period" NOT IN (${Prisma.join(excludedMonthlyPeriods)})`);
+      }
+    }
+
+    const rows = await tx.$queryRaw(Prisma.sql`
+      SELECT COALESCE(SUM("amount"), 0)::numeric(18,2)::text AS "total"
+      FROM "ExpenseVoucher"
+      WHERE ${Prisma.join(conds, ' AND ')}
+    `);
+    if (Array.isArray(rows) && rows.length > 0 && typeof rows[0]?.total === 'string') {
+      return new Prisma.Decimal(rows[0].total).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+    }
+  }
+
+  const periodFilter: Prisma.StringFilter | string | undefined =
+    period !== undefined
+      ? period
+      : fiscalYear !== undefined
+        ? buildAnnualExpensePeriodFilter(fiscalYear, excludedMonthlyPeriods)
+        : undefined;
+
+  const where: Prisma.ExpenseVoucherWhereInput = {
+    category: { equals: normalizedCategory, mode: 'insensitive' },
+    status: { in: statuses },
+    ...(excludeExpenseId !== undefined ? { id: { not: excludeExpenseId } } : {}),
+    ...(periodFilter !== undefined ? { period: periodFilter } : {}),
+  };
+
+  const agg = await tx.expenseVoucher.aggregate({
+    where,
+    _sum: { amount: true },
+  });
+  return new Prisma.Decimal(agg?._sum?.amount || 0).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+}
+
+export type UnbudgetedExpensePolicyResult =
+  | 'BLOCKED_REQUIRED_CATEGORY'
+  | 'BLOCKED_BY_DEFAULT'
+  | 'OPT_IN_OVERRIDE_REQUIRED'
+  | 'EXEMPT_BY_POLICY';
+
+/**
+ * Đánh giá chính sách chi phí chưa có ngân sách APPROVED (FAIL-CLOSED mặc định).
+ * Thứ tự ưu tiên:
+ *   1. requireApprovedBudgetCategories (gồm '*' hoặc category) -> BLOCKED_REQUIRED_CATEGORY
+ *   2. allowUnbudgetedExpenses === false hoặc thiếu cấu hình -> BLOCKED_BY_DEFAULT
+ *   3. unbudgetedAllowedCategories (khớp chính xác category, bỏ qua '*') -> EXEMPT_BY_POLICY
+ *   4. allowUnbudgetedExpenses === true -> OPT_IN_OVERRIDE_REQUIRED
+ *   5. Mặc định còn lại -> BLOCKED_BY_DEFAULT
+ */
+export function evaluateUnbudgetedExpensePolicy(
+  thresholds: Record<string, unknown> | null | undefined,
+  normalizedCategory: string
+): UnbudgetedExpensePolicyResult {
+  const targetCat = normalizeBudgetCategory(normalizedCategory);
+  if (thresholds && typeof thresholds === 'object') {
+    const requiredList = thresholds.requireApprovedBudgetCategories;
+    if (Array.isArray(requiredList)) {
+      for (const item of requiredList) {
+        if (typeof item !== 'string') continue;
+        const norm = normalizeBudgetCategory(item);
+        if (norm === '*' || norm === targetCat) {
+          return 'BLOCKED_REQUIRED_CATEGORY';
+        }
+      }
+    }
+  }
+
+  if (!thresholds || typeof thresholds !== 'object') {
+    return 'BLOCKED_BY_DEFAULT';
+  }
+
+  if (thresholds.allowUnbudgetedExpenses === false) {
+    return 'BLOCKED_BY_DEFAULT';
+  }
+
+  const exemptList = thresholds.unbudgetedAllowedCategories;
+  if (Array.isArray(exemptList)) {
+    for (const item of exemptList) {
+      if (typeof item !== 'string') continue;
+      const norm = normalizeBudgetCategory(item);
+      if (norm && norm !== '*' && norm === targetCat) {
+        return 'EXEMPT_BY_POLICY';
+      }
+    }
+  }
+
+  if (thresholds.allowUnbudgetedExpenses === true) {
+    return 'OPT_IN_OVERRIDE_REQUIRED';
+  }
+
+  return 'BLOCKED_BY_DEFAULT';
+}
+
+/**
+ * Wrapper tương thích ngược: mặc định fail-closed (chỉ false khi danh mục nằm trong unbudgetedAllowedCategories).
  */
 export function isCategoryBudgetRequired(
   thresholds: Record<string, unknown> | null | undefined,
   normalizedCategory: string
 ): boolean {
-  if (!thresholds || typeof thresholds !== 'object') {
-    return false;
-  }
-  if (thresholds.allowUnbudgetedExpenses === false) {
-    return true;
-  }
-  const list = thresholds.requireApprovedBudgetCategories;
-  if (Array.isArray(list)) {
-    for (const item of list) {
-      if (typeof item !== 'string') continue;
-      const norm = normalizeBudgetCategory(item);
-      if (norm === '*' || norm === normalizedCategory) {
-        return true;
-      }
-    }
-  }
-  return false;
+  return evaluateUnbudgetedExpensePolicy(thresholds, normalizedCategory) !== 'EXEMPT_BY_POLICY';
 }

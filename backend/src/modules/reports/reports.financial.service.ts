@@ -17,6 +17,7 @@ import defaultPrisma from '../../database/prisma';
 import { getOrCreateBuildingConfig } from '../settings/settings.service';
 import { hasRequestPermission } from '../../common/middleware/auth';
 import { ParsedReportFilters, periodBoundsUtc, serializeAppliedFilters } from './reports.validator';
+import { normalizeBudgetCategory } from '../finance/budget-scope.util';
 
 const ZERO = new Prisma.Decimal('0.00');
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -339,15 +340,16 @@ export async function getFinancialReport(
     source: useSummaryFallback ? 'INVOICE_SUMMARY_FALLBACK' : 'INVOICE_LINE_ITEMS',
   };
 
-  // Expense by category & Budget vs Actual
+  // Expense by category & Budget vs Actual (canonical category matching for legacy rows)
   const expCatMap = new Map<string, { approved: Prisma.Decimal; paid: Prisma.Decimal; count: number }>();
   for (const row of expenseByCategory || []) {
-    const entry = expCatMap.get(row.category) || { approved: ZERO, paid: ZERO, count: 0 };
+    const canonCat = normalizeBudgetCategory(row.category);
+    const entry = expCatMap.get(canonCat) || { approved: ZERO, paid: ZERO, count: 0 };
     const amt = toDec(row._sum?.amount);
     if (row.status === ExpenseVoucherStatus.PAID) entry.paid = entry.paid.plus(amt);
     else entry.approved = entry.approved.plus(amt);
     entry.count += row._count?.id || 0;
-    expCatMap.set(row.category, entry);
+    expCatMap.set(canonCat, entry);
   }
   const expenseCategories = Array.from(expCatMap.entries()).map(([category, v]) => ({
     category,
@@ -358,7 +360,8 @@ export async function getFinancialReport(
   }));
 
   const budgetVsActual = (budgets || []).map((b: any) => {
-    const match = expCatMap.get(b.category) || { approved: ZERO, paid: ZERO, count: 0 };
+    const canonCat = normalizeBudgetCategory(b.category);
+    const match = expCatMap.get(canonCat) || { approved: ZERO, paid: ZERO, count: 0 };
     const committed = match.approved.plus(match.paid);
     const approvedBudget = toDec(b.approvedAmount);
     const remaining = approvedBudget.minus(committed);
@@ -370,6 +373,7 @@ export async function getFinancialReport(
       fiscalYear: b.fiscalYear,
       period: b.period,
       category: b.category,
+      normalizedCategory: canonCat,
       allocatedAmount: fmt(toDec(b.allocatedAmount)),
       approvedBudget: fmt(approvedBudget),
       committedExpense: fmt(committed),

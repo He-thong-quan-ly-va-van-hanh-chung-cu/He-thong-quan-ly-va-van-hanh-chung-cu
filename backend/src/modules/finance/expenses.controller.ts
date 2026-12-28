@@ -68,8 +68,9 @@ router.get('/', requirePermissions('expenses.view'), async (req: Request, res: R
     if (typeof req.query.status === 'string' && VALID_STATUSES.has(req.query.status)) {
       where.status = req.query.status as ExpenseVoucherStatus;
     }
+    let categoryFilter: string | null = null;
     if (typeof req.query.category === 'string' && req.query.category.trim()) {
-      where.category = { equals: normalizeBudgetCategory(req.query.category), mode: 'insensitive' };
+      categoryFilter = normalizeBudgetCategory(req.query.category);
     }
     if (req.query.vendorId) {
       const vid = parsePositiveInt(req.query.vendorId);
@@ -80,7 +81,7 @@ router.get('/', requirePermissions('expenses.view'), async (req: Request, res: R
       if (cid) where.contractId = cid;
     }
 
-    const vouchers = await prisma.expenseVoucher.findMany({
+    const rawVouchers = await prisma.expenseVoucher.findMany({
       where,
       include: {
         createdBy: { select: { id: true, fullName: true, username: true } },
@@ -91,6 +92,9 @@ router.get('/', requirePermissions('expenses.view'), async (req: Request, res: R
       },
       orderBy: [{ expenseDate: 'desc' }, { id: 'desc' }],
     });
+    const vouchers = categoryFilter
+      ? rawVouchers.filter((v) => normalizeBudgetCategory(v.category) === categoryFilter)
+      : rawVouchers;
 
     return res.json({ success: true, data: vouchers, message: 'Lấy danh sách phiếu chi thành công.' });
   } catch (err: any) {
@@ -142,7 +146,7 @@ router.post('/', requirePermissions('expenses.create'), async (req: Request, res
     }
 
     const derivedExpensePeriod = dateToPeriod(expenseDate, buildingTz);
-    const isCrossPeriod = hasExpenseDateInput && hasPeriodInput && period !== derivedExpensePeriod;
+    const isCrossPeriod = period !== derivedExpensePeriod;
     const allowCrossPeriodPosting = req.body?.allowCrossPeriodPosting === true;
     const crossPeriodReason = typeof req.body?.crossPeriodReason === 'string' ? req.body.crossPeriodReason.trim() : '';
 
@@ -507,11 +511,15 @@ router.post('/:id/approve', requirePermissions('expenses.approve'), async (req: 
     const overBudgetReason =
       typeof req.body?.overBudgetReason === 'string'
         ? req.body.overBudgetReason
-        : typeof req.body?.unbudgetedReason === 'string'
-          ? req.body.unbudgetedReason
-          : typeof req.body?.reason === 'string'
-            ? req.body.reason
-            : null;
+        : typeof req.body?.reason === 'string'
+          ? req.body.reason
+          : null;
+    const unbudgetedReason =
+      typeof req.body?.unbudgetedReason === 'string'
+        ? req.body.unbudgetedReason
+        : typeof req.body?.reason === 'string'
+          ? req.body.reason
+          : null;
 
     const auditCtx = buildAuditContextFromRequest(req);
     const updated = await approveExpenseVoucher(
@@ -521,7 +529,8 @@ router.post('/:id/approve', requirePermissions('expenses.approve'), async (req: 
       auditCtx,
       prisma,
       overBudgetReason,
-      allowUnbudgeted
+      allowUnbudgeted,
+      unbudgetedReason
     );
 
     return res.json({ success: true, data: updated, message: 'Phê duyệt phiếu chi thành công.' });

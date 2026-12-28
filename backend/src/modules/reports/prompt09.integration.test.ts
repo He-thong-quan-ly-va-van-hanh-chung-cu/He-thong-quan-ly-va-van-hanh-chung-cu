@@ -114,6 +114,7 @@ export async function runPrompt09IntegrationTests(
   const createdPaymentIds: number[] = [];
   const createdInvoiceIds: number[] = [];
   const createdExpenseIds: number[] = [];
+  const createdBudgetIds: number[] = [];
   const createdInventoryIds: number[] = [];
   const createdTicketIds: number[] = [];
   const createdExportJobIds: number[] = [];
@@ -774,6 +775,22 @@ export async function runPrompt09IntegrationTests(
       `statuses=${[bqtInvW.statusCode, bqtPayW.statusCode, bqtStaffW.statusCode, bqtCfgW.statusCode, bqtTktW.statusCode].join(',')}`
     );
 
+    // Seed realistic APPROVED budget for MAINTENANCE in `period` (required by fail-closed default unbudgeted policy)
+    const p9Budget = await prisma.budget.create({
+      data: {
+        fiscalYear: Number(period.slice(0, 4)),
+        period,
+        category: 'MAINTENANCE',
+        allocatedAmount: new Prisma.Decimal('100000000.00'),
+        approvedAmount: new Prisma.Decimal('100000000.00'),
+        status: 'APPROVED',
+        createdById: accounting.user.id,
+        approvedById: bqt1.user.id,
+        approvedAt: new Date(),
+      },
+    });
+    createdBudgetIds.push(p9Budget.id);
+
     // Below-threshold ExpenseVoucher -> PENDING_APPROVAL -> ADMIN approves
     const expLow = await callApi({
       method: 'POST',
@@ -1162,6 +1179,9 @@ export async function runPrompt09IntegrationTests(
           where: { entityType: 'ExpenseVoucher', entityId: { in: createdExpenseIds.map(String) } },
         });
         await prisma.expenseVoucher.deleteMany({ where: { id: { in: createdExpenseIds } } });
+      }
+      if (createdBudgetIds.length > 0) {
+        await prisma.budget.deleteMany({ where: { id: { in: createdBudgetIds } } });
       }
       if (createdOverrideIds.length > 0) {
         await prisma.userPermissionOverride.deleteMany({ where: { id: { in: createdOverrideIds } } });

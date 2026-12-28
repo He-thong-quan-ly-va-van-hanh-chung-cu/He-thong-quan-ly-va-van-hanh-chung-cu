@@ -18,6 +18,7 @@ export const ALLOWED_APPROVAL_THRESHOLD_KEYS = new Set<string>([
   ...NUMERIC_APPROVAL_THRESHOLD_KEYS,
   'allowUnbudgetedExpenses',
   'requireApprovedBudgetCategories',
+  'unbudgetedAllowedCategories',
 ]);
 
 export const DEFAULT_APPROVAL_THRESHOLDS: Record<string, number> = {
@@ -358,18 +359,50 @@ export function validateBuildingConfigInput(raw: any): BuildingConfigValidationR
           }
           continue;
         }
+        if (k === 'unbudgetedAllowedCategories') {
+          if (val === null) {
+            if (!confirmDisable) {
+              errors.push('Xóa cấu hình unbudgetedAllowedCategories yêu cầu confirmDisableThresholds=true.');
+            } else {
+              cleanThresh[k] = null;
+            }
+          } else if (!Array.isArray(val) || val.length > 50) {
+            errors.push('unbudgetedAllowedCategories phải là mảng tối đa 50 danh mục.');
+          } else {
+            const normSet = new Set<string>();
+            let invalidItem = false;
+            for (const item of val) {
+              if (typeof item !== 'string' || !item.trim() || item.trim().length > 80) {
+                errors.push('Mỗi phần tử trong unbudgetedAllowedCategories phải là chuỗi 1–80 ký tự.');
+                invalidItem = true;
+                break;
+              }
+              const norm = item.trim().replace(/\s+/g, ' ').toUpperCase();
+              if (norm === '*') {
+                errors.push('unbudgetedAllowedCategories không được chứa ký tự đại diện "*". Dùng allowUnbudgetedExpenses=true nếu muốn bật opt-in toàn cục.');
+                invalidItem = true;
+                break;
+              }
+              normSet.add(norm);
+            }
+            if (!invalidItem) {
+              cleanThresh[k] = Array.from(normSet);
+            }
+          }
+          continue;
+        }
         if (val === null) {
           if (!confirmDisable) {
             errors.push(`Gỡ bỏ ngưỡng phê duyệt ${k} yêu cầu confirmDisableThresholds=true.`);
           } else {
             cleanThresh[k] = null;
           }
-        } else if (val === undefined || val === '') {
-          errors.push(`Ngưỡng phê duyệt ${k} không được để chuỗi rỗng.`);
+        } else if (val === undefined || val === '' || typeof val === 'boolean') {
+          errors.push(`Ngưỡng phê duyệt ${k} phải là số > 0 (không chấp nhận rỗng hoặc boolean).`);
         } else {
           const v = Number(val);
-          if (!Number.isFinite(v) || v < 0) {
-            errors.push(`Ngưỡng phê duyệt ${k} phải >= 0.`);
+          if (!Number.isFinite(v) || v <= 0) {
+            errors.push(`Ngưỡng phê duyệt ${k} phải > 0 (nếu muốn gỡ bỏ ngưỡng, truyền null kèm confirmDisableThresholds=true).`);
           } else {
             cleanThresh[k] = Math.round(v);
           }

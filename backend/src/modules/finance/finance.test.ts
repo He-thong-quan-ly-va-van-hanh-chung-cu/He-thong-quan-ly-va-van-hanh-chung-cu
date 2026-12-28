@@ -14,14 +14,26 @@ import {
 import {
   assertMakerChecker,
   assertPeriodOpen,
+  assertValidIanaTimezone,
   dateToPeriod,
+  defaultDateForPeriod,
   deriveInvoicePaymentStatus,
+  isValidIanaTimezone,
   isValidPeriod,
   parseStrictDecimal,
+  resolveApprovalThreshold,
   roundVndHalfUp,
   summarizeInvoiceLineItems,
 } from './finance.policy';
-import { normalizeBudgetCategory, isCategoryBudgetRequired } from './budget-scope.util';
+import {
+  evaluateUnbudgetedExpensePolicy,
+  findBudgetByCanonicalScopeTx,
+  getApprovedMonthlyPeriodsForAnnualScope,
+  isCategoryBudgetRequired,
+  normalizeBudgetCategory,
+  sumExpensesByCanonicalCategoryTx,
+} from './budget-scope.util';
+import { validateBuildingConfigInput } from '../settings/settings.service';
 import { verifyUtilityReadingMediaOwnership } from '../media/services/media-permission.service';
 
 let passCount = 0;
@@ -198,12 +210,89 @@ async function runTests() {
   assert(dateToPeriod(new Date('2026-12-31T17:30:00.000Z')) === '2027-01', 'dateToPeriod: 00:30 ICT Jan 1 -> 2027-01');
   assert(dateToPeriod(new Date('2026-04-30T17:30:00.000Z'), 'UTC') === '2026-04', 'dateToPeriod: explicit UTC keeps 2026-04');
 
-  // 8. Category normalization & budget policy (Fix 6)
+  // 8. Category normalization & fail-closed budget policy
   assert(normalizeBudgetCategory('  Maintenance  ') === 'MAINTENANCE', 'normalizeBudgetCategory trims & uppercases');
   assert(normalizeBudgetCategory('utilities   power') === 'UTILITIES POWER', 'normalizeBudgetCategory collapses spaces');
   assert(isCategoryBudgetRequired({ allowUnbudgetedExpenses: false }, 'ANYTHING') === true, 'allowUnbudgetedExpenses=false requires budget for all');
   assert(isCategoryBudgetRequired({ requireApprovedBudgetCategories: ['maintenance'] }, 'MAINTENANCE') === true, 'requireApprovedBudgetCategories matches case-insensitively');
-  assert(isCategoryBudgetRequired({ requireApprovedBudgetCategories: ['SECURITY'] }, 'MAINTENANCE') === false, 'unlisted category not blocked when allowUnbudgetedExpenses unset');
+  assert(isCategoryBudgetRequired({ requireApprovedBudgetCategories: ['SECURITY'] }, 'MAINTENANCE') === true, 'unlisted category is fail-closed when allowUnbudgetedExpenses unset');
+  assert(evaluateUnbudgetedExpensePolicy(undefined, 'MAINTENANCE') === 'BLOCKED_BY_DEFAULT', 'missing config blocks unbudgeted by default');
+  assert(evaluateUnbudgetedExpensePolicy({ allowUnbudgetedExpenses: false }, 'MAINTENANCE') === 'BLOCKED_BY_DEFAULT', 'explicit false blocks unbudgeted');
+  assert(evaluateUnbudgetedExpensePolicy({ allowUnbudgetedExpenses: true, requireApprovedBudgetCategories: ['maintenance'] }, 'MAINTENANCE') === 'BLOCKED_REQUIRED_CATEGORY', 'requireApprovedBudgetCategories overrides allowUnbudgetedExpenses=true');
+  assert(evaluateUnbudgetedExpensePolicy({ allowUnbudgetedExpenses: true }, 'MAINTENANCE') === 'OPT_IN_OVERRIDE_REQUIRED', 'allowUnbudgetedExpenses=true requires opt-in override');
+  assert(evaluateUnbudgetedExpensePolicy({ unbudgetedAllowedCategories: ['  petty   cash  '] }, 'PETTY CASH') === 'EXEMPT_BY_POLICY', 'unbudgetedAllowedCategories matches normalized category');
+  assert(evaluateUnbudgetedExpensePolicy({ unbudgetedAllowedCategories: ['*'] }, 'MAINTENANCE') === 'BLOCKED_BY_DEFAULT', 'unbudgetedAllowedCategories ignores wildcard *');
+
+  // 9. Unified approvalThreshold validation & resolver (reject 0 on write, legacy 0 stays Decimal(0))
+  for (const key of ['expenseAdminMax', 'requireBqtAbove', 'invoiceBqtAbove', 'adjustmentBqtAbove', 'reversalBqtAbove'] as const) {
+    assert(!validateBuildingConfigInput({ approvalThresholds: { [key]: 0 } }).isValid, `validateBuildingConfigInput rejects ${key}=0`);
+    assert(!validateBuildingConfigInput({ approvalThresholds: { [key]: true } }).isValid, `validateBuildingConfigInput rejects boolean for ${key}`);
+    assert(!validateBuildingConfigInput({ approvalThresholds: { [key]: null } }).isValid, `validateBuildingConfigInput rejects ${key}=null without confirm`);
+    assert(validateBuildingConfigInput({ approvalThresholds: { [key]: null }, confirmDisableThresholds: true }).isValid, `validateBuildingConfigInput allows ${key}=null with confirmDisableThresholds=true`);
+    assert(validateBuildingConfigInput({ approvalThresholds: { [key]: 1000000 } }).isValid, `validateBuildingConfigInput accepts positive ${key}`);
+  }
+  assert(!validateBuildingConfigInput({ approvalThresholds: { unbudgetedAllowedCategories: ['*'] } }).isValid, 'rejects wildcard * in unbudgetedAllowedCategories');
+  const legacyZeroThresh = resolveApprovalThreshold({ expenseAdminMax: 0, requireBqtAbove: 20000000 }, 'expenseAdminMax');
+  assert(legacyZeroThresh !== null && legacyZeroThresh.eq(0), 'resolveApprovalThreshold keeps legacy 0 as Decimal(0) (never null)');
+  const fallbackThresh = resolveApprovalThreshold({ requireBqtAbove: 15000000 }, 'expenseAdminMax');
+  assert(fallbackThresh !== null && fallbackThresh.eq(15000000), 'resolveApprovalThreshold falls back to requireBqtAbove when key deleted');
+  assert(resolveApprovalThreshold({}, 'expenseAdminMax') === null, 'resolveApprovalThreshold returns null when both key and fallback absent');
+
+  let legacyZeroBlocked = false;
+  try {
+    await assertMakerChecker({
+      createdById: 10,
+      approverUser: { id: 20, role: Role.ADMIN, permissions: ['expenses.approve'] } as any,
+      amount: new Prisma.Decimal('1'),
+      thresholdKey: 'expenseAdminMax',
+      entityLabel: 'phiếu chi LEGACY0',
+      dbClient: { buildingConfig: { findUnique: async () => ({ approvalThresholds: { expenseAdminMax: 0, requireBqtAbove: 20000000 } }) } },
+    });
+  } catch (err: any) {
+    legacyZeroBlocked = String(err.message).startsWith('THRESHOLD_APPROVAL_REQUIRED:');
+  }
+  assert(legacyZeroBlocked, 'assertMakerChecker enforces legacy DB threshold 0 for positive amount (1 VND)');
+
+  // 10. Real IANA timezone defaultDateForPeriod convergence (incl. DST, Jan/Dec, leap years, invalid tz)
+  const testTimezones = ['Asia/Ho_Chi_Minh', 'UTC', 'America/Los_Angeles', 'America/New_York', 'Pacific/Kiritimati', 'Pacific/Niue'];
+  const testPeriods = ['2026-01', '2026-03', '2026-11', '2026-12', '2024-02', '2028-02'];
+  let allTzOk = true;
+  for (const tz of testTimezones) {
+    for (const p of testPeriods) {
+      const d = defaultDateForPeriod(p, tz);
+      if (dateToPeriod(d, tz) !== p) {
+        allTzOk = false;
+        assert(false, `defaultDateForPeriod(${p}, ${tz}) self-check failed -> ${d.toISOString()} => ${dateToPeriod(d, tz)}`);
+      }
+    }
+  }
+  assert(allTzOk, 'defaultDateForPeriod matches period across all IANA/DST/Jan/Dec/leap-year combinations');
+  assert(defaultDateForPeriod('2026-01', 'America/Los_Angeles').toISOString() === '2026-01-01T20:00:00.000Z', 'America/Los_Angeles 2026-01 resolves to 12:00 PST (20:00Z, not 05:00Z)');
+  assert(!isValidIanaTimezone('Invalid/Not_A_Zone'), 'isValidIanaTimezone rejects invalid timezone');
+  let badTzThrew = false;
+  try {
+    assertValidIanaTimezone('Invalid/Not_A_Zone');
+  } catch (err: any) {
+    badTzThrew = String(err.message).startsWith('INVALID_TIMEZONE:');
+  }
+  assert(badTzThrew, 'assertValidIanaTimezone throws INVALID_TIMEZONE on bad zone');
+
+  // 11. Canonical category matching helpers (multi-space + mixed-case)
+  const canonTx = {
+    budget: {
+      findMany: async ({ where }: any) => [
+        { id: 1, fiscalYear: where.fiscalYear, period: '2026-04', category: '  facility   maint  ', status: 'APPROVED' },
+        { id: 2, fiscalYear: where.fiscalYear, period: '2026-05', category: 'OTHER', status: 'APPROVED' },
+      ],
+    },
+    $queryRaw: async () => [{ total: '123456.78' }],
+  };
+  const foundCanon = await findBudgetByCanonicalScopeTx(canonTx, { fiscalYear: 2026, period: '2026-04', category: 'Facility Maint' });
+  assert(foundCanon?.id === 1, 'findBudgetByCanonicalScopeTx matches multi-space/case legacy category');
+  const exclPeriods = await getApprovedMonthlyPeriodsForAnnualScope(canonTx, 2026, 'FACILITY MAINT');
+  assert(exclPeriods.length === 1 && exclPeriods[0] === '2026-04', 'getApprovedMonthlyPeriodsForAnnualScope filters canonically');
+  const rawSum = await sumExpensesByCanonicalCategoryTx(canonTx, { category: '  facility  maint ', statuses: ['APPROVED' as any], period: '2026-04' });
+  assert(rawSum.eq(new Prisma.Decimal('123456.78')), 'sumExpensesByCanonicalCategoryTx parses exact Decimal total');
 
   console.log(`\n======================================================`);
   console.log(`📊 TỔNG KẾT FINANCE UNIT TEST: ${passCount} ĐẠT | ${failCount} THẤT BẠI`);

@@ -19,9 +19,9 @@ import { hasRequestPermission } from '../../common/middleware/auth';
 import { writeAuditLog } from '../audit/audit.service';
 import { lockBudgetScopeTx } from './expense-approval.service';
 import {
-  buildAnnualExpensePeriodFilter,
   getApprovedMonthlyPeriodsForAnnualScope,
   normalizeBudgetCategory,
+  sumExpensesByCanonicalCategoryTx,
 } from './budget-scope.util';
 import {
   assertMakerChecker,
@@ -119,7 +119,6 @@ export async function approveBudget(input: ApproveBudgetInput) {
 
     // 5. Tính tổng chi phí đã cam kết (APPROVED + PAID) bằng PostgreSQL Decimal aggregate sau khi giữ khóa
     // Nếu là ANNUAL, loại trừ các tháng đã có ngân sách tháng APPROVED (không loại DRAFT/PENDING/REJECTED).
-    let periodFilter: Prisma.StringFilter | string = existing.period;
     let excludedMonthlyPeriods: string[] = [];
     if (existing.period === 'ANNUAL') {
       excludedMonthlyPeriods = await getApprovedMonthlyPeriodsForAnnualScope(
@@ -127,22 +126,15 @@ export async function approveBudget(input: ApproveBudgetInput) {
         existing.fiscalYear,
         currentCategoryKey
       );
-      periodFilter = buildAnnualExpensePeriodFilter(existing.fiscalYear, excludedMonthlyPeriods);
     }
 
-    const committedAgg = await tx.expenseVoucher.aggregate({
-      where: {
-        category: { equals: currentCategoryKey, mode: 'insensitive' },
-        period: periodFilter,
-        status: { in: [ExpenseVoucherStatus.APPROVED, ExpenseVoucherStatus.PAID] },
-      },
-      _sum: { amount: true },
+    const committedAmount = await sumExpensesByCanonicalCategoryTx(tx, {
+      category: currentCategoryKey,
+      statuses: [ExpenseVoucherStatus.APPROVED, ExpenseVoucherStatus.PAID],
+      ...(existing.period === 'ANNUAL'
+        ? { fiscalYear: existing.fiscalYear, excludedMonthlyPeriods }
+        : { period: existing.period }),
     });
-
-    const committedAmount = new Prisma.Decimal(committedAgg._sum.amount || 0).toDecimalPlaces(
-      2,
-      Prisma.Decimal.ROUND_HALF_UP
-    );
 
     // 6. Kiểm tra hạn mức & quyền override khi chi phí đã cam kết vượt hạn mức phê duyệt
     let overBudgetAudit: Record<string, unknown> | null = null;

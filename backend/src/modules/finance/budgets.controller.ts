@@ -24,9 +24,10 @@ import { parsePositiveInt } from '../../common/utils/validation';
 import { buildAuditContextFromRequest, writeAuditLog } from '../audit/audit.service';
 import { approveBudget } from './budget-approval.service';
 import {
-  buildAnnualExpensePeriodFilter,
+  findBudgetByCanonicalScopeTx,
   getApprovedMonthlyPeriodsForAnnualScope,
   normalizeBudgetCategory,
+  sumExpensesByCanonicalCategoryTx,
 } from './budget-scope.util';
 import {
   isValidPeriod,
@@ -69,7 +70,6 @@ router.get('/', requirePermissions('budgets.view'), async (req: Request, res: Re
     const enriched = await Promise.all(
       budgets.map(async (b) => {
         const normalizedCategory = normalizeBudgetCategory(b.category);
-        let periodFilter: Prisma.StringFilter | string = b.period;
         let excludedMonthlyPeriods: string[] = [];
         if (b.period === 'ANNUAL') {
           excludedMonthlyPeriods = await getApprovedMonthlyPeriodsForAnnualScope(
@@ -77,25 +77,23 @@ router.get('/', requirePermissions('budgets.view'), async (req: Request, res: Re
             b.fiscalYear,
             normalizedCategory
           );
-          periodFilter = buildAnnualExpensePeriodFilter(b.fiscalYear, excludedMonthlyPeriods);
         }
 
-        const [committedAgg, paidAgg] = await Promise.all([
-          prisma.expenseVoucher.aggregate({
-            where: {
-              category: { equals: normalizedCategory, mode: 'insensitive' },
-              period: periodFilter,
-              status: { in: [ExpenseVoucherStatus.APPROVED, ExpenseVoucherStatus.PAID] },
-            },
-            _sum: { amount: true },
+        const scopeParams =
+          b.period === 'ANNUAL'
+            ? { fiscalYear: b.fiscalYear, excludedMonthlyPeriods }
+            : { period: b.period };
+
+        const [committed, actual] = await Promise.all([
+          sumExpensesByCanonicalCategoryTx(prisma, {
+            category: normalizedCategory,
+            statuses: [ExpenseVoucherStatus.APPROVED, ExpenseVoucherStatus.PAID],
+            ...scopeParams,
           }),
-          prisma.expenseVoucher.aggregate({
-            where: {
-              category: { equals: normalizedCategory, mode: 'insensitive' },
-              period: periodFilter,
-              status: ExpenseVoucherStatus.PAID,
-            },
-            _sum: { amount: true },
+          sumExpensesByCanonicalCategoryTx(prisma, {
+            category: normalizedCategory,
+            statuses: [ExpenseVoucherStatus.PAID],
+            ...scopeParams,
           }),
         ]);
 
@@ -103,8 +101,6 @@ router.get('/', requirePermissions('budgets.view'), async (req: Request, res: Re
           b.status === BudgetStatus.APPROVED
             ? new Prisma.Decimal(b.approvedAmount)
             : new Prisma.Decimal(b.allocatedAmount);
-        const committed = new Prisma.Decimal(committedAgg._sum.amount || 0);
-        const actual = new Prisma.Decimal(paidAgg._sum.amount || 0);
         const remaining = baseAmount.minus(committed).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
         const utilizationPercent = baseAmount.gt(0)
           ? Number(committed.dividedBy(baseAmount).times(100).toDecimalPlaces(2))
@@ -157,12 +153,10 @@ router.post('/', requirePermissions('budgets.manage'), async (req: Request, res:
 
     const auditCtx = buildAuditContextFromRequest(req);
     const created = await prisma.$transaction(async (tx) => {
-      const dup = await tx.budget.findFirst({
-        where: {
-          fiscalYear,
-          period,
-          category: { equals: category, mode: 'insensitive' },
-        },
+      const dup = await findBudgetByCanonicalScopeTx(tx, {
+        fiscalYear,
+        period,
+        category,
         select: { id: true },
       });
       if (dup) throw new Error('DUPLICATE: Ngân sách cho năm, kỳ và danh mục này đã tồn tại.');

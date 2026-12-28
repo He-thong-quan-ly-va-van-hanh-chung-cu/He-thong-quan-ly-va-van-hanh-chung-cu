@@ -6,6 +6,7 @@ import { ExpenseVoucherStatus, Prisma, Role } from '@prisma/client';
 import {
   approveExpenseVoucher,
   rejectExpenseVoucher,
+  resolveServerExpenseBqtThreshold,
   submitExpenseVoucher,
 } from '../finance/expense-approval.service';
 import { sanitizeAuditEntryForBqt } from './bqt.service';
@@ -253,6 +254,118 @@ async function run() {
     );
     expect(row.status === ExpenseVoucherStatus.APPROVED, 'voucher must be APPROVED');
     expect(audits[0]?.afterData?.overBudgetOverride === undefined, 'must NOT mark override when within budget');
+  });
+
+  await test('Legacy DB threshold 0 stays active in BOTH submit routing and Maker-Checker approve', async () => {
+    const row: any = {
+      id: 70,
+      voucherNumber: 'PC-202612-LZ0',
+      period: '2026-12',
+      category: 'MAINTENANCE',
+      amount: new Prisma.Decimal('1.00'),
+      status: ExpenseVoucherStatus.DRAFT,
+      createdById: 10,
+    };
+    const db: any = {
+      $queryRaw: async () => [{ id: 70 }],
+      $transaction: async (cb: any) => cb(db),
+      buildingConfig: {
+        findUnique: async () => ({ approvalThresholds: { expenseAdminMax: 0, requireBqtAbove: 20000000 } }),
+      },
+      accountingPeriod: { findUnique: async () => null },
+      budget: {
+        findMany: async () => [
+          { id: 7, fiscalYear: 2026, period: '2026-12', category: 'MAINTENANCE', status: 'APPROVED', approvedAmount: new Prisma.Decimal('1000000.00') },
+        ],
+      },
+      expenseVoucher: {
+        findUnique: async () => ({ ...row }),
+        aggregate: async () => ({ _sum: { amount: 0 } }),
+        update: async ({ data }: any) => {
+          Object.assign(row, data);
+          return { ...row };
+        },
+      },
+      auditLog: { create: async ({ data }: any) => ({ id: 1, ...data }) },
+      notification: { create: async () => ({ id: 1 }) },
+    };
+
+    const resolved = await resolveServerExpenseBqtThreshold(db);
+    expect(resolved !== null && resolved.eq(0), 'resolveServerExpenseBqtThreshold returns Decimal(0)');
+    const sub = await submitExpenseVoucher(70, { id: 10, role: Role.STAFF, permissions: ['expenses.create'] } as any, { actorUserId: 10 }, db);
+    expect(sub.requiresBqtApproval && row.status === ExpenseVoucherStatus.PENDING_BQT_APPROVAL, '1 VND routes to PENDING_BQT_APPROVAL when threshold is 0');
+    let blocked = '';
+    try {
+      await approveExpenseVoucher(70, { id: 99, role: Role.ADMIN, permissions: ['expenses.approve'] } as any, false, {}, db);
+    } catch (e: any) {
+      blocked = String(e?.message || '');
+    }
+    expect(blocked.startsWith('THRESHOLD_APPROVAL_REQUIRED:'), `expected THRESHOLD_APPROVAL_REQUIRED, got ${blocked}`);
+  });
+
+  await test('Unbudgeted policy: default fails closed; opt-in requires allowUnbudgeted (NOT allowOverBudget) + budgets.approve + reason + CRITICAL audit', async () => {
+    const mkUnbudDb = (approvalThresholds: Record<string, unknown>) => {
+      const row: any = {
+        id: 80,
+        voucherNumber: 'PC-202612-UB1',
+        period: '2026-12',
+        category: 'PETTY_TEST',
+        amount: new Prisma.Decimal('500000.00'),
+        status: ExpenseVoucherStatus.PENDING_APPROVAL,
+        createdById: 10,
+      };
+      const audits: any[] = [];
+      const db: any = {
+        $queryRaw: async () => [{ id: 80 }],
+        $transaction: async (cb: any) => cb(db),
+        buildingConfig: { findUnique: async () => ({ approvalThresholds }) },
+        accountingPeriod: { findUnique: async () => null },
+        budget: { findMany: async () => [] },
+        expenseVoucher: {
+          findUnique: async () => ({ ...row }),
+          update: async ({ data }: any) => {
+            Object.assign(row, data);
+            return { ...row };
+          },
+        },
+        auditLog: { create: async ({ data }: any) => { audits.push(data); return { id: audits.length, ...data }; } },
+        notification: { create: async () => ({ id: 1 }) },
+      };
+      return { db, row, audits };
+    };
+
+    // Default (no allowUnbudgetedExpenses) blocks even if allowUnbudgeted=true and allowOverBudget=true
+    const d1 = mkUnbudDb({ expenseAdminMax: 5000000 });
+    let err1 = '';
+    try {
+      await approveExpenseVoucher(80, { id: 20, role: Role.BQT, permissions: ['expenses.approve', 'budgets.approve'] } as any, true, {}, d1.db, 'valid reason', true, 'valid reason');
+    } catch (e: any) { err1 = String(e?.message || ''); }
+    expect(err1.startsWith('BUDGET_REQUIRED:'), `default must fail closed, got ${err1}`);
+
+    // Opt-in allowUnbudgetedExpenses=true still rejects allowOverBudget=true alone
+    const d2 = mkUnbudDb({ expenseAdminMax: 5000000, allowUnbudgetedExpenses: true });
+    let err2 = '';
+    try {
+      await approveExpenseVoucher(80, { id: 20, role: Role.BQT, permissions: ['expenses.approve', 'budgets.approve'] } as any, true, {}, d2.db, 'over budget reason only', false, null);
+    } catch (e: any) { err2 = String(e?.message || ''); }
+    expect(err2.startsWith('BUDGET_REQUIRED:'), `allowOverBudget must NOT bypass unbudgeted policy, got ${err2}`);
+
+    // Opt-in requires budgets.approve
+    let err3 = '';
+    try {
+      await approveExpenseVoucher(80, { id: 20, role: Role.STAFF, permissions: ['expenses.approve'] } as any, false, {}, d2.db, null, true, 'valid reason here');
+    } catch (e: any) { err3 = String(e?.message || ''); }
+    expect(err3.startsWith('BUDGET_OVERRIDE_FORBIDDEN:'), `expected BUDGET_OVERRIDE_FORBIDDEN, got ${err3}`);
+
+    // Opt-in succeeds with allowUnbudgeted=true + budgets.approve + unbudgetedReason -> CRITICAL audit
+    await approveExpenseVoucher(80, { id: 20, role: Role.BQT, permissions: ['expenses.approve', 'budgets.approve'] } as any, false, {}, d2.db, null, true, 'Chi phi khan cap duyet ngoai');
+    expect(d2.row.status === ExpenseVoucherStatus.APPROVED, 'opt-in override must approve');
+    expect(d2.audits[0]?.severity === 'CRITICAL' && d2.audits[0]?.afterData?.budgetState === 'NO_APPROVED_BUDGET', 'must log CRITICAL NO_APPROVED_BUDGET audit');
+
+    // Explicit unbudgetedAllowedCategories succeeds cleanly with EXEMPT_BY_POLICY
+    const d3 = mkUnbudDb({ expenseAdminMax: 5000000, unbudgetedAllowedCategories: ['petty_test'] });
+    await approveExpenseVoucher(80, { id: 20, role: Role.STAFF, permissions: ['expenses.approve'] } as any, false, {}, d3.db, null, false, null);
+    expect(d3.row.status === ExpenseVoucherStatus.APPROVED && d3.audits[0]?.afterData?.budgetState === 'EXEMPT_BY_POLICY', 'exempt category approves cleanly');
   });
 
   console.log(`\n📊 BQT UNIT TESTS: ${passed} PASS | ${failed} FAIL\n`);

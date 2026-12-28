@@ -21,6 +21,73 @@ export const MAX_QUANTITY_10_2 = new Prisma.Decimal('99999999.99');
 export const PERIOD_REGEX = /^\d{4}-(0[1-9]|1[0-2])$/;
 export const DEFAULT_BUILDING_TIMEZONE = 'Asia/Ho_Chi_Minh';
 
+export type ApprovalThresholdKey =
+  | 'expenseAdminMax'
+  | 'requireBqtAbove'
+  | 'invoiceBqtAbove'
+  | 'adjustmentBqtAbove'
+  | 'reversalBqtAbove';
+
+function parseThresholdDecimal(raw: unknown): Prisma.Decimal | null {
+  if (raw === undefined || raw === null || raw === '' || typeof raw === 'boolean') {
+    return null;
+  }
+  const num = Number(raw);
+  if (!Number.isFinite(num) || num < 0) {
+    return null;
+  }
+  // IMPORTANT: legacy DB value 0 stays Decimal(0) (active threshold for any amount > 0), NEVER null.
+  return new Prisma.Decimal(num);
+}
+
+/**
+ * Single shared resolver for approval thresholds used by BOTH submit routing and Maker-Checker.
+ * - Explicit thresholdKey wins when present and non-null/non-empty.
+ * - Otherwise falls back to requireBqtAbove when present and non-null/non-empty.
+ * - Legacy value 0 resolves to Decimal(0), never silently disabled to null.
+ */
+export function resolveApprovalThreshold(
+  thresholds: Record<string, unknown> | null | undefined,
+  thresholdKey: ApprovalThresholdKey
+): Prisma.Decimal | null {
+  if (!thresholds || typeof thresholds !== 'object') {
+    return null;
+  }
+  const hasOwn = (k: string) => Object.prototype.hasOwnProperty.call(thresholds, k);
+  if (hasOwn(thresholdKey)) {
+    const val = thresholds[thresholdKey];
+    if (val !== undefined && val !== null && val !== '') {
+      return parseThresholdDecimal(val);
+    }
+  }
+  if (thresholdKey !== 'requireBqtAbove' && hasOwn('requireBqtAbove')) {
+    const fallbackVal = thresholds.requireBqtAbove;
+    if (fallbackVal !== undefined && fallbackVal !== null && fallbackVal !== '') {
+      return parseThresholdDecimal(fallbackVal);
+    }
+  }
+  return null;
+}
+
+export function isValidIanaTimezone(timezone: unknown): timezone is string {
+  if (typeof timezone !== 'string') return false;
+  const tz = timezone.trim();
+  if (!tz) return false;
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function assertValidIanaTimezone(timezone: unknown): string {
+  if (!isValidIanaTimezone(timezone)) {
+    throw new Error(`INVALID_TIMEZONE: Múi giờ IANA không hợp lệ (${String(timezone ?? '')}).`);
+  }
+  return timezone.trim();
+}
+
 /**
  * Chính sách làm tròn VND duy nhất: HALF_UP về số nguyên VND.
  */
@@ -57,7 +124,7 @@ export function dateToPeriod(
   date: Date = new Date(),
   timezone: string = DEFAULT_BUILDING_TIMEZONE
 ): string {
-  const tz = typeof timezone === 'string' && timezone.trim() ? timezone.trim() : DEFAULT_BUILDING_TIMEZONE;
+  const tz = isValidIanaTimezone(timezone) ? timezone.trim() : DEFAULT_BUILDING_TIMEZONE;
   try {
     const parts = new Intl.DateTimeFormat('en-US', {
       timeZone: tz,
@@ -85,7 +152,7 @@ export async function resolveBuildingTimezone(dbClient: any = prisma): Promise<s
         where: { id: 1 },
         select: { timezone: true },
       });
-      if (typeof cfg?.timezone === 'string' && cfg.timezone.trim()) {
+      if (isValidIanaTimezone(cfg?.timezone)) {
         return cfg.timezone.trim();
       }
     } catch {
@@ -99,12 +166,64 @@ export function defaultDateForPeriod(
   period: string,
   timezone: string = DEFAULT_BUILDING_TIMEZONE
 ): Date {
+  if (!isValidPeriod(period)) {
+    throw new Error(`INVALID_PERIOD: Kỳ kế toán không hợp lệ (${period}). Định dạng chuẩn: YYYY-MM.`);
+  }
+  const tz = assertValidIanaTimezone(timezone);
   const now = new Date();
-  if (dateToPeriod(now, timezone) === period) {
+  if (dateToPeriod(now, tz) === period) {
     return now;
   }
-  // 05:00Z = 12:00 ICT (mùng 1 giữa trưa), đảm bảo dateToPeriod(d, tz) === period ở hầu hết timezone
-  return new Date(`${period}-01T05:00:00.000Z`);
+
+  const [yearStr, monthStr] = period.split('-');
+  const targetYear = Number(yearStr);
+  const targetMonth = Number(monthStr);
+  const targetWallUtcMs = Date.UTC(targetYear, targetMonth - 1, 1, 12, 0, 0);
+
+  const formatter = new Intl.DateTimeFormat('en-US', {
+    timeZone: tz,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  });
+
+  // Deterministic convergence to local wall-clock YYYY-MM-01 12:00:00 in any IANA timezone (incl. DST)
+  let candidateMs = targetWallUtcMs;
+  for (let i = 0; i < 4; i++) {
+    const parts = formatter.formatToParts(new Date(candidateMs));
+    const getPart = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? 0);
+    const localYear = getPart('year');
+    const localMonth = getPart('month');
+    const localDay = getPart('day');
+    const localHourRaw = getPart('hour');
+    const localHour = localHourRaw === 24 ? 0 : localHourRaw;
+    const localMinute = getPart('minute');
+    const localSecond = getPart('second');
+
+    const observedWallUtcMs = Date.UTC(
+      localYear,
+      localMonth - 1,
+      localDay,
+      localHour,
+      localMinute,
+      localSecond
+    );
+    const diffMs = targetWallUtcMs - observedWallUtcMs;
+    if (diffMs === 0) break;
+    candidateMs += diffMs;
+  }
+
+  const candidate = new Date(candidateMs);
+  if (dateToPeriod(candidate, tz) !== period) {
+    throw new Error(
+      `TIMEZONE_CONVERSION_FAILED: Không thể tính ngày mặc định hợp lệ cho kỳ ${period} theo múi giờ ${tz}.`
+    );
+  }
+  return candidate;
 }
 
 export function isValidPeriod(period: unknown): period is string {
@@ -154,12 +273,11 @@ export async function assertMakerChecker(options: {
   if (amount && thresholdKey) {
     const cfg = await getOrCreateBuildingConfig(dbClient ?? prisma);
     const thresholds = (cfg?.approvalThresholds || {}) as Record<string, unknown>;
-    const rawLimit = thresholds[thresholdKey] ?? thresholds.requireBqtAbove;
-    const limitNum = Number(rawLimit);
-    if (Number.isFinite(limitNum) && limitNum > 0 && amount.gt(new Prisma.Decimal(limitNum))) {
+    const limitDec = resolveApprovalThreshold(thresholds, thresholdKey);
+    if (limitDec !== null && amount.gt(limitDec)) {
       if (!hasRequestPermission(approverUser, 'finance.approve')) {
         throw new Error(
-          `THRESHOLD_APPROVAL_REQUIRED: Giá trị ${entityLabel} (${amount.toFixed(2)} VND) vượt ngưỡng phê duyệt (${limitNum.toLocaleString('vi-VN')} VND). Bắt buộc người có quyền [finance.approve] phê duyệt.`
+          `THRESHOLD_APPROVAL_REQUIRED: Giá trị ${entityLabel} (${amount.toFixed(2)} VND) vượt ngưỡng phê duyệt (${limitDec.toFixed(0)} VND). Bắt buộc người có quyền [finance.approve] phê duyệt.`
         );
       }
     }

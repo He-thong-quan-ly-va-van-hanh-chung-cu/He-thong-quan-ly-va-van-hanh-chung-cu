@@ -81,11 +81,15 @@ router.post(
       const overBudgetReason =
         typeof req.body?.overBudgetReason === 'string'
           ? req.body.overBudgetReason
-          : typeof req.body?.unbudgetedReason === 'string'
-            ? req.body.unbudgetedReason
-            : typeof req.body?.reason === 'string'
-              ? req.body.reason
-              : null;
+          : typeof req.body?.reason === 'string'
+            ? req.body.reason
+            : null;
+      const unbudgetedReason =
+        typeof req.body?.unbudgetedReason === 'string'
+          ? req.body.unbudgetedReason
+          : typeof req.body?.reason === 'string'
+            ? req.body.reason
+            : null;
 
       const updated = await approveExpenseVoucher(
         id,
@@ -94,7 +98,8 @@ router.post(
         buildAuditContextFromRequest(req),
         prisma,
         overBudgetReason,
-        allowUnbudgeted
+        allowUnbudgeted,
+        unbudgetedReason
       );
       return res.json({ success: true, data: updated, message: 'BQT đã phê duyệt phiếu chi thành công.' });
     } catch (err: any) {

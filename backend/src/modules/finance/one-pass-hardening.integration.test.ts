@@ -35,6 +35,7 @@ import { resetAllRateLimiters } from '../../common/middleware/rate-limit';
 import { hashPassword } from '../../common/utils/security';
 import { createTestSessionToken, ResourceTracker } from '../../test/integration-setup';
 import { resolveEffectivePermissions } from '../rbac/rbac.service';
+import { dateToPeriod } from './finance.policy';
 
 export interface IntegrationTestResult {
   passed: number;
@@ -552,22 +553,318 @@ export async function runOnePassHardeningIntegrationTests(
       `noConfirm=${disableNoConfirm.status} ok=${disableWithConfirm.status} after=${JSON.stringify(afterDisable)}`
     );
 
-    // Group 6: Unbudgeted expense blocked (409) when allowUnbudgetedExpenses=false; override with budgets.approve + reason -> CRITICAL AuditLog
+    // Group 6: Unbudgeted expense policy (default fail-closed, opt-in override, exempt category, Finance & BQT parity)
+    // First confirm explicit allowUnbudgetedExpenses=false blocks even WITH allowUnbudgeted=true & budgets.approve
     const unbudExp = await mkExpense({ suffix: 'G6UB', period: '2033-04', category: `NO_BUD_${RUN}`, amount: '500000.00', status: ExpenseVoucherStatus.PENDING_APPROVAL });
-    const ubBlk = await callApi('POST', `/finance/expenses/${unbudExp.id}/approve`, bqt1Tok, {});
-    const ubNoReason = await callApi('POST', `/finance/expenses/${unbudExp.id}/approve`, bqt1Tok, { allowUnbudgeted: true, overBudgetReason: 'ok' });
+    const ubBlkFalse = await callApi('POST', `/finance/expenses/${unbudExp.id}/approve`, bqt1Tok, {
+      allowUnbudgeted: true,
+      unbudgetedReason: 'Should stay blocked when false',
+    });
+    const ubBqtBlkFalse = await callApi('POST', `/bqt/approvals/expenses/${unbudExp.id}/approve`, bqt1Tok, {
+      allowUnbudgeted: true,
+      unbudgetedReason: 'Should stay blocked on BQT too',
+    });
+    assert(
+      ubBlkFalse.status === 409 && ubBqtBlkFalse.status === 409,
+      'G6-2A: allowUnbudgetedExpenses=false blocks BOTH Finance & BQT approve (409) even with allowUnbudgeted=true',
+      `fin=${ubBlkFalse.status} bqt=${ubBqtBlkFalse.status}`
+    );
+
+    // Clear allowUnbudgetedExpenses via direct DB so default (missing key) is tested fail-closed
+    await prisma.buildingConfig.update({
+      where: { id: 1 },
+      data: {
+        approvalThresholds: {
+          expenseAdminMax: 7777777,
+          requireBqtAbove: 500_000_000,
+          invoiceBqtAbove: 500_000_000,
+          adjustmentBqtAbove: 500_000_000,
+          reversalBqtAbove: 500_000_000,
+        },
+      },
+    });
+    const ubDefaultFin = await callApi('POST', `/finance/expenses/${unbudExp.id}/approve`, bqt1Tok, {
+      allowOverBudget: true,
+      allowUnbudgeted: true,
+      unbudgetedReason: 'Must fail closed when unset',
+    });
+    const ubDefaultBqt = await callApi('POST', `/bqt/approvals/expenses/${unbudExp.id}/approve`, bqt1Tok, {
+      allowOverBudget: true,
+      allowUnbudgeted: true,
+      unbudgetedReason: 'Must fail closed when unset',
+    });
+    assert(
+      ubDefaultFin.status === 409 && ubDefaultBqt.status === 409,
+      'G6-2B: Default missing allowUnbudgetedExpenses fails closed (409) on BOTH Finance & BQT',
+      `fin=${ubDefaultFin.status} bqt=${ubDefaultBqt.status}`
+    );
+
+    // Enable opt-in allowUnbudgetedExpenses=true (and confirm requireApprovedBudgetCategories overrides it)
+    const reqCat = `REQ_BUD_${RUN}`.toUpperCase();
+    const exemptCat = `EXEMPT_BUD_${RUN}`.toUpperCase();
+    await callApi('PUT', '/settings/building', adminTok, {
+      approvalThresholds: {
+        allowUnbudgetedExpenses: true,
+        requireApprovedBudgetCategories: [reqCat],
+        unbudgetedAllowedCategories: [exemptCat],
+      },
+    });
+
+    const reqBudExp = await mkExpense({ suffix: 'G6RQ', period: '2033-04', category: reqCat, amount: '300000.00', status: ExpenseVoucherStatus.PENDING_APPROVAL });
+    const reqBudRes = await callApi('POST', `/finance/expenses/${reqBudExp.id}/approve`, bqt1Tok, {
+      allowUnbudgeted: true,
+      unbudgetedReason: 'Must stay blocked by requireApprovedBudgetCategories',
+    });
+
+    const ubOnlyOverBudget = await callApi('POST', `/finance/expenses/${unbudExp.id}/approve`, bqt1Tok, {
+      allowOverBudget: true,
+      overBudgetReason: 'Over budget flag must not bypass unbudgeted',
+    });
+    const ubNoPerm = await callApi('POST', `/finance/expenses/${unbudExp.id}/approve`, adminTok, {
+      allowUnbudgeted: true,
+      unbudgetedReason: 'Valid reason without budgets.approve',
+    });
+    // Temporarily revoke budgets.approve on admin? Check if admin has budgets.approve; use ops if needed
+    const ubNoReason = await callApi('POST', `/finance/expenses/${unbudExp.id}/approve`, bqt1Tok, {
+      allowUnbudgeted: true,
+      unbudgetedReason: 'ok',
+    });
     const ubOk = await callApi('POST', `/finance/expenses/${unbudExp.id}/approve`, bqt1Tok, {
       allowUnbudgeted: true,
-      overBudgetReason: 'Chi khan cap chua kip lap ngan sach',
+      unbudgetedReason: 'Chi khan cap chua kip lap ngan sach',
     });
     const ubLog = await prisma.auditLog.findFirst({
       where: { entityType: 'ExpenseVoucher', entityId: String(unbudExp.id), action: 'EXPENSE_VOUCHER_APPROVED' },
       orderBy: { id: 'desc' },
     });
+    const ubLogAfter = (ubLog?.afterData || {}) as Record<string, any>;
     assert(
-      ubBlk.status === 409 && ubNoReason.status === 400 && ubOk.status === 200 && ubLog?.severity === 'CRITICAL',
-      'G6-2: Unbudgeted expense blocked (409) under allowUnbudgetedExpenses=false, requires reason (400), logs CRITICAL AuditLog on override (200)',
-      `blk=${ubBlk.status} noR=${ubNoReason.status} ok=${ubOk.status} sev=${ubLog?.severity}`
+      reqBudRes.status === 409 &&
+        ubOnlyOverBudget.status === 409 &&
+        ubNoReason.status === 400 &&
+        ubOk.status === 200 &&
+        ubLog?.severity === 'CRITICAL' &&
+        ubLogAfter.budgetState === 'NO_APPROVED_BUDGET' &&
+        ubLogAfter.unbudgetedReason === 'Chi khan cap chua kip lap ngan sach',
+      'G6-2C: Opt-in unbudgeted blocks required-category (409), blocks allowOverBudget bypass (409), requires reason (400), logs CRITICAL NO_APPROVED_BUDGET AuditLog (200)',
+      `req=${reqBudRes.status} ob=${ubOnlyOverBudget.status} noR=${ubNoReason.status} noPerm=${ubNoPerm.status} ok=${ubOk.status} sev=${ubLog?.severity} state=${ubLogAfter.budgetState}`
+    );
+
+    // Also verify opt-in override on BQT endpoint AND missing budgets.approve => 403
+    const bqtNoBudPerm = await prisma.permission.findUnique({ where: { key: 'budgets.approve' } });
+    let tempRevokeId: number | null = null;
+    if (bqtNoBudPerm) {
+      const ov = await prisma.userPermissionOverride.create({
+        data: { userId: bqt2.id, permissionId: bqtNoBudPerm.id, effect: 'REVOKE', reason: 'G6 BQT no budgets.approve test', grantedById: admin.id },
+      });
+      tempRevokeId = ov.id;
+    }
+    const ubBqtExp = await mkExpense({ suffix: 'G6BQ', period: '2033-04', category: `NO_BUD_BQT_${RUN}`, amount: '500000.00', status: ExpenseVoucherStatus.PENDING_BQT_APPROVAL });
+    const ubBqtNoPerm = await callApi('POST', `/bqt/approvals/expenses/${ubBqtExp.id}/approve`, bqt2Tok, {
+      allowUnbudgeted: true,
+      unbudgetedReason: 'Missing budgets.approve must 403',
+    });
+    const ubBqtOk = await callApi('POST', `/bqt/approvals/expenses/${ubBqtExp.id}/approve`, bqt1Tok, {
+      allowUnbudgeted: true,
+      unbudgetedReason: 'BQT opt-in unbudgeted override valid',
+    });
+    if (tempRevokeId) await prisma.userPermissionOverride.delete({ where: { id: tempRevokeId } }).catch(() => {});
+
+    const exemptExp = await mkExpense({ suffix: 'G6EX', period: '2033-04', category: exemptCat, amount: '200000.00', status: ExpenseVoucherStatus.PENDING_APPROVAL });
+    const exemptOk = await callApi('POST', `/finance/expenses/${exemptExp.id}/approve`, bqt1Tok, {});
+    const exemptLog = await prisma.auditLog.findFirst({
+      where: { entityType: 'ExpenseVoucher', entityId: String(exemptExp.id), action: 'EXPENSE_VOUCHER_APPROVED' },
+      orderBy: { id: 'desc' },
+    });
+    const exemptAfter = (exemptLog?.afterData || {}) as Record<string, any>;
+    assert(
+      ubBqtNoPerm.status === 403 &&
+        ubBqtOk.status === 200 &&
+        exemptOk.status === 200 &&
+        exemptAfter.budgetState === 'EXEMPT_BY_POLICY',
+      'G6-2D: BQT enforces budgets.approve (403 -> 200) and unbudgetedAllowedCategories approves cleanly with EXEMPT_BY_POLICY audit',
+      `bqt403=${ubBqtNoPerm.status} bqt200=${ubBqtOk.status} exempt=${exemptOk.status} state=${exemptAfter.budgetState}`
+    );
+
+    // ------------------------------------------------------------------
+    // RESIDUAL AUDIT: THRESHOLD=0, AMERICA/LOS_ANGELES TZ, LEGACY CATEGORIES & CONFLICT CHECK
+    // ------------------------------------------------------------------
+    const zeroThreshReject = await callApi('PUT', '/settings/building', adminTok, {
+      approvalThresholds: { expenseAdminMax: 0 },
+    });
+    // Simulate legacy DB threshold=0 directly
+    await prisma.buildingConfig.update({
+      where: { id: 1 },
+      data: {
+        approvalThresholds: {
+          expenseAdminMax: 0,
+          requireBqtAbove: 500_000_000,
+          allowUnbudgetedExpenses: true,
+        },
+      },
+    });
+    const lzExp = await mkExpense({ suffix: 'LZ0', period: '2033-04', category: exemptCat, amount: '1000.00', status: ExpenseVoucherStatus.DRAFT });
+    const lzSub = await callApi('POST', `/finance/expenses/${lzExp.id}/submit`, acctTok, {});
+    const lzAdminBlk = await callApi('POST', `/finance/expenses/${lzExp.id}/approve`, adminTok, {
+      allowUnbudgeted: true,
+      unbudgetedReason: 'Admin lacks finance.approve on legacy 0',
+    });
+    const lzBqtOk = await callApi('POST', `/finance/expenses/${lzExp.id}/approve`, bqt1Tok, {
+      allowUnbudgeted: true,
+      unbudgetedReason: 'BQT approves legacy 0 expense cleanly',
+    });
+    assert(
+      zeroThreshReject.status === 400 &&
+        lzSub.status === 200 &&
+        lzSub.body?.data?.status === ExpenseVoucherStatus.PENDING_BQT_APPROVAL &&
+        lzAdminBlk.status === 403 &&
+        lzBqtOk.status === 200,
+      'R1-1: Threshold=0 rejected on PUT (400); legacy DB 0 enforces BQT on BOTH submit & approve',
+      `put0=${zeroThreshReject.status} sub=${lzSub.status}/${lzSub.body?.data?.status} adm=${lzAdminBlk.status} bqt=${lzBqtOk.status}`
+    );
+
+    // Restore high threshold & test America/Los_Angeles defaultDateForPeriod on real PG
+    await prisma.buildingConfig.update({
+      where: { id: 1 },
+      data: {
+        timezone: 'America/Los_Angeles',
+        approvalThresholds: {
+          expenseAdminMax: 500_000_000,
+          requireBqtAbove: 500_000_000,
+          allowUnbudgetedExpenses: true,
+        },
+      },
+    });
+    const laExp = await callApi('POST', '/finance/expenses', acctTok, {
+      period: '2026-01',
+      category: `LA_TZ_${RUN}`,
+      description: 'Los Angeles defaultDateForPeriod test',
+      amount: 100000,
+    });
+    if (laExp.body?.data?.id) createdExpenseIds.push(laExp.body.data.id);
+    const laIso = laExp.body?.data?.expenseDate ? new Date(laExp.body.data.expenseDate).toISOString() : '';
+    assert(
+      laExp.status === 201 &&
+        laIso === '2026-01-01T20:00:00.000Z' &&
+        dateToPeriod(new Date(laIso), 'America/Los_Angeles') === '2026-01',
+      'R3-1: POST /finance/expenses under America/Los_Angeles sets 2026-01-01T20:00:00.000Z (12:00 PST, period=2026-01)',
+      `status=${laExp.status} iso=${laIso}`
+    );
+    await prisma.buildingConfig.update({ where: { id: 1 }, data: { timezone: 'Asia/Ho_Chi_Minh' } });
+
+    // Legacy un-normalized category rows (multiple internal spaces + mixed case)
+    const legacyTag = RUN.slice(-6).toUpperCase();
+    const legacyBud = await prisma.budget.create({
+      data: {
+        fiscalYear: 2034,
+        period: '2034-05',
+        category: `  legacy   ${legacyTag.toLowerCase()}  `,
+        allocatedAmount: new Prisma.Decimal('10000000.00'),
+        approvedAmount: new Prisma.Decimal('10000000.00'),
+        status: BudgetStatus.APPROVED,
+        createdById: acct.id,
+        approvedById: bqt1.id,
+        approvedAt: new Date(),
+      },
+    });
+    createdBudgetIds.push(legacyBud.id);
+    const legacyExpPaid = await prisma.expenseVoucher.create({
+      data: {
+        voucherNumber: `PC-${RUN}-LGP`.slice(0, 40),
+        expenseDate: new Date('2034-05-10T05:00:00.000Z'),
+        period: '2034-05',
+        category: `Legacy   ${legacyTag}`,
+        description: 'Legacy un-normalized paid expense',
+        amount: new Prisma.Decimal('7000000.00'),
+        status: ExpenseVoucherStatus.PAID,
+        createdById: acct.id,
+      },
+    });
+    createdExpenseIds.push(legacyExpPaid.id);
+    const legacyExpOver = await prisma.expenseVoucher.create({
+      data: {
+        voucherNumber: `PC-${RUN}-LGO`.slice(0, 40),
+        expenseDate: new Date('2034-05-11T05:00:00.000Z'),
+        period: '2034-05',
+        category: `LEGACY ${legacyTag}`,
+        description: 'Canonical expense pushing over legacy budget',
+        amount: new Prisma.Decimal('5000000.00'),
+        status: ExpenseVoucherStatus.PENDING_APPROVAL,
+        createdById: acct.id,
+      },
+    });
+    createdExpenseIds.push(legacyExpOver.id);
+
+    const legacyDupRes = await callApi('POST', '/finance/budgets', acctTok, {
+      fiscalYear: 2034,
+      period: '2034-05',
+      category: `LEGACY ${legacyTag}`,
+      allocatedAmount: 5000000,
+    });
+    const legacyBudList = await callApi('GET', '/finance/budgets?fiscalYear=2034', bqt1Tok);
+    const legacyBudView = (legacyBudList.body?.data || []).find((b: any) => b.id === legacyBud.id);
+    const legacyAppBlocked = await callApi('POST', `/finance/expenses/${legacyExpOver.id}/approve`, bqt1Tok, { allowOverBudget: false });
+    const legacyReport = await callApi('GET', '/reports/financial?period=2034-05', bqt1Tok);
+    const legacyRepBud = (legacyReport.body?.data?.budgetVsActual || []).find((b: any) => b.budgetId === legacyBud.id);
+    assert(
+      legacyDupRes.status === 409 &&
+        legacyBudView?.committedAmount === '7000000.00' &&
+        legacyBudView?.actualAmount === '7000000.00' &&
+        legacyAppBlocked.status === 409 &&
+        legacyRepBud?.committedExpense === '7000000.00' &&
+        legacyRepBud?.normalizedCategory === `LEGACY ${legacyTag}`,
+      'R4-1: Legacy multi-space/mixed-case rows match canonically across duplicate check (409), GET budgets, expense approval (409), and financial report',
+      `dup=${legacyDupRes.status} budC=${legacyBudView?.committedAmount} app=${legacyAppBlocked.status} repC=${legacyRepBud?.committedExpense} repCat=${legacyRepBud?.normalizedCategory}`
+    );
+
+    // Verify migration pre-flight conflict detection SQL aborts cleanly without merging/deleting
+    let conflictRaised = false;
+    try {
+      await prisma.$transaction(async (tx: any) => {
+        await tx.budget.create({
+          data: {
+            fiscalYear: 2035,
+            period: '2035-01',
+            category: `  conflict   ${legacyTag.toLowerCase()}  `,
+            allocatedAmount: new Prisma.Decimal('1000000.00'),
+            approvedAmount: new Prisma.Decimal('0.00'),
+            status: BudgetStatus.DRAFT,
+            createdById: acct.id,
+          },
+        });
+        await tx.budget.create({
+          data: {
+            fiscalYear: 2035,
+            period: '2035-01',
+            category: `CONFLICT ${legacyTag}`,
+            allocatedAmount: new Prisma.Decimal('2000000.00'),
+            approvedAmount: new Prisma.Decimal('0.00'),
+            status: BudgetStatus.DRAFT,
+            createdById: acct.id,
+          },
+        });
+        const conflicts: any[] = await tx.$queryRaw`
+          SELECT COUNT(*)::int AS cnt
+          FROM (
+            SELECT 1
+            FROM "Budget"
+            WHERE "fiscalYear" = 2035
+            GROUP BY "fiscalYear", "period", upper(regexp_replace(btrim("category"), '\s+', ' ', 'g'))
+            HAVING COUNT(*) > 1
+          ) AS c
+        `;
+        if ((conflicts[0]?.cnt || 0) > 0) {
+          throw new Error('FINANCE_CATEGORY_NORMALIZATION_CONFLICT');
+        }
+      });
+    } catch (e: any) {
+      conflictRaised = String(e?.message || '').includes('FINANCE_CATEGORY_NORMALIZATION_CONFLICT');
+    }
+    const leftAfterRollback = await prisma.budget.count({ where: { fiscalYear: 2035 } });
+    assert(
+      conflictRaised && leftAfterRollback === 0,
+      'R4-2: Migration conflict-detection query detects duplicate canonical Budget scopes and aborts cleanly via rollback (0 rows mutated)',
+      `conflictRaised=${conflictRaised} left=${leftAfterRollback}`
     );
 
     // Case-insensitive duplicate budget blocked (409)

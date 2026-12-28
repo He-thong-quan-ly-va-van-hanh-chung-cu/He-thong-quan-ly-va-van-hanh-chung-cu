@@ -73,8 +73,10 @@ function makeMockDb(opts: MockOpts) {
 
   const db: any = {
     $transaction: async (cb: any) => cb(db),
-    $queryRaw: async (strings: TemplateStringsArray) => {
-      const sql = strings.join(' ');
+    $queryRaw: async (strings: TemplateStringsArray | Prisma.Sql) => {
+      const sql = Array.isArray(strings)
+        ? strings.join(' ')
+        : String((strings as Prisma.Sql)?.sql ?? '');
       if (sql.includes('pg_advisory_xact_lock')) {
         calls.push('advisory_lock');
         return [{ locked: 1 }];
@@ -82,6 +84,9 @@ function makeMockDb(opts: MockOpts) {
       if (sql.includes('FOR UPDATE')) {
         calls.push('budget_for_update');
         return [{ id: row.id }];
+      }
+      if (sql.includes('FROM "ExpenseVoucher"')) {
+        return [];
       }
       calls.push('query_raw_other');
       return [];
@@ -310,8 +315,12 @@ async function run() {
               },
         findMany: async ({ where }: any) => {
           expect(where.status === BudgetStatus.APPROVED, 'monthly override lookup must filter status=APPROVED only');
-          expect(where.category?.equals === 'MAINTENANCE' && where.category?.mode === 'insensitive', 'normalized case-insensitive category');
-          return [{ period: '2029-04' }, { period: '2029-07' }];
+          expect(where.fiscalYear === 2029 && where.period?.not === 'ANNUAL', 'monthly override lookup filters fiscalYear and non-ANNUAL');
+          return [
+            { period: '2029-04', category: '  maintenance  ' },
+            { period: '2029-07', category: 'MAINTENANCE' },
+            { period: '2029-08', category: 'CLEANING' },
+          ];
         },
         update: async ({ data }: any) => ({
           id: 202,

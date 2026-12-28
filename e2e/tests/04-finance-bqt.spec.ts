@@ -14,7 +14,23 @@ test.describe('E2E-04: Finance, Batch Billing, Maker-Checker, BQT Approval, Repo
     const preview = await apiCall(request, 'POST', '/api/invoices/batch-monthly/preview', accTok, { month });
     expect([200, 201]).toContain(preview.status);
 
-    // 2. Expense voucher above threshold -> PENDING_BQT_APPROVAL -> Maker blocked -> BQT approves
+    // 2. Ensure APPROVED budget exists for MAINTENANCE in target month (fail-closed default policy)
+    const budCreate = await apiCall(request, 'POST', '/api/finance/budgets', accTok, {
+      fiscalYear: Number(month.slice(0, 4)),
+      period: month,
+      category: 'MAINTENANCE',
+      allocatedAmount: 100000000,
+    });
+    expect([200, 201, 409]).toContain(budCreate.status);
+    if (budCreate.body?.data?.id) {
+      const budId = budCreate.body.data.id;
+      const budSub = await apiCall(request, 'POST', `/api/finance/budgets/${budId}/submit`, accTok, {});
+      expect(budSub.status).toBe(200);
+      const budApp = await apiCall(request, 'POST', `/api/finance/budgets/${budId}/approve`, bqtTok, {});
+      expect(budApp.status).toBe(200);
+    }
+
+    // 3. Expense voucher above threshold -> PENDING_BQT_APPROVAL -> Maker blocked -> BQT approves
     const voucherNo = `E2E-PC-${String(stamp).slice(-6)}`;
     const exp = await apiCall(request, 'POST', '/api/finance/expenses', accTok, {
       voucherNumber: voucherNo,

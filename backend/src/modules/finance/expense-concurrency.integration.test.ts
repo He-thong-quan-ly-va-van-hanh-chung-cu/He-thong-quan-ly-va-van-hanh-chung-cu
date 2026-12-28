@@ -383,6 +383,21 @@ export async function runExpenseConcurrencyIntegrationTests(
     // Concurrent APPROVE vs VOID on PENDING_APPROVAL -> strictly serialized (no lost update):
     // Order 1 (VOID first): PENDING_APPROVAL -> VOIDED (200), APPROVE gets 409, approvedById stays null
     // Order 2 (APPROVE first): PENDING_APPROVAL -> APPROVED (200), VOID legitimately voids APPROVED -> VOIDED (200), approvedById === bqt1.id
+    const pvBudget = await prisma.budget.create({
+      data: {
+        fiscalYear: 2029,
+        period: '2029-08',
+        category: `CAT_PV_${RUN}`,
+        allocatedAmount: new Prisma.Decimal('50000000.00'),
+        approvedAmount: new Prisma.Decimal('50000000.00'),
+        status: BudgetStatus.APPROVED,
+        createdById: maker.id,
+        approvedById: bqt1.id,
+        approvedAt: new Date(),
+      },
+    });
+    createdBudgetIds.push(pvBudget.id);
+
     const avRace = await mkVoucher({ suffix: 'AVR', period: '2029-08', category: `CAT_PV_${RUN}`, amount: '2000000.00', status: ExpenseVoucherStatus.PENDING_APPROVAL });
     const [avApp, avVoid] = await Promise.all([
       callApi('POST', `/finance/expenses/${avRace.id}/approve`, bqt1Tok, {}),
