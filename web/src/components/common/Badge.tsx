@@ -9,6 +9,7 @@ export type BadgeVariant =
   | 'primary'
   | 'violet'
   | 'cyan'
+  | 'teal'
   | 'orange'
   | 'sky';
 
@@ -60,6 +61,11 @@ export const Badge: React.FC<BadgeProps> = ({
       bg: 'bg-cyan-50 border-cyan-200',
       text: 'text-cyan-800',
       dotColor: 'bg-cyan-500',
+    },
+    teal: {
+      bg: 'bg-teal-50 border-teal-200',
+      text: 'text-teal-800',
+      dotColor: 'bg-teal-500',
     },
     orange: {
       bg: 'bg-orange-50 border-orange-200',

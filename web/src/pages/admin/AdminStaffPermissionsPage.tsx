@@ -167,7 +167,7 @@ export const AdminStaffPermissionsPage: React.FC = () => {
   return (
     <div className="space-y-6">
       <FeatureHeader
-        accent="rose"
+        accent="blue"
         eyebrow="RBAC Chi tiết"
         title="Phân quyền & Ghi đè quyền cá nhân"
         description="Quy tắc: Quyền mặc định (Role/Phòng ban) + GRANT − REVOKE. REVOKE luôn thắng GRANT và mọi thay đổi đều ghi vào Audit Log."

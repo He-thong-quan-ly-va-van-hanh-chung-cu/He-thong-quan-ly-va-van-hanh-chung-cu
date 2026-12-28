@@ -5,6 +5,7 @@ import { ApiEnvelope, getStoredUser } from '../../utils/auth';
 import { useAuth } from '../../contexts/AuthContext';
 import { formatResidentMoney } from '../../utils/residentPortal';
 import {
+  ActionPromptModal,
   AlertBanner,
   Button,
   Card,
@@ -53,6 +54,11 @@ export const ExpensesPage: React.FC = () => {
   const [amount, setAmount] = useState('');
   const [contractId, setContractId] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [promptAction, setPromptAction] = useState<{
+    kind: 'reject' | 'pay' | 'void';
+    voucher: ExpenseVoucher;
+  } | null>(null);
+  const [promptBusy, setPromptBusy] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -222,12 +228,7 @@ export const ExpensesPage: React.FC = () => {
                               <Button
                                 size="sm"
                                 variant="secondary"
-                                onClick={() => {
-                                  const r = window.prompt('Lý do từ chối:');
-                                  if (r && r.trim().length >= 3) {
-                                    void act(API_ENDPOINTS.FINANCE.EXPENSE_REJECT(v.id), 'Đã từ chối phiếu chi.', { rejectionReason: r.trim() });
-                                  }
-                                }}
+                                onClick={() => setPromptAction({ kind: 'reject', voucher: v })}
                               >
                                 Từ chối
                               </Button>
@@ -237,10 +238,7 @@ export const ExpensesPage: React.FC = () => {
                             <Button
                               size="sm"
                               variant="primary"
-                              onClick={() => {
-                                const ref = window.prompt('Mã chứng từ chi (tùy chọn):') || undefined;
-                                void act(API_ENDPOINTS.FINANCE.EXPENSE_PAY(v.id), 'Đã ghi nhận chi tiền.', { referenceNumber: ref });
-                              }}
+                              onClick={() => setPromptAction({ kind: 'pay', voucher: v })}
                             >
                               Xác nhận chi
                             </Button>
@@ -249,12 +247,7 @@ export const ExpensesPage: React.FC = () => {
                             <Button
                               size="sm"
                               variant="secondary"
-                              onClick={() => {
-                                const r = window.prompt('Lý do hủy phiếu chi:');
-                                if (r && r.trim().length >= 3) {
-                                  void act(API_ENDPOINTS.FINANCE.EXPENSE_VOID(v.id), 'Đã hủy phiếu chi.', { reason: r.trim() });
-                                }
-                              }}
+                              onClick={() => setPromptAction({ kind: 'void', voucher: v })}
                             >
                               Hủy
                             </Button>
@@ -269,6 +262,69 @@ export const ExpensesPage: React.FC = () => {
           )}
         </CardContent>
       </Card>
+
+      <ActionPromptModal
+        isOpen={Boolean(promptAction)}
+        onClose={() => setPromptAction(null)}
+        title={
+          promptAction?.kind === 'reject'
+            ? `Từ chối phiếu chi ${promptAction.voucher.voucherNumber}`
+            : promptAction?.kind === 'pay'
+              ? `Xác nhận chi tiền ${promptAction.voucher.voucherNumber}`
+              : `Hủy phiếu chi ${promptAction?.voucher.voucherNumber || ''}`
+        }
+        description={
+          promptAction?.kind === 'pay'
+            ? `Ghi nhận đã giải ngân ${formatResidentMoney(promptAction.voucher.amount)}.`
+            : 'Vui lòng nhập lý do rõ ràng để lưu vào nhật ký kiểm toán.'
+        }
+        fieldLabel={
+          promptAction?.kind === 'reject'
+            ? 'Lý do từ chối'
+            : promptAction?.kind === 'pay'
+              ? 'Mã chứng từ chi (tùy chọn)'
+              : 'Lý do hủy phiếu chi'
+        }
+        fieldPlaceholder={
+          promptAction?.kind === 'pay'
+            ? 'VD: UNC-2026-001'
+            : 'Nhập lý do tối thiểu 3 ký tự...'
+        }
+        required={promptAction?.kind !== 'pay'}
+        minLength={promptAction?.kind === 'pay' ? 0 : 3}
+        multiline={promptAction?.kind !== 'pay'}
+        confirmLabel={
+          promptAction?.kind === 'reject'
+            ? 'Xác nhận từ chối'
+            : promptAction?.kind === 'pay'
+              ? 'Xác nhận chi tiền'
+              : 'Xác nhận hủy'
+        }
+        confirmVariant={promptAction?.kind === 'pay' ? 'success' : 'danger'}
+        isLoading={promptBusy}
+        onConfirm={async ({ primary }) => {
+          if (!promptAction) return;
+          setPromptBusy(true);
+          try {
+            if (promptAction.kind === 'reject') {
+              await act(API_ENDPOINTS.FINANCE.EXPENSE_REJECT(promptAction.voucher.id), 'Đã từ chối phiếu chi.', {
+                rejectionReason: primary,
+              });
+            } else if (promptAction.kind === 'pay') {
+              await act(API_ENDPOINTS.FINANCE.EXPENSE_PAY(promptAction.voucher.id), 'Đã ghi nhận chi tiền.', {
+                referenceNumber: primary || undefined,
+              });
+            } else {
+              await act(API_ENDPOINTS.FINANCE.EXPENSE_VOID(promptAction.voucher.id), 'Đã hủy phiếu chi.', {
+                reason: primary,
+              });
+            }
+            setPromptAction(null);
+          } finally {
+            setPromptBusy(false);
+          }
+        }}
+      />
     </div>
   );
 };

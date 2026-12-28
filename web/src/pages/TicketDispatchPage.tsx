@@ -446,7 +446,7 @@ export const TicketDispatchPage: React.FC = () => {
   };
 
   return (
-    <div style={{ width: '100%', maxWidth: '1280px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+    <div className="w-full max-w-7xl mx-auto flex flex-col gap-6">
       {/* TIÊU ĐỀ TRANG VÀ NÚT TẢI LẠI */}
       <FeatureHeader
         accent="orange"

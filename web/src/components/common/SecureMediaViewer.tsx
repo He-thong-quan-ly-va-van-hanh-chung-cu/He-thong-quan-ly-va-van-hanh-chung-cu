@@ -49,61 +49,17 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({ isOpen, src, alt, 
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      style={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: 9999,
-        backgroundColor: 'rgba(15, 23, 42, 0.88)',
-        backdropFilter: 'blur(4px)',
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: '1rem',
-        gap: '0.75rem',
-      }}
+      className="fixed inset-0 z-[9999] bg-slate-900/90 backdrop-blur-sm flex flex-col items-center justify-center p-4 gap-3"
     >
-      <div
-        style={{
-          width: '100%',
-          maxWidth: '92vw',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: '1rem',
-        }}
-      >
-        <div
-          style={{
-            color: '#f8fafc',
-            fontSize: '0.9375rem',
-            fontWeight: 600,
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-            whiteSpace: 'nowrap',
-          }}
-        >
+      <div className="w-full max-w-[92vw] flex items-center justify-between gap-4">
+        <div className="text-slate-50 text-[15px] font-semibold truncate">
           {alt}
         </div>
         <button
           type="button"
           onClick={onClose}
           aria-label="Đóng ảnh phóng to"
-          style={{
-            width: '36px',
-            height: '36px',
-            borderRadius: '9999px',
-            border: '1px solid rgba(255, 255, 255, 0.25)',
-            backgroundColor: 'rgba(15, 23, 42, 0.6)',
-            color: '#ffffff',
-            fontSize: '1.25rem',
-            lineHeight: 1,
-            cursor: 'pointer',
-            display: 'inline-flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            flexShrink: 0,
-          }}
+          className="min-w-[44px] min-h-[44px] rounded-full border border-white/25 bg-slate-900/60 hover:bg-slate-800 text-white text-xl leading-none inline-flex items-center justify-center shrink-0 transition"
         >
           ×
         </button>
@@ -113,74 +69,28 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({ isOpen, src, alt, 
         onClick={(e) => {
           if (e.target === e.currentTarget) onClose();
         }}
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          maxWidth: '92vw',
-          maxHeight: '80vh',
-          width: '100%',
-        }}
+        className="flex items-center justify-center max-w-[92vw] max-h-[80vh] w-full"
       >
         <img
           src={src}
           alt={alt}
-          style={{
-            maxWidth: '92vw',
-            maxHeight: '80vh',
-            objectFit: 'contain',
-            borderRadius: '0.5rem',
-            boxShadow: '0 20px 50px rgba(0, 0, 0, 0.5)',
-            backgroundColor: '#0f172a',
-          }}
+          className="max-w-[92vw] max-h-[80vh] object-contain rounded-lg shadow-2xl bg-slate-900"
         />
       </div>
 
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          gap: '0.75rem',
-          flexWrap: 'wrap',
-        }}
-      >
+      <div className="flex items-center justify-center gap-3 flex-wrap">
         <a
           href={src}
           target="_blank"
           rel="noopener noreferrer"
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            minHeight: '36px',
-            padding: '0.375rem 0.875rem',
-            borderRadius: '0.5rem',
-            border: '1px solid rgba(255, 255, 255, 0.3)',
-            backgroundColor: 'rgba(255, 255, 255, 0.1)',
-            color: '#f8fafc',
-            fontSize: '0.8125rem',
-            fontWeight: 600,
-            textDecoration: 'none',
-          }}
+          className="inline-flex items-center min-h-[44px] sm:min-h-[36px] px-3.5 py-1.5 rounded-lg border border-white/30 bg-white/10 hover:bg-white/20 text-slate-50 text-[13px] font-semibold transition"
         >
           Mở trong thẻ mới
         </a>
         <button
           type="button"
           onClick={onClose}
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            minHeight: '36px',
-            padding: '0.375rem 1rem',
-            borderRadius: '0.5rem',
-            border: 'none',
-            backgroundColor: '#ffffff',
-            color: '#0f172a',
-            fontSize: '0.8125rem',
-            fontWeight: 600,
-            cursor: 'pointer',
-          }}
+          className="inline-flex items-center min-h-[44px] sm:min-h-[36px] px-4 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-900 text-[13px] font-semibold transition"
         >
           Đóng
         </button>
@@ -274,17 +184,9 @@ export const SecureMediaViewer: React.FC<SecureMediaViewerProps> = ({
       <div
         role="status"
         aria-live="polite"
-        style={{
-          display: 'inline-flex',
-          alignItems: 'center',
-          gap: '0.5rem',
-          padding: compact ? '0.5rem 0.75rem' : '1rem',
-          borderRadius: '0.5rem',
-          border: '1px solid #e2e8f0',
-          backgroundColor: '#f8fafc',
-          color: '#64748b',
-          fontSize: '0.8125rem',
-        }}
+        className={`inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 text-slate-500 text-[13px] ${
+          compact ? 'px-3 py-2' : 'p-4'
+        }`}
       >
         <span>Đang tải quyền xem tệp đính kèm...</span>
       </div>
@@ -295,34 +197,15 @@ export const SecureMediaViewer: React.FC<SecureMediaViewerProps> = ({
     return (
       <div
         role="alert"
-        style={{
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'flex-start',
-          gap: '0.5rem',
-          padding: compact ? '0.625rem 0.75rem' : '0.875rem 1rem',
-          borderRadius: '0.5rem',
-          border: '1px solid #fecaca',
-          backgroundColor: '#fef2f2',
-          color: '#991b1b',
-          fontSize: '0.8125rem',
-        }}
+        className={`flex flex-col items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 text-rose-800 text-[13px] ${
+          compact ? 'px-3 py-2.5' : 'px-4 py-3.5'
+        }`}
       >
         <span>{errorMsg || 'Không thể hiển thị tệp đính kèm.'}</span>
         <button
           type="button"
           onClick={handleRetry}
-          style={{
-            minHeight: '36px',
-            padding: '0.25rem 0.75rem',
-            borderRadius: '0.375rem',
-            border: '1px solid #fca5a5',
-            backgroundColor: '#ffffff',
-            color: '#991b1b',
-            fontWeight: 600,
-            fontSize: '0.75rem',
-            cursor: 'pointer',
-          }}
+          className="min-h-[40px] sm:min-h-[36px] px-3 py-1 rounded-md border border-rose-300 bg-white hover:bg-rose-50 text-rose-800 font-semibold text-xs transition"
         >
           Thử tải lại
         </button>
@@ -332,38 +215,18 @@ export const SecureMediaViewer: React.FC<SecureMediaViewerProps> = ({
 
   if (resourceType === 'raw') {
     return (
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: '0.75rem',
-          padding: '0.75rem 1rem',
-          borderRadius: '0.5rem',
-          border: '1px solid #cbd5e1',
-          backgroundColor: '#f8fafc',
-        }}
-      >
-        <div style={{ minWidth: 0 }}>
-          <div style={{ fontSize: '0.875rem', fontWeight: 600, color: '#0f172a', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+      <div className="flex items-center justify-between gap-3 px-4 py-3 rounded-lg border border-slate-300 bg-slate-50">
+        <div className="min-w-0">
+          <div className="text-sm font-semibold text-slate-900 truncate">
             {alt || 'Tài liệu PDF đính kèm'}
           </div>
-          <div style={{ fontSize: '0.75rem', color: '#64748b' }}>Tệp PDF được bảo vệ bằng liên kết ký hạn</div>
+          <div className="text-xs text-slate-500">Tệp PDF được bảo vệ bằng liên kết ký hạn</div>
         </div>
         <a
           href={resolvedUrl}
           target="_blank"
           rel="noopener noreferrer"
-          style={{
-            flexShrink: 0,
-            padding: '0.45rem 0.85rem',
-            borderRadius: '0.375rem',
-            backgroundColor: '#0284c7',
-            color: '#ffffff',
-            fontSize: '0.8125rem',
-            fontWeight: 600,
-            textDecoration: 'none',
-          }}
+          className="shrink-0 inline-flex items-center min-h-[40px] sm:min-h-[34px] px-3.5 py-1.5 rounded-md bg-sky-600 hover:bg-sky-700 text-white text-[13px] font-semibold transition"
         >
           Mở / Tải PDF
         </a>
@@ -374,36 +237,20 @@ export const SecureMediaViewer: React.FC<SecureMediaViewerProps> = ({
   if (resourceType === 'video') {
     if (compact) {
       return (
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+        <div className="flex items-center gap-2 flex-wrap">
           <video
             src={resolvedUrl}
             preload="metadata"
             controls
             aria-label={alt}
             onError={() => setErrorMsg('Không thể phát video đính kèm. Liên kết có thể đã hết hạn.')}
-            style={{
-              width: '180px',
-              maxHeight: '110px',
-              borderRadius: '0.5rem',
-              border: '1px solid #cbd5e1',
-              backgroundColor: '#0f172a',
-            }}
+            className="w-[180px] max-h-[110px] rounded-lg border border-slate-300 bg-slate-900"
           />
           {onOpenPreview && (
             <button
               type="button"
               onClick={() => onOpenPreview(resolvedUrl, 'video')}
-              style={{
-                minHeight: '36px',
-                padding: '0.375rem 0.625rem',
-                borderRadius: '0.375rem',
-                border: '1px solid #cbd5e1',
-                backgroundColor: '#ffffff',
-                color: '#0f172a',
-                fontSize: '0.75rem',
-                fontWeight: 600,
-                cursor: 'pointer',
-              }}
+              className="min-h-[40px] sm:min-h-[36px] px-2.5 py-1.5 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-slate-900 text-xs font-semibold transition"
             >
               Phóng to video
             </button>
@@ -413,23 +260,15 @@ export const SecureMediaViewer: React.FC<SecureMediaViewerProps> = ({
     }
 
     return (
-      <div
-        style={{
-          borderRadius: '0.5rem',
-          overflow: 'hidden',
-          border: '1px solid #e2e8f0',
-          backgroundColor: '#0f172a',
-          display: 'flex',
-          justifyContent: 'center',
-        }}
-      >
+      <div className="rounded-lg overflow-hidden border border-slate-200 bg-slate-900 flex justify-center">
         <video
           src={resolvedUrl}
           controls
           preload="metadata"
           aria-label={alt}
           onError={() => setErrorMsg('Không thể phát video đính kèm. Liên kết có thể đã hết hạn.')}
-          style={{ maxWidth: '100%', maxHeight }}
+          className="max-w-full"
+          style={{ maxHeight }}
         />
       </div>
     );
@@ -451,23 +290,13 @@ export const SecureMediaViewer: React.FC<SecureMediaViewerProps> = ({
           onClick={handleImageClick}
           title="Bấm để phóng to ảnh"
           aria-label={`Phóng to ${alt}`}
-          style={{
-            width: '88px',
-            height: '88px',
-            borderRadius: '0.5rem',
-            overflow: 'hidden',
-            border: '1px solid #cbd5e1',
-            padding: 0,
-            background: '#f8fafc',
-            cursor: 'zoom-in',
-            display: 'inline-flex',
-          }}
+          className="w-[88px] h-[88px] rounded-lg overflow-hidden border border-slate-300 p-0 bg-slate-50 cursor-zoom-in inline-flex shrink-0"
         >
           <img
             src={resolvedUrl}
             alt={alt}
             onError={() => setErrorMsg('Không thể tải ảnh đính kèm. Vui lòng thử lại.')}
-            style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+            className="w-full h-full object-cover"
           />
         </button>
         {!onOpenPreview && (
@@ -489,41 +318,19 @@ export const SecureMediaViewer: React.FC<SecureMediaViewerProps> = ({
         onClick={handleImageClick}
         title="Bấm để phóng to ảnh"
         aria-label={`Phóng to ${alt}`}
-        style={{
-          width: '100%',
-          position: 'relative',
-          padding: 0,
-          cursor: 'zoom-in',
-          borderRadius: '0.5rem',
-          overflow: 'hidden',
-          border: '1px solid #e2e8f0',
-          maxHeight,
-          backgroundColor: '#0f172a',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}
+        className="w-full relative p-0 cursor-zoom-in rounded-lg overflow-hidden border border-slate-200 bg-slate-900 flex items-center justify-center"
+        style={{ maxHeight }}
       >
         <img
           src={resolvedUrl}
           alt={alt}
           onError={() => setErrorMsg('Không thể tải ảnh đính kèm. Vui lòng thử lại.')}
-          style={{ maxWidth: '100%', maxHeight, objectFit: 'contain' }}
+          className="max-w-full object-contain"
+          style={{ maxHeight }}
         />
         <span
           aria-hidden="true"
-          style={{
-            position: 'absolute',
-            right: '0.5rem',
-            bottom: '0.5rem',
-            padding: '0.2rem 0.5rem',
-            borderRadius: '9999px',
-            backgroundColor: 'rgba(15, 23, 42, 0.72)',
-            color: '#f8fafc',
-            fontSize: '0.7rem',
-            fontWeight: 600,
-            pointerEvents: 'none',
-          }}
+          className="absolute right-2 bottom-2 px-2 py-0.5 rounded-full bg-slate-900/75 text-slate-50 text-[11px] font-semibold pointer-events-none"
         >
           Phóng to
         </span>

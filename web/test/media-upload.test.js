@@ -654,7 +654,7 @@ describe('2. MEDIA ACCESS RESOLUTION & SOURCE SECURITY CONTRACTS (PHASE B)', () 
     assert.strictEqual(viewerSrc.includes('export const ImageLightbox'), true);
     assert.strictEqual(viewerSrc.includes('createPortal'), true);
     assert.strictEqual(viewerSrc.includes('stopImmediatePropagation'), true);
-    const zoomInMatches = viewerSrc.match(/cursor:\s*'zoom-in'/g) || [];
+    const zoomInMatches = viewerSrc.match(/(cursor:\s*'zoom-in'|cursor-zoom-in)/g) || [];
     assert.strictEqual(
       zoomInMatches.length >= 2,
       true,

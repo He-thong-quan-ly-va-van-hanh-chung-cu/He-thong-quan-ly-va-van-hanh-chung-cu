@@ -76,7 +76,7 @@ export const SearchFilterBar: React.FC<SearchFilterBarProps> = ({
           onChange={(e) => setSearchInput(e.target.value)}
           placeholder={searchPlaceholder}
           aria-label={searchPlaceholder}
-          className="w-full pl-10 pr-10 py-2.5 h-10 text-sm bg-slate-50 border border-slate-200 rounded-xl outline-none focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition placeholder:text-slate-400"
+          className="w-full pl-10 pr-11 py-2.5 min-h-[44px] sm:min-h-[40px] text-sm bg-slate-50 border border-slate-200 rounded-xl outline-none focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition placeholder:text-slate-400"
         />
         {searchInput && (
           <button
@@ -87,7 +87,7 @@ export const SearchFilterBar: React.FC<SearchFilterBarProps> = ({
               lastEmittedSearchRef.current = '';
               onSearchChangeRef.current('');
             }}
-            className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-600"
+            className="absolute inset-y-0 right-0 w-10 flex items-center justify-center text-slate-400 hover:text-slate-700"
           >
             <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12" />
@@ -105,7 +105,7 @@ export const SearchFilterBar: React.FC<SearchFilterBarProps> = ({
               value={filter.value}
               aria-label={filter.label}
               onChange={(e) => filter.onChange(e.target.value)}
-              className="px-3 py-2 h-10 text-xs sm:text-sm font-medium bg-slate-50 border border-slate-200 rounded-xl outline-none focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-700"
+              className="px-3 py-2 min-h-[44px] sm:min-h-[40px] text-xs sm:text-sm font-medium bg-slate-50 border border-slate-200 rounded-xl outline-none focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-700"
             >
               <option value="">-- {filter.label} --</option>
               {filter.options.map((opt) => (
@@ -120,7 +120,7 @@ export const SearchFilterBar: React.FC<SearchFilterBarProps> = ({
 
       {/* Nút đặt lại */}
       {onReset && (
-        <Button variant="ghost" size="sm" onClick={handleClear} className="shrink-0 h-10">
+        <Button variant="ghost" size="sm" onClick={handleClear} className="shrink-0 min-h-[44px] sm:min-h-[40px]">
           Đặt lại
         </Button>
       )}

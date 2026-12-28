@@ -13,7 +13,7 @@
    - **Nhân sự BQL & BQT:** Desktop-first responsive (bảng dữ liệu rộng có cuộn ngang an toàn, bộ lọc gọn trên thanh công cụ, slide-over drawer menu trên tablet/mobile).
 2. **Thống nhất Design System (xóa bỏ phân mảnh hiện tại):**
    - Hợp nhất 3 trang đang dùng CSS tách biệt (`AnnouncementsPage`, `FeedbackManagementPage`, `TechnicianTasksPage`) và các inline `style={{...}}` nặng (`BillingManagerPage`, `TicketDispatchPage`) về bộ component chung `web/src/components/common/` (`FeatureHeader`, `StatCard`, `DataTable`, `SearchFilterBar`, `Pagination`, `Modal`, `ConfirmDialog`, `Badge`, `AlertBanner`, `EmptyState`, `LoadingSpinner`, `SecureMediaViewer`).
-   - Chuẩn hóa typography (`Be Vietnam Pro`), thang spacing 4px/8px, bán kính bo góc, shadow và **hệ thống màu ngữ nghĩa theo bộ phận** (`ADMIN`: slate/rose, `RECEPTION`: blue, `TECHNICAL`: emerald, `SECURITY`: amber/red cho khẩn cấp, `ACCOUNTING`: teal/emerald, `OPERATIONS`: indigo, `BQT`: purple, `RESIDENT`: sky).
+   - Chuẩn hóa typography (`Be Vietnam Pro`), thang spacing 4px/8px, bán kính bo góc, shadow và **hệ thống màu nhận diện theo vai trò** (`ADMIN`: navy/blue, `STAFF`: teal/blue — nhánh `TECHNICAL`: emerald, `RESIDENT`: sky/cyan, `BQT`: violet; màu trạng thái ngữ nghĩa cố định: success emerald, warning amber, danger rose, info blue). Chi tiết đầy đủ xem tại [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md).
 3. **Thành phần bắt buộc trên mọi trang nghiệp vụ:**
    - **Breadcrumb** nhất quán (`Tổng quan / Ticket & Work Order / #123`).
    - **Tìm kiếm, lọc, sắp xếp & phân trang** đồng bộ với query params URL (dễ bookmark/chia sẻ/refresh mà không mất bộ lọc).

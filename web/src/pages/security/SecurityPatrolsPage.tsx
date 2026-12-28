@@ -4,6 +4,7 @@ import { API_ENDPOINTS } from '../../api/endpoints';
 import { useAuth } from '../../contexts/AuthContext';
 import { ApiEnvelope } from '../../utils/auth';
 import {
+  ActionPromptModal,
   AlertBanner,
   Badge,
   Button,
@@ -27,6 +28,7 @@ export const SecurityPatrolsPage: React.FC = () => {
   const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const [createOpen, setCreateOpen] = useState(false);
+  const [chainTarget, setChainTarget] = useState<{ url: string; requireAction: boolean; msg: string; title: string } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [form, setForm] = useState({ eventType: 'PATROL_CHECKPOINT', severity: 'INFO', location: '', checkpointCode: '', description: '', isSensitive: false });
 
@@ -74,21 +76,27 @@ export const SecurityPatrolsPage: React.FC = () => {
     }
   };
 
-  const appendChain = async (url: string, requireAction: boolean, msg: string) => {
-    const description = window.prompt('Nội dung cập nhật (tối thiểu 3 ký tự):');
-    if (!description || description.trim().length < 3) return;
-    let actionTaken: string | undefined;
-    if (requireAction) {
-      const actText = window.prompt('Hành động xử lý bắt buộc (tối thiểu 3 ký tự):');
-      if (!actText || actText.trim().length < 3) return;
-      actionTaken = actText.trim();
-    }
+  const openChainModal = (url: string, requireAction: boolean, msg: string) => {
+    setChainTarget({
+      url,
+      requireAction,
+      msg,
+      title: requireAction ? 'Đóng sự cố an ninh' : 'Ghi nhận cập nhật / theo dõi',
+    });
+  };
+
+  const submitChain = async (description: string, actionTaken?: string) => {
+    if (!chainTarget) return;
+    setSubmitting(true);
     try {
-      await axiosClient.post(url, { description: description.trim(), actionTaken });
-      setNotice({ type: 'success', text: msg });
+      await axiosClient.post(chainTarget.url, { description, actionTaken });
+      setNotice({ type: 'success', text: chainTarget.msg });
+      setChainTarget(null);
       await load();
     } catch (err: any) {
       setNotice({ type: 'error', text: err?.message || 'Thao tác thất bại.' });
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -145,12 +153,12 @@ export const SecurityPatrolsPage: React.FC = () => {
                   {l.eventType === 'INCIDENT_REPORTED' && !isResolved && (
                     <div className="flex gap-2">
                       {canReview && (
-                        <Button size="sm" variant="secondary" onClick={() => void appendChain(API_ENDPOINTS.SECURITY_LOGS.FOLLOW_UP(l.id), false, 'Đã thêm theo dõi sự cố.')}>
+                        <Button size="sm" variant="secondary" onClick={() => openChainModal(API_ENDPOINTS.SECURITY_LOGS.FOLLOW_UP(l.id), false, 'Đã thêm theo dõi sự cố.')}>
                           Theo dõi tiếp
                         </Button>
                       )}
                       {canResolve && (
-                        <Button size="sm" variant="primary" onClick={() => void appendChain(API_ENDPOINTS.SECURITY_LOGS.RESOLVE(l.id), true, 'Đã đóng sự cố an ninh.')}>
+                        <Button size="sm" variant="primary" onClick={() => openChainModal(API_ENDPOINTS.SECURITY_LOGS.RESOLVE(l.id), true, 'Đã đóng sự cố an ninh.')}>
                           Đóng sự cố
                         </Button>
                       )}
@@ -195,6 +203,32 @@ export const SecurityPatrolsPage: React.FC = () => {
           </div>
         </form>
       </Modal>
+
+      <ActionPromptModal
+        isOpen={Boolean(chainTarget)}
+        onClose={() => setChainTarget(null)}
+        title={chainTarget?.title || 'Cập nhật nhật ký an ninh'}
+        description="Bản ghi mới sẽ được nối chuỗi bất biến (append-only) vào lịch sử sự kiện."
+        fieldLabel="Nội dung cập nhật"
+        fieldPlaceholder="Nhập nội dung tối thiểu 3 ký tự..."
+        minLength={3}
+        secondaryField={
+          chainTarget?.requireAction
+            ? {
+                label: 'Hành động xử lý bắt buộc',
+                placeholder: 'Nhập hành động đã xử lý (tối thiểu 3 ký tự)...',
+                required: true,
+                minLength: 3,
+              }
+            : undefined
+        }
+        confirmLabel={chainTarget?.requireAction ? 'Xác nhận đóng sự cố' : 'Ghi nhận cập nhật'}
+        confirmVariant="primary"
+        isLoading={submitting}
+        onConfirm={async ({ primary, secondary }) => {
+          await submitChain(primary, secondary);
+        }}
+      />
     </div>
   );
 };

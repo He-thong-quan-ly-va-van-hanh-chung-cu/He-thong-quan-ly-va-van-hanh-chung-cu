@@ -3,24 +3,10 @@ import { Modal, AlertBanner, Button } from '../../components/common';
 import { CreateInvoiceFormData, RoomOption } from './types';
 import { formatCents } from './money';
 
-const inputStyle: React.CSSProperties = {
-  width: '100%',
-  padding: '0.5rem 0.75rem',
-  fontSize: '0.875rem',
-  borderRadius: '0.375rem',
-  border: '1px solid var(--border-color)',
-  backgroundColor: 'var(--bg-surface)',
-  color: 'var(--text-primary)',
-  boxSizing: 'border-box',
-};
+const inputClass =
+  'w-full px-3 py-2 min-h-[44px] sm:min-h-[40px] text-sm rounded-xl border border-slate-200 bg-white text-slate-900 focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20 outline-none disabled:bg-slate-50 disabled:cursor-not-allowed';
 
-const labelStyle: React.CSSProperties = {
-  display: 'block',
-  fontSize: '0.875rem',
-  fontWeight: 600,
-  color: 'var(--text-primary)',
-  marginBottom: '0.375rem',
-};
+const labelClass = 'block text-xs font-semibold text-slate-700 mb-1.5';
 
 interface CreateInvoiceModalProps {
   isOpen: boolean;
@@ -57,21 +43,21 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
       }}
       title="Lập Hóa Đơn Nháp Hàng Tháng (DRAFT)"
     >
-      <form onSubmit={onSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+      <form onSubmit={onSubmit} className="flex flex-col gap-4">
         {error && <AlertBanner type="error" message={error} />}
         {success && <AlertBanner type="success" message={success} />}
 
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
-            <label style={labelStyle}>
-              Căn hộ áp dụng <span style={{ color: '#ef4444' }}>*</span>
+            <label className={labelClass}>
+              Căn hộ áp dụng <span className="text-rose-500" aria-hidden="true">*</span>
             </label>
             <select
               required
               value={formData.roomId}
               onChange={(e) => setFormData({ ...formData, roomId: e.target.value })}
               disabled={submitting}
-              style={inputStyle}
+              className={inputClass}
             >
               <option value="">-- Chọn căn hộ --</option>
               {availableRooms.map((r) => (
@@ -83,8 +69,8 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
           </div>
 
           <div>
-            <label style={labelStyle}>
-              Kỳ hóa đơn (tháng) <span style={{ color: '#ef4444' }}>*</span>
+            <label className={labelClass}>
+              Kỳ hóa đơn (tháng) <span className="text-rose-500" aria-hidden="true">*</span>
             </label>
             <input
               type="month"
@@ -92,25 +78,25 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
               value={formData.month}
               onChange={(e) => setFormData({ ...formData, month: e.target.value })}
               disabled={submitting}
-              style={inputStyle}
+              className={inputClass}
             />
           </div>
         </div>
 
         <div>
-          <label style={labelStyle}>Hạn nộp tiền</label>
+          <label className={labelClass}>Hạn nộp tiền</label>
           <input
             type="date"
             value={formData.dueDate}
             onChange={(e) => setFormData({ ...formData, dueDate: e.target.value })}
             disabled={submitting}
-            style={inputStyle}
+            className={inputClass}
           />
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
-            <label style={labelStyle}>Phí quản lý (VND)</label>
+            <label className={labelClass}>Phí quản lý (VND)</label>
             <input
               type="number"
               min="0"
@@ -118,12 +104,12 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
               value={formData.managementFee}
               onChange={(e) => setFormData({ ...formData, managementFee: e.target.value })}
               disabled={submitting}
-              style={inputStyle}
+              className={`${inputClass} tabular-nums`}
             />
           </div>
 
           <div>
-            <label style={labelStyle}>Phí gửi xe (VND)</label>
+            <label className={labelClass}>Phí gửi xe (VND)</label>
             <input
               type="number"
               min="0"
@@ -131,12 +117,12 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
               value={formData.parkingFee}
               onChange={(e) => setFormData({ ...formData, parkingFee: e.target.value })}
               disabled={submitting}
-              style={inputStyle}
+              className={`${inputClass} tabular-nums`}
             />
           </div>
 
           <div>
-            <label style={labelStyle}>Tiền nước sinh hoạt (VND)</label>
+            <label className={labelClass}>Tiền nước sinh hoạt (VND)</label>
             <input
               type="number"
               min="0"
@@ -144,12 +130,12 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
               value={formData.waterFee}
               onChange={(e) => setFormData({ ...formData, waterFee: e.target.value })}
               disabled={submitting}
-              style={inputStyle}
+              className={`${inputClass} tabular-nums`}
             />
           </div>
 
           <div>
-            <label style={labelStyle}>Tiền điện (VND)</label>
+            <label className={labelClass}>Tiền điện (VND)</label>
             <input
               type="number"
               min="0"
@@ -157,12 +143,12 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
               value={formData.electricFee}
               onChange={(e) => setFormData({ ...formData, electricFee: e.target.value })}
               disabled={submitting}
-              style={inputStyle}
+              className={`${inputClass} tabular-nums`}
             />
           </div>
 
           <div>
-            <label style={labelStyle}>Phí sửa chữa (VND)</label>
+            <label className={labelClass}>Phí sửa chữa (VND)</label>
             <input
               type="number"
               min="0"
@@ -170,12 +156,12 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
               value={formData.repairFee}
               onChange={(e) => setFormData({ ...formData, repairFee: e.target.value })}
               disabled={submitting}
-              style={inputStyle}
+              className={`${inputClass} tabular-nums`}
             />
           </div>
 
           <div>
-            <label style={labelStyle}>Phí khác (VND)</label>
+            <label className={labelClass}>Phí khác (VND)</label>
             <input
               type="number"
               min="0"
@@ -183,43 +169,25 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
               value={formData.otherFee}
               onChange={(e) => setFormData({ ...formData, otherFee: e.target.value })}
               disabled={submitting}
-              style={inputStyle}
+              className={`${inputClass} tabular-nums`}
             />
           </div>
         </div>
 
-        <p style={{ margin: 0, fontSize: '0.75rem', color: 'var(--text-secondary, #64748b)' }}>
+        <p className="m-0 text-xs text-slate-500">
           Hóa đơn mới được tạo ở trạng thái DRAFT, cần trình duyệt và người khác phê duyệt (Maker-Checker) để phát hành (ISSUED).
         </p>
 
-        <div
-          style={{
-            padding: '0.75rem 1rem',
-            backgroundColor: 'rgba(79, 70, 229, 0.08)',
-            borderRadius: '0.5rem',
-            border: '1px solid rgba(79, 70, 229, 0.25)',
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-          }}
-        >
-          <span style={{ fontSize: '0.875rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+        <div className="px-4 py-3 bg-indigo-50/70 rounded-xl border border-indigo-200/80 flex justify-between items-center gap-3">
+          <span className="text-sm font-semibold text-slate-900">
             Tổng tiền dự kiến:
           </span>
-          <span style={{ fontSize: '1.125rem', fontWeight: 700, color: '#4f46e5' }}>
+          <span className="text-lg font-bold text-indigo-700 tabular-nums">
             {formatCents(calculatedTotalCents)}
           </span>
         </div>
 
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'flex-end',
-            gap: '0.75rem',
-            paddingTop: '0.75rem',
-            borderTop: '1px solid var(--border-color)',
-          }}
-        >
+        <div className="flex flex-wrap justify-end gap-2.5 pt-3 border-t border-slate-200">
           <Button type="button" variant="secondary" disabled={submitting} onClick={onClose}>
             Hủy bỏ
           </Button>

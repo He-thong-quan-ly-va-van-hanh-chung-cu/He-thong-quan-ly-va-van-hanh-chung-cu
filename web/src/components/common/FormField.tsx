@@ -5,7 +5,9 @@ export interface FormFieldProps {
   htmlFor?: string;
   required?: boolean;
   hint?: string;
+  hintId?: string;
   error?: string;
+  errorId?: string;
   children: React.ReactNode;
   className?: string;
 }
@@ -15,22 +17,30 @@ export const FormField: React.FC<FormFieldProps> = ({
   htmlFor,
   required = false,
   hint,
+  hintId,
   error,
+  errorId,
   children,
   className = '',
 }) => (
   <div className={`space-y-1.5 ${className}`}>
     <label htmlFor={htmlFor} className="block text-xs font-semibold text-slate-700">
       {label}
-      {required && <span className="text-rose-600 ml-0.5">*</span>}
+      {required && (
+        <span className="text-rose-600 ml-0.5" aria-hidden="true">
+          *
+        </span>
+      )}
     </label>
     {children}
     {error ? (
-      <p role="alert" className="text-xs font-medium text-rose-600">
+      <p id={errorId} role="alert" className="text-xs font-medium text-rose-600">
         {error}
       </p>
     ) : hint ? (
-      <p className="text-[11px] text-slate-500">{hint}</p>
+      <p id={hintId} className="text-[11px] text-slate-500">
+        {hint}
+      </p>
     ) : null}
   </div>
 );

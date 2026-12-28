@@ -222,3 +222,87 @@ describe('3. PRODUCTION MENU & RBAC CONTRACT VERIFICATION', () => {
     assert.strictEqual(fs.existsSync(path.join(__dirname, '../src/pages/AdminAccountsPage.tsx')), false, 'Đã gỡ bỏ trang AdminAccountsPage riêng');
   });
 });
+
+describe('4. PHASE 3 DESIGN SYSTEM, ROLE THEMES & ACCESSIBILITY', () => {
+  it('P3-01: Zero window.prompt() / window.confirm() / window.alert() across web/src', () => {
+    const walk = (dir) => {
+      let files = [];
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          files = files.concat(walk(full));
+        } else if (/\.(ts|tsx)$/.test(entry.name)) {
+          files.push(full);
+        }
+      }
+      return files;
+    };
+    const allSrcFiles = walk(path.join(__dirname, '../src'));
+    const offenders = [];
+    for (const f of allSrcFiles) {
+      const content = fs.readFileSync(f, 'utf8');
+      if (/\b(window\.)?(prompt|confirm|alert)\s*\(/.test(content)) {
+        offenders.push(path.relative(path.join(__dirname, '..'), f));
+      }
+    }
+    assert.deepStrictEqual(offenders, [], `Found native browser dialogs in: ${offenders.join(', ')}`);
+  });
+
+  it('P3-02: Role-based visual identity (ADMIN blue, STAFF teal, RESIDENT sky, BQT violet)', () => {
+    const themeSrc = fs.readFileSync(path.join(__dirname, '../src/constants/theme.ts'), 'utf8');
+    const cssSrc = fs.readFileSync(path.join(__dirname, '../src/index.css'), 'utf8');
+    const headerSrc = fs.readFileSync(path.join(__dirname, '../src/components/Layout/Header.tsx'), 'utf8');
+    const sidebarSrc = fs.readFileSync(path.join(__dirname, '../src/components/Layout/Sidebar.tsx'), 'utf8');
+    const layoutSrc = fs.readFileSync(path.join(__dirname, '../src/components/Layout/AppLayout.tsx'), 'utf8');
+
+    assert.ok(/ADMIN:\s*\{[\s\S]*?accent:\s*'blue'/.test(themeSrc), 'ADMIN theme accent must be blue');
+    assert.ok(/STAFF:\s*\{[\s\S]*?accent:\s*'teal'/.test(themeSrc), 'STAFF theme accent must be teal');
+    assert.ok(/RESIDENT:\s*\{[\s\S]*?accent:\s*'sky'/.test(themeSrc), 'RESIDENT theme accent must be sky');
+    assert.ok(/BQT:\s*\{[\s\S]*?accent:\s*'violet'/.test(themeSrc), 'BQT theme accent must be violet');
+
+    assert.ok(cssSrc.includes("[data-actor-theme='bqt']"), 'index.css must define BQT role CSS vars');
+    assert.ok(cssSrc.includes("[data-actor-theme='admin']"), 'index.css must define ADMIN role CSS vars');
+    assert.ok(cssSrc.includes("[data-actor-theme='staff']"), 'index.css must define STAFF role CSS vars');
+    assert.ok(cssSrc.includes("[data-actor-theme='resident']"), 'index.css must define RESIDENT role CSS vars');
+    assert.ok(cssSrc.includes('prefers-reduced-motion'), 'index.css must honor prefers-reduced-motion');
+
+    assert.ok(headerSrc.includes('bg-violet-600'), 'Header must use violet for BQT active switcher');
+    assert.ok(!headerSrc.includes("BQT: 'bg-amber-"), 'Header must not use amber badge for BQT');
+    assert.ok(sidebarSrc.includes("BQT: 'bg-violet-400'"), 'Sidebar must use violet dot for BQT');
+    assert.ok(layoutSrc.includes('data-actor-theme='), 'AppLayout must attach data-actor-theme attribute');
+    assert.ok(layoutSrc.includes('#main-content'), 'AppLayout must provide skip-to-content link');
+  });
+
+  it('P3-03: Shared primitives ActionPromptModal & Tabs exported; Modal uses useId & focus trap', () => {
+    const commonDir = path.join(__dirname, '../src/components/common');
+    const indexSrc = fs.readFileSync(path.join(commonDir, 'index.ts'), 'utf8');
+    const promptSrc = fs.readFileSync(path.join(commonDir, 'ActionPromptModal.tsx'), 'utf8');
+    const tabsSrc = fs.readFileSync(path.join(commonDir, 'Tabs.tsx'), 'utf8');
+    const modalSrc = fs.readFileSync(path.join(commonDir, 'Modal.tsx'), 'utf8');
+    const btnSrc = fs.readFileSync(path.join(commonDir, 'Button.tsx'), 'utf8');
+
+    assert.ok(indexSrc.includes("export * from './ActionPromptModal'"), 'Must export ActionPromptModal');
+    assert.ok(indexSrc.includes("export * from './Tabs'"), 'Must export Tabs');
+    assert.ok(promptSrc.includes('aria-invalid') && promptSrc.includes('aria-describedby'), 'ActionPromptModal must associate errors via ARIA');
+    assert.ok(tabsSrc.includes('role="tablist"') && tabsSrc.includes('ArrowRight'), 'Tabs must support ARIA tablist and keyboard navigation');
+    assert.ok(modalSrc.includes('useId') && modalSrc.includes('previouslyFocusedRef'), 'Modal must use unique IDs and restore focus');
+    assert.ok(btnSrc.includes("violet:"), 'Button must support violet variant for BQT');
+  });
+
+  it('P3-04: Static inline styles eliminated from refactored TicketDispatch & Billing modules', () => {
+    const refactoredFiles = [
+      '../src/pages/ticket-dispatch/TicketDispatchModals.tsx',
+      '../src/pages/ticket-dispatch/TicketDispatchTable.tsx',
+      '../src/pages/ticket-dispatch/TicketDispatchFilterBar.tsx',
+      '../src/pages/TicketDispatchPage.tsx',
+      '../src/pages/billing/CreateInvoiceModal.tsx',
+      '../src/pages/billing/PaymentReconciliationModal.tsx',
+      '../src/pages/billing/BillingOverviewStats.tsx',
+      '../src/pages/FeedbackManagementPage.tsx',
+    ];
+    for (const rel of refactoredFiles) {
+      const src = fs.readFileSync(path.join(__dirname, rel), 'utf8');
+      assert.strictEqual(src.includes('style={{'), false, `${rel} should not contain static style={{}} attributes`);
+    }
+  });
+});

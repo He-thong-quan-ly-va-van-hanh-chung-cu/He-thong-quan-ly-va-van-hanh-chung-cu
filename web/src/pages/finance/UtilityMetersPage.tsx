@@ -5,6 +5,7 @@ import { ApiEnvelope, getStoredUser } from '../../utils/auth';
 import { useAuth } from '../../contexts/AuthContext';
 import { executeDirectSignedUpload } from '../../utils/mediaUpload';
 import {
+  ActionPromptModal,
   AlertBanner,
   Badge,
   Button,
@@ -58,6 +59,8 @@ export const UtilityMetersPage: React.FC = () => {
   const [meterSerial, setMeterSerial] = useState('');
   const [meterType, setMeterType] = useState<'ELECTRIC' | 'WATER'>('ELECTRIC');
   const [meterRoomId, setMeterRoomId] = useState('');
+  const [rejectTarget, setRejectTarget] = useState<ReadingRow | null>(null);
+  const [rejectBusy, setRejectBusy] = useState(false);
   const [meterAreaLabel, setMeterAreaLabel] = useState('');
 
   // Create reading form
@@ -300,12 +303,7 @@ export const UtilityMetersPage: React.FC = () => {
                             <Button
                               size="sm"
                               variant="secondary"
-                              onClick={() => {
-                                const reason = window.prompt('Lý do từ chối chỉ số:');
-                                if (reason && reason.trim().length >= 3) {
-                                  void act(API_ENDPOINTS.METERS.READING_REJECT(r.id), 'Đã từ chối chỉ số.', { rejectionReason: reason.trim() });
-                                }
-                              }}
+                              onClick={() => setRejectTarget(r)}
                             >
                               Từ chối
                             </Button>
@@ -320,6 +318,31 @@ export const UtilityMetersPage: React.FC = () => {
           )}
         </CardContent>
       </Card>
+
+      <ActionPromptModal
+        isOpen={Boolean(rejectTarget)}
+        onClose={() => setRejectTarget(null)}
+        title={`Từ chối chỉ số ${rejectTarget?.meter?.meterSerial || ''}`}
+        description={rejectTarget ? `Kỳ ${rejectTarget.period} · Tiêu thụ ${rejectTarget.consumption} ${rejectTarget.meter?.unit || ''}` : undefined}
+        fieldLabel="Lý do từ chối chỉ số"
+        fieldPlaceholder="Nhập lý do tối thiểu 3 ký tự..."
+        confirmLabel="Xác nhận từ chối"
+        confirmVariant="danger"
+        minLength={3}
+        isLoading={rejectBusy}
+        onConfirm={async ({ primary }) => {
+          if (!rejectTarget) return;
+          setRejectBusy(true);
+          try {
+            await act(API_ENDPOINTS.METERS.READING_REJECT(rejectTarget.id), 'Đã từ chối chỉ số.', {
+              rejectionReason: primary,
+            });
+            setRejectTarget(null);
+          } finally {
+            setRejectBusy(false);
+          }
+        }}
+      />
     </div>
   );
 };

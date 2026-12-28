@@ -29,7 +29,14 @@
   --color-success: #059669;
   --color-warning: #d97706;
   --color-danger: #e11d48;
+  --color-info: #2563eb;
   --color-bqt: #7c3aed;
+
+  /* Default Role Accent Tokens */
+  --actor-accent: #0d9488;
+  --actor-accent-strong: #0f766e;
+  --actor-accent-soft: #f0fdfa;
+  --actor-focus-ring: rgb(13 148 136 / 0.22);
 
   --radius-sm: 0.5rem;
   --radius-md: 0.75rem;
@@ -37,6 +44,35 @@
   --shadow-card: 0 1px 2px 0 rgb(15 23 42 / 0.04), 0 1px 3px 0 rgb(15 23 42 / 0.03);
   --shadow-elevated: 0 12px 28px -8px rgb(15 23 42 / 0.12), 0 4px 10px -4px rgb(15 23 42 / 0.06);
   --focus-ring: 0 0 0 3px rgb(37 99 235 / 0.18);
+}
+
+/* Role-Based Visual Identity Scopes (UI accent only — RBAC enforced by Backend) */
+[data-actor-theme='admin'] {
+  --actor-accent: #1d4ed8;
+  --actor-accent-strong: #1e3a8a;
+  --actor-accent-soft: #eff6ff;
+  --actor-focus-ring: rgb(29 78 216 / 0.22);
+}
+
+[data-actor-theme='staff'] {
+  --actor-accent: #0d9488;
+  --actor-accent-strong: #0f766e;
+  --actor-accent-soft: #f0fdfa;
+  --actor-focus-ring: rgb(13 148 136 / 0.22);
+}
+
+[data-actor-theme='resident'] {
+  --actor-accent: #0284c7;
+  --actor-accent-strong: #0369a1;
+  --actor-accent-soft: #f0f9ff;
+  --actor-focus-ring: rgb(2 132 199 / 0.22);
+}
+
+[data-actor-theme='bqt'] {
+  --actor-accent: #7c3aed;
+  --actor-accent-strong: #6d28d9;
+  --actor-accent-soft: #f5f3ff;
+  --actor-focus-ring: rgb(124 58 237 / 0.24);
 }
 
 *, *::before, *::after {
@@ -59,8 +95,17 @@ input, button, select, textarea {
 }
 
 :focus-visible {
-  outline: 2px solid var(--color-primary);
+  outline: 2px solid var(--actor-accent, var(--color-primary));
   outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 /* Subtle refined scrollbars for SaaS workspace */

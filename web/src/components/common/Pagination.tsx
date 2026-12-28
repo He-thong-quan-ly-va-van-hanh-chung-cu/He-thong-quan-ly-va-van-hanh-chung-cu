@@ -21,7 +21,7 @@ export const Pagination: React.FC<PaginationProps> = ({
   const isLastPage = currentPage >= safeTotalPages;
 
   return (
-    <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-4 py-3 bg-white border border-slate-200 rounded-xl shadow-sm text-sm">
+    <nav aria-label="Phân trang" className="flex flex-col sm:flex-row items-center justify-between gap-3 px-4 py-3 bg-white border border-slate-200 rounded-xl shadow-sm text-sm">
       <div className="text-slate-600 font-medium text-xs sm:text-sm">
         Trang <b className="text-slate-900">{currentPage}</b> / <b className="text-slate-900">{safeTotalPages}</b>
         {typeof totalRecords === 'number' && (
@@ -37,8 +37,9 @@ export const Pagination: React.FC<PaginationProps> = ({
           size="sm"
           disabled={isFirstPage || isLoading}
           onClick={() => onPageChange(currentPage - 1)}
+          className="min-h-[44px] sm:min-h-[36px]"
           icon={
-            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 19l-7-7 7-7" />
             </svg>
           }
@@ -51,9 +52,9 @@ export const Pagination: React.FC<PaginationProps> = ({
           size="sm"
           disabled={isLastPage || isLoading}
           onClick={() => onPageChange(currentPage + 1)}
-          className="flex-row-reverse"
+          className="flex-row-reverse min-h-[44px] sm:min-h-[36px]"
           icon={
-            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5l7 7-7 7" />
             </svg>
           }
@@ -61,6 +62,6 @@ export const Pagination: React.FC<PaginationProps> = ({
           Trang sau
         </Button>
       </div>
-    </div>
+    </nav>
   );
 };

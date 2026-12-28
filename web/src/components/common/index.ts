@@ -24,3 +24,5 @@ export * from './DateRangePicker';
 export * from './MetricCard';
 export * from './ChartContainer';
 export * from './ResponsiveDrawer';
+export * from './ActionPromptModal';
+export * from './Tabs';

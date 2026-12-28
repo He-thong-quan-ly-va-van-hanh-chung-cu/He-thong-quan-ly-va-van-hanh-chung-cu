@@ -4,6 +4,7 @@ import { API_ENDPOINTS } from '../../api/endpoints';
 import { useAuth } from '../../contexts/AuthContext';
 import { ApiEnvelope } from '../../utils/auth';
 import {
+  ActionPromptModal,
   AlertBanner,
   Badge,
   Button,
@@ -31,6 +32,8 @@ export const ChecklistsPage: React.FC = () => {
   const [tplOpen, setTplOpen] = useState(false);
   const [tplForm, setTplForm] = useState({ templateCode: '', name: '', category: 'CLEANING', department: 'OPERATIONS', firstItemTitle: '' });
   const [activeRun, setActiveRun] = useState<any | null>(null);
+  const [failTarget, setFailTarget] = useState<{ runId: number; itemId: number; title?: string } | null>(null);
+  const [reopenTarget, setReopenTarget] = useState<any | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   const load = useCallback(async () => {
@@ -90,15 +93,9 @@ export const ChecklistsPage: React.FC = () => {
     }
   };
 
-  const updateItemResult = async (runId: number, itemId: number, result: 'PASS' | 'FAIL' | 'NOT_APPLICABLE') => {
-    let notes: string | undefined;
-    if (result === 'FAIL') {
-      const input = window.prompt('Mô tả lỗi bắt buộc (tối thiểu 3 ký tự):');
-      if (!input || input.trim().length < 3) return;
-      notes = input.trim();
-    }
+  const updateItemResult = async (runId: number, itemId: number, result: 'PASS' | 'FAIL' | 'NOT_APPLICABLE', failNotes?: string) => {
     try {
-      await axiosClient.put(API_ENDPOINTS.CHECKLISTS.RUN_ITEM(runId, itemId), { result, notes });
+      await axiosClient.put(API_ENDPOINTS.CHECKLISTS.RUN_ITEM(runId, itemId), { result, notes: failNotes });
       await load();
       const fresh = (await axiosClient.get(API_ENDPOINTS.CHECKLISTS.RUN_DETAIL(runId))) as unknown as ApiEnvelope<any>;
       if (fresh?.data) setActiveRun(fresh.data);
@@ -211,10 +208,7 @@ export const ChecklistsPage: React.FC = () => {
                         <Button
                           size="sm"
                           variant="danger"
-                          onClick={() => {
-                            const reason = window.prompt('Lý do mở lại (tối thiểu 5 ký tự):');
-                            if (reason && reason.trim().length >= 5) void act(API_ENDPOINTS.CHECKLISTS.RUN_REOPEN(r.id), 'Đã mở lại.', { reason: reason.trim() });
-                          }}
+                          onClick={() => setReopenTarget(r)}
                         >
                           Mở lại
                         </Button>
@@ -261,7 +255,13 @@ export const ChecklistsPage: React.FC = () => {
                 {canExecute && (activeRun.status === 'SCHEDULED' || activeRun.status === 'IN_PROGRESS') && (
                   <>
                     <Button size="sm" variant="secondary" onClick={() => void updateItemResult(activeRun.id, it.id, 'PASS')}>PASS</Button>
-                    <Button size="sm" variant="danger" onClick={() => void updateItemResult(activeRun.id, it.id, 'FAIL')}>FAIL</Button>
+                    <Button
+                      size="sm"
+                      variant="danger"
+                      onClick={() => setFailTarget({ runId: activeRun.id, itemId: it.id, title: it.titleSnapshot })}
+                    >
+                      FAIL
+                    </Button>
                   </>
                 )}
               </div>
@@ -269,6 +269,52 @@ export const ChecklistsPage: React.FC = () => {
           ))}
         </div>
       </Modal>
+
+      <ActionPromptModal
+        isOpen={Boolean(failTarget)}
+        onClose={() => setFailTarget(null)}
+        title="Ghi nhận lỗi mục kiểm tra"
+        description={failTarget?.title ? `Mục: ${failTarget.title}` : undefined}
+        fieldLabel="Mô tả lỗi bắt buộc"
+        fieldPlaceholder="Nhập mô tả lỗi tối thiểu 3 ký tự..."
+        confirmLabel="Xác nhận FAIL"
+        confirmVariant="danger"
+        minLength={3}
+        isLoading={submitting}
+        onConfirm={async ({ primary }) => {
+          if (!failTarget) return;
+          setSubmitting(true);
+          try {
+            await updateItemResult(failTarget.runId, failTarget.itemId, 'FAIL', primary);
+            setFailTarget(null);
+          } finally {
+            setSubmitting(false);
+          }
+        }}
+      />
+
+      <ActionPromptModal
+        isOpen={Boolean(reopenTarget)}
+        onClose={() => setReopenTarget(null)}
+        title={`Mở lại lượt checklist ${reopenTarget?.runNumber || ''}`}
+        description="Bắt buộc nhập lý do mở lại để lưu lịch sử kiểm tra."
+        fieldLabel="Lý do mở lại"
+        fieldPlaceholder="Nhập lý do tối thiểu 5 ký tự..."
+        confirmLabel="Xác nhận mở lại"
+        confirmVariant="danger"
+        minLength={5}
+        isLoading={submitting}
+        onConfirm={async ({ primary }) => {
+          if (!reopenTarget) return;
+          setSubmitting(true);
+          try {
+            await act(API_ENDPOINTS.CHECKLISTS.RUN_REOPEN(reopenTarget.id), 'Đã mở lại.', { reason: primary });
+            setReopenTarget(null);
+          } finally {
+            setSubmitting(false);
+          }
+        }}
+      />
     </div>
   );
 };

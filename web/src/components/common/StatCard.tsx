@@ -9,6 +9,7 @@ export type StatCardColorScheme =
   | 'blue'
   | 'sky'
   | 'cyan'
+  | 'teal'
   | 'violet'
   | 'orange';
 
@@ -85,6 +86,13 @@ export const StatCard: React.FC<StatCardProps> = ({
       iconBg: 'bg-cyan-50 text-cyan-600 ring-1 ring-inset ring-cyan-600/12',
       valueColor: 'text-slate-900',
       dotColor: 'bg-cyan-500',
+    },
+    teal: {
+      border: 'border-slate-200/85 hover:border-teal-300/80',
+      activeRing: 'ring-2 ring-teal-500/35 border-teal-400 shadow-sm',
+      iconBg: 'bg-teal-50 text-teal-600 ring-1 ring-inset ring-teal-600/12',
+      valueColor: 'text-slate-900',
+      dotColor: 'bg-teal-500',
     },
     violet: {
       border: 'border-slate-200/85 hover:border-violet-300/80',

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { AppRole, getMenuItemsForUser, getRoleDisplayName, type MenuItem } from '../../constants/menu';
 import { FEATURE_ACCENT_STYLES, getActorTheme, type FeatureAccent } from '../../constants/theme';
@@ -10,9 +10,9 @@ export interface SidebarProps {
 }
 
 const ROLE_DOT_CLASS: Record<AppRole, string> = {
-  ADMIN: 'bg-rose-400',
-  STAFF: 'bg-indigo-400',
-  BQT: 'bg-amber-400',
+  ADMIN: 'bg-blue-400',
+  STAFF: 'bg-teal-400',
+  BQT: 'bg-violet-400',
   RESIDENT: 'bg-sky-400',
 };
 
@@ -47,6 +47,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
   }, [accessibleMenu]);
 
   const actorTheme = getActorTheme(userRole, userDept);
+
+  useEffect(() => {
+    if (!isMobileOpen || !onCloseMobile) return;
+    const handleEscape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onCloseMobile();
+      }
+    };
+    window.addEventListener('keydown', handleEscape);
+    return () => window.removeEventListener('keydown', handleEscape);
+  }, [isMobileOpen, onCloseMobile]);
   const roleLabel = getRoleDisplayName(userRole, userDept);
   const displayName = activeUser?.fullName || activeUser?.username || 'Chưa đăng nhập';
   const dotClass =
@@ -117,7 +128,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <button
               type="button"
               onClick={onCloseMobile}
-              className="lg:hidden p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition min-h-[40px] min-w-[40px] flex items-center justify-center shrink-0"
+              className="lg:hidden p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition min-h-[44px] min-w-[44px] flex items-center justify-center shrink-0"
               aria-label="Đóng thanh điều hướng"
             >
               <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
@@ -135,7 +146,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <div className="space-y-0.5">
                   {group.items.map((item) => {
                     const effectiveAccent: FeatureAccent =
-                      item.path === '/dashboard' && userRole === 'ADMIN' ? 'rose' : item.accent;
+                      userRole === 'BQT'
+                        ? 'violet'
+                        : item.path === '/dashboard' && userRole === 'ADMIN'
+                          ? 'blue'
+                          : item.path === '/dashboard' && userRole === 'STAFF'
+                            ? 'teal'
+                            : item.accent;
                     const accentStyle = FEATURE_ACCENT_STYLES[effectiveAccent];
 
                     return (
@@ -145,7 +162,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         onClick={onCloseMobile}
                         className={({ isActive }) => {
                           const effectiveActive = isActive || (item.path === '/dashboard' && isDashboardSubRoute);
-                          return `relative flex items-center justify-between gap-2.5 px-3 py-2 rounded-lg text-[13px] font-medium transition-colors min-h-[38px] select-none ${
+                          return `relative flex items-center justify-between gap-2.5 px-3 py-2 rounded-lg text-[13px] font-medium transition-colors min-h-[44px] lg:min-h-[38px] select-none ${
                             effectiveActive
                               ? `${accentStyle.navActive} font-semibold`
                               : 'text-slate-400 hover:bg-slate-900 hover:text-slate-100'
@@ -189,7 +206,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               onClick={() => void handleLogout()}
               disabled={loggingOut}
               data-testid="sidebar-logout-button"
-              className="w-full flex items-center justify-center gap-2 px-3 py-2.5 min-h-[42px] rounded-xl text-[13px] font-medium text-slate-300 bg-slate-900 hover:bg-rose-950/60 hover:text-rose-200 border border-slate-800 hover:border-rose-800/60 transition disabled:opacity-60"
+              className="w-full flex items-center justify-center gap-2 px-3 py-2.5 min-h-[44px] rounded-xl text-[13px] font-medium text-slate-300 bg-slate-900 hover:bg-rose-950/60 hover:text-rose-200 border border-slate-800 hover:border-rose-800/60 transition disabled:opacity-60"
             >
               <svg className="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
                 <path

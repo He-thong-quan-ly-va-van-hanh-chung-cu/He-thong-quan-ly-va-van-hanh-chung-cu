@@ -24,13 +24,7 @@ export const BillingOverviewStats: React.FC<BillingOverviewStatsProps> = ({
   pageFinancialSummary,
 }) => {
   return (
-    <div
-      style={{
-        display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
-        gap: '0.75rem',
-      }}
-    >
+    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
       <StatCard
         title="Tổng hóa đơn hệ thống"
         value={systemStats.totalInvoices !== null ? systemStats.totalInvoices : (systemStatsLoading ? '...' : '0')}

@@ -23,6 +23,7 @@ import {
   Modal,
   PageHeader,
   StatusBadge,
+  Tabs,
 } from '../components/common';
 
 export interface BqtOversightPageProps {
@@ -166,7 +167,7 @@ export const BqtOversightPage: React.FC<BqtOversightPageProps> = ({ embedded = f
           <div className="flex flex-wrap gap-2">
             <Link
               to="/reports"
-              className="inline-flex items-center justify-center min-h-[40px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold shadow-sm transition"
+              className="inline-flex items-center justify-center min-h-[44px] sm:min-h-[40px] px-4 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-sm font-semibold shadow-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 focus-visible:ring-offset-2"
             >
               Mở Trung tâm báo cáo
             </Link>
@@ -228,29 +229,18 @@ export const BqtOversightPage: React.FC<BqtOversightPageProps> = ({ embedded = f
                   <Badge variant="violet">Ngưỡng máy chủ: &gt; {formatResidentMoney(serverThreshold)}</Badge>
                 )}
               </div>
-              <div className="flex flex-wrap gap-2 pt-2" role="tablist" aria-label="Hàng đợi phiếu chi BQT">
-                {(
-                  [
+              <div className="pt-2">
+                <Tabs<ExpenseQueueTab>
+                  accent="violet"
+                  ariaLabel="Hàng đợi phiếu chi BQT"
+                  activeKey={queueTab}
+                  onChange={(k) => setQueueTab(k)}
+                  items={[
                     { key: 'PENDING_BQT_APPROVAL', label: 'Chờ BQT duyệt' },
                     { key: 'ALL_PENDING', label: 'Tất cả chờ duyệt' },
                     { key: 'HISTORY', label: 'Lịch sử' },
-                  ] as const
-                ).map((t) => (
-                  <button
-                    key={t.key}
-                    type="button"
-                    role="tab"
-                    aria-selected={queueTab === t.key}
-                    onClick={() => setQueueTab(t.key)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition min-h-[36px] ${
-                      queueTab === t.key
-                        ? 'bg-violet-600 text-white border-violet-600'
-                        : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-                    }`}
-                  >
-                    {t.label}
-                  </button>
-                ))}
+                  ]}
+                />
               </div>
             </CardHeader>
             <CardContent>
@@ -292,7 +282,7 @@ export const BqtOversightPage: React.FC<BqtOversightPageProps> = ({ embedded = f
                                 <div className="flex flex-wrap gap-1.5 justify-end">
                                   <Button
                                     size="sm"
-                                    variant="primary"
+                                    variant="violet"
                                     disabled={!canApprove || isSelf || busyId !== null}
                                     isLoading={busyId === item.id}
                                     onClick={() => {
@@ -351,7 +341,7 @@ export const BqtOversightPage: React.FC<BqtOversightPageProps> = ({ embedded = f
                       setAuditSeverity(e.target.value);
                       setAuditPage(1);
                     }}
-                    className="min-h-[34px] border border-slate-300 rounded-lg px-2.5 text-xs bg-white"
+                    className="min-h-[40px] sm:min-h-[36px] border border-slate-300 rounded-lg px-2.5 text-xs bg-white focus:border-violet-500 focus:ring-2 focus:ring-violet-500/20 outline-none"
                   >
                     <option value="">Mọi mức độ</option>
                     <option value="INFO">INFO</option>
@@ -439,7 +429,7 @@ export const BqtOversightPage: React.FC<BqtOversightPageProps> = ({ embedded = f
             <Button variant="secondary" size="sm" disabled={busyId !== null} onClick={() => setApproveTarget(null)}>
               Hủy
             </Button>
-            <Button variant="primary" size="sm" isLoading={busyId !== null} onClick={() => void handleConfirmApprove()}>
+            <Button variant="violet" size="sm" isLoading={busyId !== null} onClick={() => void handleConfirmApprove()}>
               Xác nhận phê duyệt
             </Button>
           </div>

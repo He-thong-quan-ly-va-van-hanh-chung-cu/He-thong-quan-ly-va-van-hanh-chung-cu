@@ -43,7 +43,7 @@ export const TicketDispatchTable: React.FC<TicketDispatchTableProps> = ({
   return (
     <Card>
       <CardHeader>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div className="flex items-center justify-between gap-2">
           <CardTitle>
             Danh Sách Sự Cố Kỹ Thuật ({pagination.total} phiếu)
           </CardTitle>
@@ -52,17 +52,17 @@ export const TicketDispatchTable: React.FC<TicketDispatchTableProps> = ({
       </CardHeader>
 
       {errorMessage && (
-        <div style={{ padding: '0 1.25rem 1rem 1.25rem' }}>
+        <div className="px-5 pb-4">
           <AlertBanner type="error" message={errorMessage} />
         </div>
       )}
 
       {loading ? (
-        <div style={{ padding: '3rem', textAlign: 'center' }}>
+        <div className="p-12 text-center">
           <LoadingSpinner size="lg" text="Đang nạp dữ liệu phiếu báo hỏng..." />
         </div>
       ) : tickets.length === 0 ? (
-        <div style={{ padding: '2rem' }}>
+        <div className="p-8">
           <EmptyState
             title="Không có phiếu sự cố nào"
             description={
@@ -76,49 +76,47 @@ export const TicketDispatchTable: React.FC<TicketDispatchTableProps> = ({
         </div>
       ) : (
         <>
-          <div style={{ overflowX: 'auto', width: '100%' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.875rem' }}>
+          <div className="overflow-x-auto w-full">
+            <table className="w-full border-collapse text-left text-sm">
               <thead>
-                <tr style={{ backgroundColor: 'var(--bg-muted, #f8fafc)', borderBottom: '1px solid var(--border-color)' }}>
-                  <th style={{ padding: '0.75rem 1rem', fontWeight: 600, color: 'var(--text-secondary)', fontSize: '0.75rem', textTransform: 'uppercase' }}>
+                <tr className="bg-slate-50 border-b border-slate-200">
+                  <th scope="col" className="px-4 py-3 font-semibold text-slate-600 text-xs uppercase tracking-wider whitespace-nowrap">
                     Mã / Hạng mục
                   </th>
-                  <th style={{ padding: '0.75rem 1rem', fontWeight: 600, color: 'var(--text-secondary)', fontSize: '0.75rem', textTransform: 'uppercase' }}>
+                  <th scope="col" className="px-4 py-3 font-semibold text-slate-600 text-xs uppercase tracking-wider whitespace-nowrap">
                     Căn hộ / Người báo
                   </th>
-                  <th style={{ padding: '0.75rem 1rem', fontWeight: 600, color: 'var(--text-secondary)', fontSize: '0.75rem', textTransform: 'uppercase' }}>
+                  <th scope="col" className="px-4 py-3 font-semibold text-slate-600 text-xs uppercase tracking-wider">
                     Mô tả sự cố
                   </th>
-                  <th style={{ padding: '0.75rem 1rem', fontWeight: 600, color: 'var(--text-secondary)', fontSize: '0.75rem', textTransform: 'uppercase' }}>
+                  <th scope="col" className="px-4 py-3 font-semibold text-slate-600 text-xs uppercase tracking-wider whitespace-nowrap">
                     Trạng thái
                   </th>
-                  <th style={{ padding: '0.75rem 1rem', fontWeight: 600, color: 'var(--text-secondary)', fontSize: '0.75rem', textTransform: 'uppercase' }}>
+                  <th scope="col" className="px-4 py-3 font-semibold text-slate-600 text-xs uppercase tracking-wider whitespace-nowrap">
                     Thợ phụ trách
                   </th>
-                  <th style={{ padding: '0.75rem 1rem', fontWeight: 600, color: 'var(--text-secondary)', fontSize: '0.75rem', textTransform: 'uppercase', textAlign: 'right' }}>
+                  <th scope="col" className="px-4 py-3 font-semibold text-slate-600 text-xs uppercase tracking-wider text-right whitespace-nowrap">
                     Thao tác
                   </th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody className="divide-y divide-slate-200">
                 {tickets.map((t) => (
                   <tr
                     key={t.id}
-                    style={{
-                      borderBottom: '1px solid var(--border-color)',
-                      backgroundColor: t.isDuplicate ? 'rgba(254, 243, 199, 0.35)' : 'transparent',
-                      transition: 'background-color 0.15s ease',
-                    }}
+                    className={`transition-colors ${
+                      t.isDuplicate ? 'bg-amber-50/50 hover:bg-amber-50/80' : 'hover:bg-slate-50/75'
+                    }`}
                   >
-                    <td style={{ padding: '0.875rem 1rem', verticalAlign: 'middle' }}>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
-                        <span style={{ fontWeight: 700, color: 'var(--text-primary)' }}>
+                    <td className="px-4 py-3.5 align-middle">
+                      <div className="flex flex-col gap-1">
+                        <span className="font-bold text-slate-900">
                           #{t.id} - {formatTicketCategoryLabel(t.category)}
                         </span>
-                        <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                        <span className="text-xs text-slate-500">
                           {new Date(t.createdAt).toLocaleString('vi-VN')}
                         </span>
-                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.25rem' }}>
+                        <div className="flex flex-wrap gap-1">
                           <Badge variant={t.ticketType === 'PAID_REPAIR' ? 'warning' : 'neutral'}>
                             {t.ticketType === 'PAID_REPAIR' ? 'Có phí (B)' : 'Chung cư (A)'}
                           </Badge>
@@ -145,81 +143,70 @@ export const TicketDispatchTable: React.FC<TicketDispatchTableProps> = ({
                       </div>
                     </td>
 
-                    <td style={{ padding: '0.875rem 1rem', verticalAlign: 'middle' }}>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.125rem' }}>
-                        <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
+                    <td className="px-4 py-3.5 align-middle">
+                      <div className="flex flex-col gap-0.5">
+                        <span className="font-semibold text-slate-900">
                           {t.room?.roomNumber ? `Phòng ${t.room.roomNumber}` : 'Khu vực chung'}
                         </span>
-                        <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                        <span className="text-xs text-slate-500">
                           {t.resident?.fullName || `Cư dân #${t.residentId}`}
                         </span>
                         {t.resident?.phone && (
-                          <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                          <span className="text-xs text-slate-500 tabular-nums">
                             {t.resident.phone}
                           </span>
                         )}
                       </div>
                     </td>
 
-                    <td style={{ padding: '0.875rem 1rem', verticalAlign: 'middle', maxWidth: '320px' }}>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+                    <td className="px-4 py-3.5 align-middle max-w-xs">
+                      <div className="flex flex-col gap-1">
                         {t.title && (
-                          <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
+                          <span className="font-semibold text-slate-900">
                             {t.title}
                           </span>
                         )}
-                        <p
-                          style={{
-                            margin: 0,
-                            fontSize: '0.8125rem',
-                            color: 'var(--text-secondary)',
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                            display: '-webkit-box',
-                            WebkitLineClamp: 2,
-                            WebkitBoxOrient: 'vertical',
-                          }}
-                        >
+                        <p className="m-0 text-[13px] text-slate-600 line-clamp-2">
                           {t.description}
                         </p>
                         {isSafeMediaUrl(t.mediaUrl) && (
-                          <span style={{ fontSize: '0.75rem', color: 'var(--primary-color, #2563eb)' }}>
+                          <span className="text-xs font-medium text-blue-600">
                             Có đính kèm sự cố
                           </span>
                         )}
                         {isSafeMediaUrl(t.completedMediaUrl) && (
-                          <span style={{ fontSize: '0.75rem', color: '#047857' }}>
+                          <span className="text-xs font-medium text-emerald-700">
                             Có tệp nghiệm thu
                           </span>
                         )}
                       </div>
                     </td>
 
-                    <td style={{ padding: '0.875rem 1rem', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
+                    <td className="px-4 py-3.5 align-middle whitespace-nowrap">
                       {renderStatusBadge(t.status)}
                     </td>
 
-                    <td style={{ padding: '0.875rem 1rem', verticalAlign: 'middle' }}>
+                    <td className="px-4 py-3.5 align-middle">
                       {t.technician ? (
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.125rem' }}>
-                          <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
+                        <div className="flex flex-col gap-0.5">
+                          <span className="font-semibold text-slate-900">
                             {t.technician.fullName}
                           </span>
                           {t.technician.phone && (
-                            <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                            <span className="text-xs text-slate-500 tabular-nums">
                               {t.technician.phone}
                             </span>
                           )}
                         </div>
                       ) : (
-                        <span style={{ fontSize: '0.8125rem', color: 'var(--text-muted, #94a3b8)', fontStyle: 'italic' }}>
+                        <span className="text-[13px] text-slate-400 italic">
                           Chưa phân công
                         </span>
                       )}
                     </td>
 
-                    <td style={{ padding: '0.875rem 1rem', verticalAlign: 'middle', textAlign: 'right', whiteSpace: 'nowrap' }}>
-                      <div style={{ display: 'inline-flex', justifyContent: 'flex-end', gap: '0.5rem', flexWrap: 'nowrap' }}>
+                    <td className="px-4 py-3.5 align-middle text-right whitespace-nowrap">
+                      <div className="inline-flex justify-end gap-2 flex-nowrap">
                         <Button
                           variant="secondary"
                           size="sm"
@@ -249,7 +236,7 @@ export const TicketDispatchTable: React.FC<TicketDispatchTableProps> = ({
           </div>
 
           {pagination.totalPages > 1 && (
-            <div style={{ padding: '1rem', borderTop: '1px solid var(--border-color)' }}>
+            <div className="p-4 border-t border-slate-200">
               <Pagination
                 currentPage={pagination.page}
                 totalPages={pagination.totalPages}

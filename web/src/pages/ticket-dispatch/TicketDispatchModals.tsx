@@ -63,31 +63,23 @@ export const AssignTechnicianModal: React.FC<AssignTechnicianModalProps> = ({
       }}
       title={`Phân Công Thợ - Phiếu #${ticket.id}`}
     >
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+      <div className="flex flex-col gap-4">
         {success && <AlertBanner type="success" message={success} />}
         {error && <AlertBanner type="error" message={error} />}
 
-        <div
-          style={{
-            padding: '0.75rem',
-            borderRadius: '0.5rem',
-            backgroundColor: 'var(--bg-muted, #f8fafc)',
-            border: '1px solid var(--border-color)',
-            fontSize: '0.875rem',
-          }}
-        >
-          <div style={{ fontWeight: 600, color: 'var(--text-primary)', marginBottom: '0.25rem' }}>
+        <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-sm space-y-1">
+          <div className="font-semibold text-slate-900">
             Hạng mục: {formatTicketCategoryLabel(ticket.category)}
           </div>
-          <div style={{ color: 'var(--text-secondary)', marginBottom: '0.25rem' }}>
+          <div className="text-slate-600">
             Căn hộ:{' '}
             {ticket.room?.roomNumber ? `Phòng ${ticket.room.roomNumber}` : 'Khu vực chung'}
           </div>
-          <div style={{ color: 'var(--text-secondary)' }}>
+          <div className="text-slate-600">
             Nội dung: {ticket.description}
           </div>
           {ticket.isDuplicate && (
-            <div style={{ marginTop: '0.5rem' }}>
+            <div className="pt-1.5">
               <Badge variant="warning">
                 Phiếu được hệ thống ghi nhận trùng lặp trong 24h
               </Badge>
@@ -96,22 +88,14 @@ export const AssignTechnicianModal: React.FC<AssignTechnicianModalProps> = ({
         </div>
 
         <div>
-          <label
-            style={{
-              display: 'block',
-              fontSize: '0.875rem',
-              fontWeight: 600,
-              color: 'var(--text-primary)',
-              marginBottom: '0.375rem',
-            }}
-          >
-            Chọn Thợ kỹ thuật tiếp nhận xử lý <span style={{ color: '#ef4444' }}>*</span>
+          <label className="block text-sm font-semibold text-slate-900 mb-1.5">
+            Chọn Thợ kỹ thuật tiếp nhận xử lý <span className="text-rose-500" aria-hidden="true">*</span>
           </label>
 
           {loadingTechnicians ? (
-            <div style={{ padding: '0.75rem 0', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            <div className="py-3 flex items-center gap-2">
               <LoadingSpinner size="sm" />
-              <span style={{ fontSize: '0.875rem', color: 'var(--text-secondary)' }}>
+              <span className="text-sm text-slate-500">
                 Đang nạp danh sách thợ...
               </span>
             </div>
@@ -120,16 +104,7 @@ export const AssignTechnicianModal: React.FC<AssignTechnicianModalProps> = ({
               value={selectedTechnicianId}
               onChange={(e) => onChangeTechnicianId(e.target.value)}
               disabled={submitting}
-              style={{
-                width: '100%',
-                padding: '0.625rem 0.75rem',
-                fontSize: '0.875rem',
-                borderRadius: '0.375rem',
-                border: '1px solid var(--border-color)',
-                backgroundColor: 'var(--bg-surface)',
-                color: 'var(--text-primary)',
-                boxSizing: 'border-box',
-              }}
+              className="w-full px-3 py-2.5 min-h-[44px] sm:min-h-[40px] text-sm rounded-xl border border-slate-200 bg-white text-slate-900 focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20 outline-none"
             >
               <option value="">-- Vui lòng chọn thợ kỹ thuật --</option>
               {technicians
@@ -143,15 +118,7 @@ export const AssignTechnicianModal: React.FC<AssignTechnicianModalProps> = ({
           )}
         </div>
 
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'flex-end',
-            gap: '0.75rem',
-            paddingTop: '0.75rem',
-            borderTop: '1px solid var(--border-color)',
-          }}
-        >
+        <div className="flex flex-wrap justify-end gap-2.5 pt-3 border-t border-slate-200">
           <Button variant="secondary" disabled={submitting} onClick={onClose}>
             Hủy bỏ
           </Button>
@@ -259,7 +226,7 @@ export const DispatchDetailModal: React.FC<DispatchDetailModalProps> = ({
       onClose={onClose}
       title={`Chi Tiết Sự Cố #${ticket.id} - ${formatTicketCategoryLabel(ticket.category)}`}
     >
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', maxHeight: '75vh', overflowY: 'auto' }}>
+      <div className="flex flex-col gap-4 max-h-[75vh] overflow-y-auto pr-0.5">
         {modalNotice && (
           <AlertBanner
             type={modalNotice.type}
@@ -267,40 +234,40 @@ export const DispatchDetailModal: React.FC<DispatchDetailModalProps> = ({
             onClose={() => setModalNotice(null)}
           />
         )}
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', fontSize: '0.875rem' }}>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
           <div>
-            <span style={{ color: 'var(--text-secondary)', display: 'block', fontSize: '0.75rem' }}>
+            <span className="text-slate-500 block text-xs">
               Trạng thái hiện tại:
             </span>
-            <div style={{ marginTop: '0.25rem' }}>{renderStatusBadge(ticket.status)}</div>
+            <div className="mt-1">{renderStatusBadge(ticket.status)}</div>
           </div>
           <div>
-            <span style={{ color: 'var(--text-secondary)', display: 'block', fontSize: '0.75rem' }}>
+            <span className="text-slate-500 block text-xs">
               Thời gian gửi:
             </span>
-            <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
+            <span className="font-semibold text-slate-900">
               {new Date(ticket.createdAt).toLocaleString('vi-VN')}
             </span>
           </div>
           <div>
-            <span style={{ color: 'var(--text-secondary)', display: 'block', fontSize: '0.75rem' }}>
+            <span className="text-slate-500 block text-xs">
               Căn hộ:
             </span>
-            <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
+            <span className="font-semibold text-slate-900">
               {ticket.room?.roomNumber
                 ? `Phòng ${ticket.room.roomNumber} (Tầng ${ticket.room.floor || 'Chưa rõ'})`
                 : 'Khu vực chung'}
             </span>
           </div>
           <div>
-            <span style={{ color: 'var(--text-secondary)', display: 'block', fontSize: '0.75rem' }}>
+            <span className="text-slate-500 block text-xs">
               Người báo hỏng:
             </span>
-            <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
+            <span className="font-semibold text-slate-900">
               {ticket.resident?.fullName || `Cư dân #${ticket.residentId}`}
             </span>
             {ticket.resident?.phone && (
-              <span style={{ display: 'block', fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+              <span className="block text-xs text-slate-500 tabular-nums">
                 SĐT: {ticket.resident.phone}
               </span>
             )}
@@ -315,51 +282,31 @@ export const DispatchDetailModal: React.FC<DispatchDetailModalProps> = ({
         )}
 
         <div>
-          <span style={{ color: 'var(--text-secondary)', display: 'block', fontSize: '0.75rem', marginBottom: '0.25rem' }}>
+          <span className="text-slate-500 block text-xs mb-1">
             Tiêu đề & Nội dung mô tả sự cố:
           </span>
           {ticket.title && (
-            <div style={{ fontWeight: 700, color: 'var(--text-primary)', marginBottom: '0.25rem' }}>
+            <div className="font-bold text-slate-900 mb-1">
               {ticket.title}
             </div>
           )}
-          <div
-            style={{
-              padding: '0.75rem',
-              borderRadius: '0.375rem',
-              backgroundColor: 'var(--bg-muted, #f8fafc)',
-              border: '1px solid var(--border-color)',
-              color: 'var(--text-primary)',
-              fontSize: '0.875rem',
-              whiteSpace: 'pre-wrap',
-            }}
-          >
+          <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 text-sm whitespace-pre-wrap">
             {ticket.description}
           </div>
         </div>
 
         <div>
-          <span style={{ color: 'var(--text-secondary)', display: 'block', fontSize: '0.75rem', marginBottom: '0.25rem' }}>
+          <span className="text-slate-500 block text-xs mb-1">
             Thợ kỹ thuật tiếp nhận:
           </span>
           {ticket.technician ? (
-            <div
-              style={{
-                padding: '0.625rem 0.75rem',
-                borderRadius: '0.375rem',
-                backgroundColor: 'rgba(59, 130, 246, 0.08)',
-                border: '1px solid rgba(59, 130, 246, 0.25)',
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-              }}
-            >
+            <div className="px-3 py-2.5 rounded-xl bg-blue-50/70 border border-blue-200 flex flex-wrap justify-between items-center gap-2">
               <div>
-                <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
+                <div className="font-semibold text-slate-900">
                   {ticket.technician.fullName}
                 </div>
                 {ticket.technician.phone && (
-                  <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                  <div className="text-xs text-slate-600 tabular-nums">
                     SĐT: {ticket.technician.phone}
                   </div>
                 )}
@@ -378,18 +325,8 @@ export const DispatchDetailModal: React.FC<DispatchDetailModalProps> = ({
               )}
             </div>
           ) : (
-            <div
-              style={{
-                padding: '0.625rem 0.75rem',
-                borderRadius: '0.375rem',
-                backgroundColor: 'var(--bg-muted, #f8fafc)',
-                border: '1px dashed var(--border-color)',
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-              }}
-            >
-              <span style={{ fontSize: '0.875rem', color: 'var(--text-secondary)' }}>
+            <div className="px-3 py-2.5 rounded-xl bg-slate-50 border border-dashed border-slate-300 flex flex-wrap justify-between items-center gap-2">
+              <span className="text-sm text-slate-500">
                 Chưa phân công thợ kỹ thuật.
               </span>
               {ticket.status !== 'COMPLETED' && ticket.status !== 'CLOSED' && ticket.status !== 'CANCELLED' && canAssign && (
@@ -410,12 +347,12 @@ export const DispatchDetailModal: React.FC<DispatchDetailModalProps> = ({
 
         {incidentMediaUrls.length > 0 && (
           <div>
-            <span style={{ color: 'var(--text-secondary)', display: 'block', fontSize: '0.75rem', marginBottom: '0.375rem' }}>
+            <span className="text-slate-500 block text-xs mb-1.5">
               {incidentMediaUrls.length > 1
                 ? `Ảnh hiện trường sự cố do cư dân gửi (${incidentMediaUrls.length} ảnh):`
                 : 'Ảnh hiện trường sự cố do cư dân gửi:'}
             </span>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
+            <div className="flex flex-wrap gap-2">
               {incidentMediaUrls.map((url, idx) => (
                 <SecureMediaViewer
                   key={`${ticket.id}-incident-${idx}-${url}`}
@@ -430,7 +367,7 @@ export const DispatchDetailModal: React.FC<DispatchDetailModalProps> = ({
 
         {isSafeMediaUrl(ticket.completedMediaUrl) && (
           <div>
-            <span style={{ color: 'var(--text-secondary)', display: 'block', fontSize: '0.75rem', marginBottom: '0.375rem' }}>
+            <span className="text-slate-500 block text-xs mb-1.5">
               Tệp nghiệm thu sau sửa chữa:
             </span>
             <SecureMediaViewer
@@ -441,33 +378,25 @@ export const DispatchDetailModal: React.FC<DispatchDetailModalProps> = ({
         )}
 
         {canAssign && !isClosedOrCancelled && (
-          <div
-            style={{
-              padding: '0.75rem',
-              borderRadius: '0.5rem',
-              border: '1px solid var(--border-color)',
-              backgroundColor: 'var(--bg-muted, #f8fafc)',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '0.625rem',
-            }}
-          >
-            <div style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+          <div className="p-3 rounded-xl border border-slate-200 bg-slate-50 flex flex-col gap-2.5">
+            <div className="text-xs font-bold text-slate-900">
               Phân loại & SLA / Hủy phiếu
             </div>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', alignItems: 'center' }}>
+            <div className="flex flex-wrap gap-2 items-center">
               <select
+                aria-label="Loại yêu cầu"
                 value={editType}
                 onChange={(e) => setEditType(e.target.value as TicketTypeValue)}
-                style={{ padding: '0.375rem 0.5rem', fontSize: '0.75rem', borderRadius: '0.375rem', border: '1px solid var(--border-color)' }}
+                className="px-2.5 py-1.5 min-h-[40px] sm:min-h-[34px] text-xs rounded-lg border border-slate-200 bg-white text-slate-900"
               >
                 <option value="BUILDING_MAINTENANCE">Sự cố chung cư (Loại A)</option>
                 <option value="PAID_REPAIR">Sửa chữa có phí (Loại B)</option>
               </select>
               <select
+                aria-label="Mức độ ưu tiên"
                 value={editPriority}
                 onChange={(e) => setEditPriority(e.target.value as TicketPriorityValue)}
-                style={{ padding: '0.375rem 0.5rem', fontSize: '0.75rem', borderRadius: '0.375rem', border: '1px solid var(--border-color)' }}
+                className="px-2.5 py-1.5 min-h-[40px] sm:min-h-[34px] text-xs rounded-lg border border-slate-200 bg-white text-slate-900"
               >
                 <option value="LOW">Ưu tiên Thấp</option>
                 <option value="MEDIUM">Ưu tiên Trung bình</option>
@@ -479,13 +408,14 @@ export const DispatchDetailModal: React.FC<DispatchDetailModalProps> = ({
               </Button>
             </div>
             {ticket.status !== 'COMPLETED' && (
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', alignItems: 'center' }}>
+              <div className="flex flex-wrap gap-2 items-center">
                 <input
                   type="text"
+                  aria-label="Lý do hủy phiếu"
                   value={cancelReason}
                   onChange={(e) => setCancelReason(e.target.value)}
                   placeholder="Lý do hủy phiếu (bắt buộc >= 5 ký tự nếu đang sửa)..."
-                  style={{ flex: 1, minWidth: '180px', padding: '0.375rem 0.5rem', fontSize: '0.75rem', borderRadius: '0.375rem', border: '1px solid var(--border-color)' }}
+                  className="flex-1 min-w-[180px] px-2.5 py-1.5 min-h-[40px] sm:min-h-[34px] text-xs rounded-lg border border-slate-200 bg-white text-slate-900"
                 />
                 <Button variant="danger" size="sm" isLoading={cancelling} onClick={() => void handleCancelTicket()}>
                   Hủy phiếu
@@ -502,7 +432,7 @@ export const DispatchDetailModal: React.FC<DispatchDetailModalProps> = ({
           onChanged={onUpdated}
         />
 
-        <div style={{ display: 'flex', justifyContent: 'flex-end', paddingTop: '0.5rem' }}>
+        <div className="flex justify-end pt-2">
           <Button variant="secondary" onClick={onClose}>
             Đóng
           </Button>

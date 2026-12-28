@@ -82,7 +82,7 @@ export const NotificationBell: React.FC = () => {
         aria-label={unreadCount > 0 ? `Thông báo (${unreadCount} chưa đọc)` : 'Thông báo'}
         aria-expanded={isOpen}
         aria-haspopup="true"
-        className={`relative inline-flex items-center justify-center w-10 h-10 rounded-lg border transition ${
+        className={`relative inline-flex items-center justify-center min-w-[44px] min-h-[44px] sm:min-w-[40px] sm:min-h-[40px] sm:w-10 sm:h-10 rounded-xl border transition ${
           isOpen
             ? 'bg-slate-100 text-slate-900 border-slate-300'
             : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100 hover:text-slate-900'

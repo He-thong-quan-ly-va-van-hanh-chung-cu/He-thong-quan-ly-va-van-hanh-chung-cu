@@ -26,14 +26,14 @@ const ACTOR_META: Record<
   ADMIN: {
     name: 'Quản trị',
     shortDesc: 'Quản trị hệ thống',
-    activeClass: 'bg-rose-600 text-white border-rose-600 shadow-sm',
-    dotColor: 'bg-rose-200',
+    activeClass: 'bg-blue-700 text-white border-blue-700 shadow-sm',
+    dotColor: 'bg-blue-200',
   },
   STAFF: {
     name: 'Ban quản lý',
     shortDesc: 'Nhân viên Ban quản lý',
-    activeClass: 'bg-indigo-600 text-white border-indigo-600 shadow-sm',
-    dotColor: 'bg-indigo-200',
+    activeClass: 'bg-teal-600 text-white border-teal-600 shadow-sm',
+    dotColor: 'bg-teal-200',
   },
   RESIDENT: {
     name: 'Cư dân',
@@ -44,8 +44,8 @@ const ACTOR_META: Record<
   BQT: {
     name: 'Ban quản trị',
     shortDesc: 'Ban quản trị giám sát',
-    activeClass: 'bg-amber-600 text-white border-amber-600 shadow-sm',
-    dotColor: 'bg-amber-200',
+    activeClass: 'bg-violet-600 text-white border-violet-600 shadow-sm',
+    dotColor: 'bg-violet-200',
   },
 };
 
@@ -204,12 +204,12 @@ export const Header: React.FC<HeaderProps> = ({
     activeRole && WEB_PORTAL_ROLES.includes(activeRole) ? activeRole : null;
 
   const topLeftIconBg: Record<AppRole, string> = {
-    ADMIN: 'bg-rose-50 text-rose-600 ring-1 ring-inset ring-rose-600/15',
+    ADMIN: 'bg-blue-50 text-blue-700 ring-1 ring-inset ring-blue-700/15',
     STAFF:
       activeUser?.department === 'TECHNICAL'
         ? 'bg-emerald-50 text-emerald-600 ring-1 ring-inset ring-emerald-600/15'
-        : 'bg-indigo-50 text-indigo-600 ring-1 ring-inset ring-indigo-600/15',
-    BQT: 'bg-amber-50 text-amber-600 ring-1 ring-inset ring-amber-600/20',
+        : 'bg-teal-50 text-teal-700 ring-1 ring-inset ring-teal-600/15',
+    BQT: 'bg-violet-50 text-violet-700 ring-1 ring-inset ring-violet-600/20',
     RESIDENT: 'bg-sky-50 text-sky-600 ring-1 ring-inset ring-sky-600/15',
   };
 
@@ -247,7 +247,7 @@ export const Header: React.FC<HeaderProps> = ({
             data-actor-role={role}
             data-actor-active={isCurrent ? 'true' : 'false'}
             data-actor-available={isLoggedIn ? 'true' : 'false'}
-            className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 min-h-[34px] rounded-lg border text-xs font-semibold tracking-tight transition-all shrink-0 whitespace-nowrap select-none ${
+            className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 min-h-[40px] sm:min-h-[34px] rounded-lg border text-xs font-semibold tracking-tight transition-all shrink-0 whitespace-nowrap select-none ${
               isLocked
                 ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed opacity-60'
                 : isCurrent
@@ -311,7 +311,7 @@ export const Header: React.FC<HeaderProps> = ({
                 disabled={loggingOut}
                 onClick={handleLogoutAll}
                 data-testid="exit-demo-button"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[32px] rounded-lg bg-white hover:bg-amber-100/80 text-amber-900 border border-amber-300 text-xs font-semibold transition disabled:opacity-60"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[40px] sm:min-h-[34px] rounded-lg bg-white hover:bg-amber-100/80 text-amber-900 border border-amber-300 text-xs font-semibold transition disabled:opacity-60"
               >
                 <svg className="w-3.5 h-3.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
                   <path
@@ -358,7 +358,7 @@ export const Header: React.FC<HeaderProps> = ({
             <button
               type="button"
               onClick={onToggleMobile}
-              className="lg:hidden p-2 rounded-xl text-slate-600 hover:text-slate-900 hover:bg-slate-100 border border-slate-200 transition min-h-[40px] min-w-[40px] flex items-center justify-center shrink-0"
+              className="lg:hidden p-2 rounded-xl text-slate-600 hover:text-slate-900 hover:bg-slate-100 border border-slate-200 transition min-h-[44px] min-w-[44px] flex items-center justify-center shrink-0"
               aria-label="Mở danh mục điều hướng"
             >
               <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
@@ -406,7 +406,7 @@ export const Header: React.FC<HeaderProps> = ({
                 onClick={handleOpenSettings}
                 title="Cài đặt"
                 aria-label="Cài đặt"
-                className="inline-flex items-center justify-center w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-white text-slate-600 border border-slate-200 hover:bg-slate-50 hover:text-slate-900 transition shadow-[0_1px_2px_rgba(15,23,42,0.04)] shrink-0"
+                className="inline-flex items-center justify-center min-w-[44px] min-h-[44px] sm:min-w-[40px] sm:min-h-[40px] sm:w-10 sm:h-10 rounded-xl bg-white text-slate-600 border border-slate-200 hover:bg-slate-50 hover:text-slate-900 transition shadow-[0_1px_2px_rgba(15,23,42,0.04)] shrink-0"
               >
                 <svg
                   className="w-[18px] h-[18px]"

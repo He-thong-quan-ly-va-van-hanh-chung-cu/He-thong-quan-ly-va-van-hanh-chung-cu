@@ -52,7 +52,16 @@ export const AppLayout: React.FC = () => {
   const actorTheme = getActorTheme(activeRole);
 
   return (
-    <div className={`flex min-h-screen ${actorTheme.layoutBgClass} font-sans text-slate-900 selection:bg-indigo-500 selection:text-white`}>
+    <div
+      data-actor-theme={actorTheme.role.toLowerCase()}
+      className={`flex min-h-screen ${actorTheme.layoutBgClass} font-sans text-slate-900 selection:bg-slate-900 selection:text-white`}
+    >
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[100] focus:px-4 focus:py-2.5 focus:rounded-xl focus:bg-slate-900 focus:text-white focus:text-sm focus:font-semibold focus:shadow-lg"
+      >
+        Chuyển đến nội dung chính
+      </a>
       {/* 1. Sidebar điều hướng đa màn hình theo active role */}
       <Sidebar
         isMobileOpen={isMobileMenuOpen}
@@ -102,7 +111,11 @@ export const AppLayout: React.FC = () => {
             </div>
           </div>
         )}
-        <main className={`flex-1 p-4 md:p-6 lg:p-8 overflow-y-auto overflow-x-hidden ${activeRole === 'RESIDENT' ? 'pb-24 lg:pb-8' : ''}`}>
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className={`flex-1 p-4 md:p-6 lg:p-8 overflow-y-auto overflow-x-hidden focus:outline-none ${activeRole === 'RESIDENT' ? 'pb-24 lg:pb-8' : ''}`}
+        >
           <div className="max-w-[1440px] mx-auto w-full">
             <Suspense fallback={<RouteLoadingFallback />}>
               {/* Key theo user/role/epoch giúp remount sạch mọi trang, polling, timer và Socket khi chuyển phiên */}

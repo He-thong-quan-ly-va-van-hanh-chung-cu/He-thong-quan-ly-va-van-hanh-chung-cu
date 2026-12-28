@@ -3,24 +3,10 @@ import { Modal, AlertBanner, Button } from '../../components/common';
 import { InvoiceItem, PayFormData, PaymentMethodType } from './types';
 import { formatCents, formatCurrency, subtractMoney, toCents } from './money';
 
-const inputStyle: React.CSSProperties = {
-  width: '100%',
-  padding: '0.5rem 0.75rem',
-  fontSize: '0.875rem',
-  borderRadius: '0.375rem',
-  border: '1px solid var(--border-color)',
-  backgroundColor: 'var(--bg-surface)',
-  color: 'var(--text-primary)',
-  boxSizing: 'border-box',
-};
+const inputClass =
+  'w-full px-3 py-2 min-h-[44px] sm:min-h-[40px] text-sm rounded-xl border border-slate-200 bg-white text-slate-900 focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20 outline-none disabled:bg-slate-50 disabled:cursor-not-allowed';
 
-const labelStyle: React.CSSProperties = {
-  display: 'block',
-  fontSize: '0.875rem',
-  fontWeight: 600,
-  color: 'var(--text-primary)',
-  marginBottom: '0.375rem',
-};
+const labelClass = 'block text-xs font-semibold text-slate-700 mb-1.5';
 
 interface PaymentReconciliationModalProps {
   isOpen: boolean;
@@ -57,23 +43,14 @@ export const PaymentReconciliationModal: React.FC<PaymentReconciliationModalProp
       }}
       title={`Đối Soát & Xác Nhận Thu Tiền [HĐ #${invoice.id}]`}
     >
-      <form onSubmit={onSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+      <form onSubmit={onSubmit} className="flex flex-col gap-4">
         {error && <AlertBanner type="error" message={error} />}
         {success && <AlertBanner type="success" message={success} />}
 
-        <div
-          style={{
-            backgroundColor: 'var(--bg-muted, #f8fafc)',
-            padding: '0.75rem 1rem',
-            borderRadius: '0.5rem',
-            border: '1px solid var(--border-color)',
-            fontSize: '0.8125rem',
-            lineHeight: '1.6',
-          }}
-        >
+        <div className="bg-slate-50 px-4 py-3 rounded-xl border border-slate-200 text-xs sm:text-[13px] leading-relaxed space-y-0.5 tabular-nums">
           <div>
             <strong>Căn hộ:</strong> P.{invoice.room?.roomNumber || invoice.roomId} - Kỳ:{' '}
-            <span style={{ fontWeight: 700, color: '#4f46e5' }}>{invoice.month}</span>
+            <span className="font-bold text-indigo-700">{invoice.month}</span>
           </div>
           <div>
             <strong>Tổng tiền:</strong> {formatCurrency(invoice.totalAmount, true)}
@@ -85,7 +62,7 @@ export const PaymentReconciliationModal: React.FC<PaymentReconciliationModalProp
           )}
           <div>
             <strong>Số tiền còn phải thu:</strong>{' '}
-            <span style={{ fontWeight: 700, color: '#e11d48' }}>
+            <span className="font-bold text-rose-600">
               {formatCents(
                 subtractMoney(
                   toCents(invoice.totalAmount, true),
@@ -97,8 +74,8 @@ export const PaymentReconciliationModal: React.FC<PaymentReconciliationModalProp
         </div>
 
         <div>
-          <label style={labelStyle}>
-            Số tiền thực thu (VND) <span style={{ color: '#ef4444' }}>*</span>
+          <label className={labelClass}>
+            Số tiền thực thu (VND) <span className="text-rose-500" aria-hidden="true">*</span>
           </label>
           <input
             type="number"
@@ -109,16 +86,11 @@ export const PaymentReconciliationModal: React.FC<PaymentReconciliationModalProp
             value={formData.paidAmount}
             onChange={(e) => setFormData({ ...formData, paidAmount: e.target.value })}
             disabled={submitting}
-            style={{
-              ...inputStyle,
-              backgroundColor: allowPartialPayment
-                ? 'var(--bg-surface)'
-                : 'var(--bg-muted, #f1f5f9)',
-              fontWeight: 700,
-              cursor: allowPartialPayment ? 'text' : 'not-allowed',
-            }}
+            className={`${inputClass} font-bold tabular-nums ${
+              allowPartialPayment ? 'bg-white cursor-text' : 'bg-slate-100 cursor-not-allowed'
+            }`}
           />
-          <p style={{ margin: '0.35rem 0 0', fontSize: '0.75rem', color: 'var(--text-secondary, #64748b)' }}>
+          <p className="mt-1.5 text-xs text-slate-500">
             {allowPartialPayment
               ? 'Hệ thống đang bật thanh toán một phần: có thể nhập số tiền <= số còn lại.'
               : 'Theo cấu hình tòa nhà hiện tại, hóa đơn bắt buộc thanh toán đủ 100% số tiền còn lại trong 1 lần.'}
@@ -126,8 +98,8 @@ export const PaymentReconciliationModal: React.FC<PaymentReconciliationModalProp
         </div>
 
         <div>
-          <label style={labelStyle}>
-            Phương thức thanh toán <span style={{ color: '#ef4444' }}>*</span>
+          <label className={labelClass}>
+            Phương thức thanh toán <span className="text-rose-500" aria-hidden="true">*</span>
           </label>
           <select
             value={formData.paymentMethod}
@@ -138,7 +110,7 @@ export const PaymentReconciliationModal: React.FC<PaymentReconciliationModalProp
               })
             }
             disabled={submitting}
-            style={inputStyle}
+            className={inputClass}
           >
             <option value="VIETQR">VietQR (Đối soát thủ công)</option>
             <option value="BANK_TRANSFER">Chuyển khoản trực tiếp</option>
@@ -147,7 +119,7 @@ export const PaymentReconciliationModal: React.FC<PaymentReconciliationModalProp
         </div>
 
         <div>
-          <label style={labelStyle}>Mã chuẩn chi / Mã giao dịch ngân hàng</label>
+          <label className={labelClass}>Mã chuẩn chi / Mã giao dịch ngân hàng</label>
           <input
             type="text"
             maxLength={100}
@@ -155,12 +127,12 @@ export const PaymentReconciliationModal: React.FC<PaymentReconciliationModalProp
             value={formData.transactionCode}
             onChange={(e) => setFormData({ ...formData, transactionCode: e.target.value })}
             disabled={submitting}
-            style={inputStyle}
+            className={inputClass}
           />
         </div>
 
         <div>
-          <label style={labelStyle}>Ghi chú đối soát sao kê</label>
+          <label className={labelClass}>Ghi chú đối soát sao kê</label>
           <textarea
             rows={2}
             maxLength={500}
@@ -168,19 +140,11 @@ export const PaymentReconciliationModal: React.FC<PaymentReconciliationModalProp
             value={formData.note}
             onChange={(e) => setFormData({ ...formData, note: e.target.value })}
             disabled={submitting}
-            style={inputStyle}
+            className={`${inputClass} min-h-[72px] resize-y`}
           />
         </div>
 
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'flex-end',
-            gap: '0.75rem',
-            paddingTop: '0.75rem',
-            borderTop: '1px solid var(--border-color)',
-          }}
-        >
+        <div className="flex flex-wrap justify-end gap-2.5 pt-3 border-t border-slate-200">
           <Button type="button" variant="secondary" disabled={submitting} onClick={onClose}>
             Hủy bỏ
           </Button>

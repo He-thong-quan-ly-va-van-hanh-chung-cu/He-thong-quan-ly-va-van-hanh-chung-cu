@@ -4,6 +4,7 @@ import { API_ENDPOINTS } from '../../api/endpoints';
 import { ApiEnvelope, getStoredUser } from '../../utils/auth';
 import { useAuth } from '../../contexts/AuthContext';
 import {
+  ActionPromptModal,
   AlertBanner,
   Badge,
   Button,
@@ -36,6 +37,8 @@ export const AccountingPeriodsPage: React.FC = () => {
   const [periods, setPeriods] = useState<AccountingPeriod[]>([]);
   const [targetPeriod, setTargetPeriod] = useState(new Date().toISOString().slice(0, 7));
   const [reason, setReason] = useState('');
+  const [reopenTarget, setReopenTarget] = useState<AccountingPeriod | null>(null);
+  const [reopenBusy, setReopenBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -161,13 +164,7 @@ export const AccountingPeriodsPage: React.FC = () => {
                             variant="secondary"
                             disabled={p.lockedById === currentUserId}
                             title={p.lockedById === currentUserId ? 'Maker-Checker: người khóa không được tự mở lại' : undefined}
-                            onClick={() => {
-                              const reopenReason = window.prompt(`Nhập lý do mở lại kỳ ${p.period} (tối thiểu 5 ký tự):`);
-                              if (!reopenReason || reopenReason.trim().length < 5) return;
-                              void act(API_ENDPOINTS.FINANCE.PERIOD_REOPEN(p.period), `Đã mở lại kỳ ${p.period}.`, {
-                                reason: reopenReason.trim(),
-                              });
-                            }}
+                            onClick={() => setReopenTarget(p)}
                           >
                             {p.lockedById === currentUserId ? 'Chờ người khác mở lại' : 'Mở lại (Reopen)'}
                           </Button>
@@ -181,6 +178,31 @@ export const AccountingPeriodsPage: React.FC = () => {
           )}
         </CardContent>
       </Card>
+
+      <ActionPromptModal
+        isOpen={Boolean(reopenTarget)}
+        onClose={() => setReopenTarget(null)}
+        title={`Mở lại kỳ kế toán ${reopenTarget?.period || ''}`}
+        description="Thao tác mở lại kỳ kế toán đã khóa/chốt sẽ được ghi nhận vào AuditLog."
+        fieldLabel="Lý do mở lại kỳ"
+        fieldPlaceholder="Nhập lý do tối thiểu 5 ký tự..."
+        confirmLabel="Xác nhận mở lại"
+        confirmVariant="primary"
+        minLength={5}
+        isLoading={reopenBusy}
+        onConfirm={async ({ primary }) => {
+          if (!reopenTarget) return;
+          setReopenBusy(true);
+          try {
+            await act(API_ENDPOINTS.FINANCE.PERIOD_REOPEN(reopenTarget.period), `Đã mở lại kỳ ${reopenTarget.period}.`, {
+              reason: primary,
+            });
+            setReopenTarget(null);
+          } finally {
+            setReopenBusy(false);
+          }
+        }}
+      />
     </div>
   );
 };

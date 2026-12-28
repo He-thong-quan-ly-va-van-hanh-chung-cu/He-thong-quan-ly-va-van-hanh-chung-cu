@@ -348,21 +348,7 @@ export const FeedbackManagementPage: React.FC = () => {
       {/* 1. HEADER */}
       <header className="fb-header-card">
         <div>
-          <span
-            style={{
-              display: 'inline-block',
-              padding: '0.15rem 0.65rem',
-              borderRadius: '9999px',
-              fontSize: '0.7rem',
-              fontWeight: 700,
-              letterSpacing: '0.05em',
-              textTransform: 'uppercase',
-              backgroundColor: '#ede9fe',
-              color: '#5b21b6',
-              border: '1px solid #ddd6fe',
-              marginBottom: '0.5rem',
-            }}
-          >
+          <span className="inline-block px-2.5 py-0.5 rounded-full text-[11px] font-bold tracking-wider uppercase bg-violet-100 text-violet-800 border border-violet-200 mb-2">
             Phản ánh & Đóng góp
           </span>
           <h1 className="fb-title">Hòm Thư Phản Ánh & Góp Ý Cư Dân</h1>

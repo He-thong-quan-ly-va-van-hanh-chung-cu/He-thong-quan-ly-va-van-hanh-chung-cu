@@ -5,6 +5,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { ApiEnvelope, getStoredUser } from '../../utils/auth';
 import { formatResidentMoney } from '../../utils/residentPortal';
 import {
+  ActionPromptModal,
   AlertBanner,
   Badge,
   Button,
@@ -29,6 +30,7 @@ export const ContractsPage: React.FC = () => {
   const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const [createOpen, setCreateOpen] = useState(false);
+  const [terminateTarget, setTerminateTarget] = useState<any | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [form, setForm] = useState({
     contractNumber: '',
@@ -173,12 +175,7 @@ export const ContractsPage: React.FC = () => {
                         <Button
                           size="sm"
                           variant="danger"
-                          onClick={() => {
-                            const reason = window.prompt('Lý do chấm dứt hợp đồng:');
-                            if (reason && reason.trim().length >= 3) {
-                              void act(API_ENDPOINTS.CONTRACTS.TERMINATE(c.id), 'Đã chấm dứt.', { reason: reason.trim() });
-                            }
-                          }}
+                          onClick={() => setTerminateTarget(c)}
                         >
                           Chấm dứt
                         </Button>
@@ -210,6 +207,28 @@ export const ContractsPage: React.FC = () => {
           </div>
         </form>
       </Modal>
+      <ActionPromptModal
+        isOpen={Boolean(terminateTarget)}
+        onClose={() => setTerminateTarget(null)}
+        title={`Chấm dứt hợp đồng ${terminateTarget?.contractNumber || ''}`}
+        description="Vui lòng ghi rõ lý do chấm dứt để lưu trữ hồ sơ và kiểm toán."
+        fieldLabel="Lý do chấm dứt hợp đồng"
+        fieldPlaceholder="Nhập lý do tối thiểu 3 ký tự..."
+        confirmLabel="Xác nhận chấm dứt"
+        confirmVariant="danger"
+        minLength={3}
+        isLoading={submitting}
+        onConfirm={async ({ primary }) => {
+          if (!terminateTarget) return;
+          setSubmitting(true);
+          try {
+            await act(API_ENDPOINTS.CONTRACTS.TERMINATE(terminateTarget.id), 'Đã chấm dứt.', { reason: primary });
+            setTerminateTarget(null);
+          } finally {
+            setSubmitting(false);
+          }
+        }}
+      />
     </div>
   );
 };

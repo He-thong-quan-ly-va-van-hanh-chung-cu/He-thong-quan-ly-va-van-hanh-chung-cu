@@ -4,6 +4,7 @@ import { API_ENDPOINTS } from '../../api/endpoints';
 import { useAuth } from '../../contexts/AuthContext';
 import { ApiEnvelope } from '../../utils/auth';
 import {
+  ActionPromptModal,
   AlertBanner,
   Badge,
   Button,
@@ -33,6 +34,7 @@ export const VisitorsPage: React.FC = () => {
   const [plateResult, setPlateResult] = useState<any | null>(null);
 
   const [regOpen, setRegOpen] = useState(false);
+  const [denyTarget, setDenyTarget] = useState<any | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [form, setForm] = useState({ fullName: '', phone: '', company: '', purpose: '', hostRoomId: '', vehiclePlate: '' });
 
@@ -188,10 +190,7 @@ export const VisitorsPage: React.FC = () => {
                         <Button
                           size="sm"
                           variant="danger"
-                          onClick={() => {
-                            const reason = window.prompt('Lý do từ chối vào cổng:');
-                            if (reason && reason.trim().length >= 3) void act(API_ENDPOINTS.VISITORS.DENY(v.id), 'Đã từ chối.', { reason: reason.trim() });
-                          }}
+                          onClick={() => setDenyTarget(v)}
                         >
                           Từ chối
                         </Button>
@@ -220,6 +219,29 @@ export const VisitorsPage: React.FC = () => {
           </div>
         </form>
       </Modal>
+
+      <ActionPromptModal
+        isOpen={Boolean(denyTarget)}
+        onClose={() => setDenyTarget(null)}
+        title={`Từ chối khách vào cổng${denyTarget?.fullName ? ` — ${denyTarget.fullName}` : ''}`}
+        description="Vui lòng nhập lý do từ chối để lưu nhật ký an ninh."
+        fieldLabel="Lý do từ chối vào cổng"
+        fieldPlaceholder="Nhập lý do tối thiểu 3 ký tự..."
+        confirmLabel="Xác nhận từ chối"
+        confirmVariant="danger"
+        minLength={3}
+        isLoading={submitting}
+        onConfirm={async ({ primary }) => {
+          if (!denyTarget) return;
+          setSubmitting(true);
+          try {
+            await act(API_ENDPOINTS.VISITORS.DENY(denyTarget.id), 'Đã từ chối.', { reason: primary });
+            setDenyTarget(null);
+          } finally {
+            setSubmitting(false);
+          }
+        }}
+      />
     </div>
   );
 };

@@ -213,7 +213,7 @@ export const AdminStaffPage: React.FC = () => {
   return (
     <div className="space-y-6">
       <FeatureHeader
-        accent="rose"
+        accent="blue"
         eyebrow="Quản trị tổ chức"
         title="Nhân sự & Phòng ban Ban quản lý"
         description="Mỗi nhân sự sở hữu một tài khoản cá nhân độc lập, phân theo phòng ban và quyền hạn cụ thể."

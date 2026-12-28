@@ -22,13 +22,21 @@ import {
   PageToolbar,
   Pagination,
   StatusBadge,
+  Tabs,
 } from '../components/common';
 import { ExportActionBar, type ReportExportType } from './reports/ExportActionBar';
 
 type ReportTab = 'financial' | 'debt-aging' | 'operations' | 'assets' | 'security';
 
 export const ReportsCenterPage: React.FC = () => {
-  const { hasPermission } = useAuth();
+  const { hasPermission, activeRole } = useAuth();
+  const reportAccent = activeRole === 'BQT' ? 'violet' : activeRole === 'ADMIN' ? 'blue' : 'teal';
+  const reportBarColor =
+    activeRole === 'BQT'
+      ? 'bg-violet-600'
+      : activeRole === 'ADMIN'
+        ? 'bg-blue-700'
+        : 'bg-teal-600';
   const canFinView = hasPermission('reports.financial.view');
   const canFinExport = hasPermission('reports.financial.export');
   const canOpsView = hasPermission('reports.operations.view');
@@ -140,7 +148,7 @@ export const ReportsCenterPage: React.FC = () => {
     return (
       <div className="max-w-5xl mx-auto space-y-6">
         <PageHeader
-          accent="indigo"
+          accent={reportAccent}
           eyebrow="Báo cáo & Phân tích"
           title="Trung Tâm Báo Cáo"
           description="Tài khoản hiện tại chưa được cấp quyền xem phân hệ báo cáo nào."
@@ -154,7 +162,7 @@ export const ReportsCenterPage: React.FC = () => {
   return (
     <div className="w-full max-w-7xl mx-auto space-y-5">
       <PageHeader
-        accent="indigo"
+        accent={reportAccent}
         eyebrow="Báo cáo & Xuất dữ liệu"
         title="Trung Tâm Báo Cáo Tòa Nhà"
         description="Số liệu tổng hợp trực tiếp từ PostgreSQL (loại trừ hóa đơn nháp/VOIDED, trừ đảo giao dịch POSTED, tách rõ SLA thiếu timestamp)."
@@ -169,24 +177,13 @@ export const ReportsCenterPage: React.FC = () => {
       />
 
       {/* Tabs */}
-      <div className="flex flex-wrap gap-2" role="tablist" aria-label="Nhóm báo cáo">
-        {availableTabs.map((t) => (
-          <button
-            key={t.key}
-            role="tab"
-            type="button"
-            aria-selected={tab === t.key}
-            onClick={() => { setTab(t.key); setPage(1); }}
-            className={`min-h-[40px] px-4 rounded-xl text-sm font-semibold border transition ${
-              tab === t.key
-                ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
-                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-            }`}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
+      <Tabs<ReportTab>
+        accent={reportAccent}
+        ariaLabel="Nhóm báo cáo"
+        activeKey={tab}
+        onChange={(k) => { setTab(k); setPage(1); }}
+        items={availableTabs}
+      />
 
       {/* Filters */}
       <PageToolbar
@@ -228,7 +225,7 @@ export const ReportsCenterPage: React.FC = () => {
             <ChartContainer title="Doanh thu theo loại phí (VND)" subtitle={`Nguồn: ${data.revenueByFeeType?.source || 'N/A'}`}>
               <HorizontalBarChart
                 data={[
-                  { label: 'Phí quản lý', value: Number(data.revenueByFeeType?.managementFee || 0), colorClass: 'bg-blue-600' },
+                  { label: 'Phí quản lý', value: Number(data.revenueByFeeType?.managementFee || 0), colorClass: reportBarColor },
                   { label: 'Phí gửi xe', value: Number(data.revenueByFeeType?.parkingFee || 0), colorClass: 'bg-indigo-600' },
                   { label: 'Tiền nước', value: Number(data.revenueByFeeType?.waterFee || 0), colorClass: 'bg-cyan-600' },
                   { label: 'Tiền điện', value: Number(data.revenueByFeeType?.electricFee || 0), colorClass: 'bg-amber-500' },
@@ -244,7 +241,7 @@ export const ReportsCenterPage: React.FC = () => {
                 data={(data.monthlySeries || []).map((m: any) => ({
                   label: `${m.month} (Thu: ${formatResidentMoney(m.netCashCollected)} / Chi: ${formatResidentMoney(m.paidExpense)})`,
                   value: Math.max(0, Number(m.netCashCollected || 0)),
-                  colorClass: 'bg-emerald-600',
+                  colorClass: activeRole === 'BQT' ? 'bg-violet-600' : 'bg-emerald-600',
                 }))}
                 formatValue={(v) => formatResidentMoney(v)}
               />

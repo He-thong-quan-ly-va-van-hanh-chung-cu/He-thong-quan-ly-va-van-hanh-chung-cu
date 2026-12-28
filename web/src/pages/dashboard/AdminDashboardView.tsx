@@ -25,11 +25,11 @@ import { getRoleDisplayName } from '../../constants/menu';
 function getRoleBadgeVariant(role: string) {
   switch (role) {
     case 'ADMIN':
-      return 'danger' as const;
+      return 'info' as const;
     case 'STAFF':
-      return 'primary' as const;
+      return 'teal' as const;
     case 'BQT':
-      return 'warning' as const;
+      return 'violet' as const;
     case 'RESIDENT':
       return 'sky' as const;
     default:
@@ -138,7 +138,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   return (
     <div className="space-y-6">
       <FeatureHeader
-        accent="rose"
+        accent="blue"
         eyebrow="Quản trị hệ thống"
         title={title}
         description="Mô hình Quản trị hệ thống tách bạch: giám sát tài khoản toàn hệ thống và phân quyền nhân sự (không can thiệp hóa đơn/vận hành Ban quản lý)."
