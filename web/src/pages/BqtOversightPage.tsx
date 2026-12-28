@@ -34,6 +34,7 @@ export interface BqtOversightPageProps {
 
 type ExpenseQueueTab = 'PENDING_BQT_APPROVAL' | 'ALL_PENDING' | 'HISTORY';
 type DecisionQueueTab = 'PENDING' | 'HISTORY';
+type ApprovalSectionKey = 'EXPENSES' | 'ADJUSTMENTS' | 'REVERSALS';
 
 interface BqtAdjustmentRow {
   id: number;
@@ -66,6 +67,7 @@ interface BqtReversalRow {
   requestedById: number;
   requestedByName?: string;
   approvedByName?: string;
+  rejectionReason?: string | null;
   createdAt: string;
   decidedAt?: string | null;
 }
@@ -104,6 +106,7 @@ export const BqtOversightPage: React.FC<BqtOversightPageProps> = ({ embedded = f
   const [budgets, setBudgets] = useState<any[]>([]);
 
   // InvoiceAdjustment & PaymentReversal oversight
+  const [approvalSection, setApprovalSection] = useState<ApprovalSectionKey>('EXPENSES');
   const [adjTab, setAdjTab] = useState<DecisionQueueTab>('PENDING');
   const [adjustments, setAdjustments] = useState<BqtAdjustmentRow[]>([]);
   const [revTab, setRevTab] = useState<DecisionQueueTab>('PENDING');
@@ -173,6 +176,7 @@ export const BqtOversightPage: React.FC<BqtOversightPageProps> = ({ embedded = f
                   requestedById: rev.requestedById ?? rev.createdById,
                   requestedByName: rev.requestedBy?.fullName ?? rev.createdBy?.fullName,
                   approvedByName: rev.approvedBy?.fullName,
+                  rejectionReason: rev.rejectionReason ?? null,
                   createdAt: rev.createdAt,
                   decidedAt: rev.approvedAt || rev.postedAt || rev.updatedAt || null,
                 });
@@ -478,100 +482,321 @@ export const BqtOversightPage: React.FC<BqtOversightPageProps> = ({ embedded = f
             />
           </div>
 
-          {/* Above-Threshold Expense Approval Queue */}
+          {/* Unified Approval Hub (reduces excessive vertical height while keeping every queue 1 click away) */}
           <Card>
-            <CardHeader>
+            <CardHeader className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <CardTitle>Hàng đợi phê duyệt phiếu chi ({queue.length})</CardTitle>
+                <div>
+                  <CardTitle>Trung tâm phê duyệt BQT</CardTitle>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Phiếu chi vượt ngưỡng, điều chỉnh hóa đơn (DEBIT/CREDIT) và đảo giao dịch thanh toán — bắt buộc Maker-Checker &amp; lý do
+                  </p>
+                </div>
                 {serverThreshold && (
                   <Badge variant="violet">Ngưỡng máy chủ: &gt; {formatResidentMoney(serverThreshold)}</Badge>
                 )}
               </div>
-              <div className="pt-2">
-                <Tabs<ExpenseQueueTab>
-                  accent="violet"
-                  ariaLabel="Hàng đợi phiếu chi BQT"
-                  activeKey={queueTab}
-                  onChange={(k) => setQueueTab(k)}
-                  items={[
-                    { key: 'PENDING_BQT_APPROVAL', label: 'Chờ BQT duyệt' },
-                    { key: 'ALL_PENDING', label: 'Tất cả chờ duyệt' },
-                    { key: 'HISTORY', label: 'Lịch sử' },
-                  ]}
-                />
-              </div>
+              <Tabs<ApprovalSectionKey>
+                accent="violet"
+                ariaLabel="Nhóm phê duyệt BQT"
+                activeKey={approvalSection}
+                onChange={(k) => setApprovalSection(k)}
+                items={[
+                  { key: 'EXPENSES', label: `Phiếu chi (${dashboard.financial?.pendingBqtExpenseCount ?? 0})` },
+                  ...(canViewInvoices
+                    ? [{ key: 'ADJUSTMENTS' as ApprovalSectionKey, label: `Điều chỉnh hóa đơn (${pendingAdjustments.length})` }]
+                    : []),
+                  ...(canViewInvoices && (reversals.length > 0 || canApproveReversals)
+                    ? [{ key: 'REVERSALS' as ApprovalSectionKey, label: `Đảo giao dịch (${pendingReversals.length})` }]
+                    : []),
+                ]}
+              />
             </CardHeader>
-            <CardContent>
-              {queue.length === 0 ? (
-                <EmptyState
-                  title="Không có phiếu chi trong mục này"
-                  description="Các phiếu chi phù hợp với bộ lọc trạng thái sẽ tự động xuất hiện tại đây."
-                />
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-sm text-left border-collapse">
-                    <thead>
-                      <tr className="bg-slate-50 border-b text-xs uppercase text-slate-500">
-                        <th className="py-2.5 px-3">Số phiếu</th>
-                        <th className="py-2.5 px-3">Nội dung</th>
-                        <th className="py-2.5 px-3">Người lập</th>
-                        <th className="py-2.5 px-3 text-right">Số tiền</th>
-                        <th className="py-2.5 px-3">Trạng thái</th>
-                        <th className="py-2.5 px-3 text-right">Quyết định</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y">
-                      {queue.map((item) => {
-                        const isSelf = item.createdById === currentUserId;
-                        const isPendingStatus =
-                          item.status === 'PENDING_BQT_APPROVAL' || item.status === 'PENDING_APPROVAL';
-                        return (
-                          <tr key={item.id}>
-                            <td className="py-2.5 px-3 font-mono text-xs font-semibold">{item.voucherNumber}</td>
-                            <td className="py-2.5 px-3 text-xs">
-                              <div className="font-medium text-slate-900">{item.description}</div>
-                              <div className="text-slate-500">{item.period} · {item.category}</div>
-                            </td>
-                            <td className="py-2.5 px-3 text-xs">{item.createdBy?.fullName || `#${item.createdById}`}</td>
-                            <td className="py-2.5 px-3 text-right font-bold text-slate-900">{formatResidentMoney(item.amount)}</td>
-                            <td className="py-2.5 px-3"><StatusBadge status={item.status} /></td>
-                            <td className="py-2.5 px-3 text-right">
-                              {isPendingStatus ? (
-                                <div className="flex flex-wrap gap-1.5 justify-end">
-                                  <Button
-                                    size="sm"
-                                    variant="violet"
-                                    disabled={!canApprove || isSelf || busyId !== null}
-                                    isLoading={busyId === item.id}
-                                    onClick={() => {
-                                      setApproveTarget(item);
-                                      setAllowOverBudget(false);
-                                      setOverBudgetReason('');
-                                      setAllowUnbudgeted(false);
-                                      setUnbudgetedReason('');
-                                    }}
-                                  >
-                                    {isSelf ? 'Không tự duyệt' : 'Phê duyệt'}
-                                  </Button>
-                                  <Button
-                                    size="sm"
-                                    variant="secondary"
-                                    disabled={!canApprove || isSelf || busyId !== null}
-                                    onClick={() => { setRejectTarget(item); setRejectReason(''); }}
-                                  >
-                                    Từ chối
-                                  </Button>
-                                </div>
-                              ) : (
-                                <span className="text-xs text-slate-400">Đã xử lý</span>
-                              )}
-                            </td>
+            <CardContent className="space-y-3">
+              {approvalSection === 'EXPENSES' && (
+                <>
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
+                    <Tabs<ExpenseQueueTab>
+                      accent="violet"
+                      ariaLabel="Hàng đợi phiếu chi BQT"
+                      activeKey={queueTab}
+                      onChange={(k) => setQueueTab(k)}
+                      items={[
+                        { key: 'PENDING_BQT_APPROVAL', label: 'Chờ BQT duyệt' },
+                        { key: 'ALL_PENDING', label: 'Tất cả chờ duyệt' },
+                        { key: 'HISTORY', label: 'Lịch sử' },
+                      ]}
+                    />
+                  </div>
+                  {queue.length === 0 ? (
+                    <EmptyState
+                      title="Không có phiếu chi trong mục này"
+                      description="Các phiếu chi phù hợp với bộ lọc trạng thái sẽ tự động xuất hiện tại đây."
+                    />
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-sm text-left border-collapse">
+                        <thead>
+                          <tr className="bg-slate-50 border-b text-xs uppercase text-slate-500">
+                            <th className="py-2.5 px-3">Số phiếu</th>
+                            <th className="py-2.5 px-3">Nội dung</th>
+                            <th className="py-2.5 px-3">Người lập</th>
+                            <th className="py-2.5 px-3 text-right">Số tiền</th>
+                            <th className="py-2.5 px-3">Trạng thái</th>
+                            <th className="py-2.5 px-3 text-right">Quyết định</th>
                           </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
+                        </thead>
+                        <tbody className="divide-y">
+                          {queue.map((item) => {
+                            const isSelf = item.createdById === currentUserId;
+                            const isPendingStatus =
+                              item.status === 'PENDING_BQT_APPROVAL' || item.status === 'PENDING_APPROVAL';
+                            return (
+                              <tr key={item.id}>
+                                <td className="py-2.5 px-3 font-mono text-xs font-semibold">{item.voucherNumber}</td>
+                                <td className="py-2.5 px-3 text-xs">
+                                  <div className="font-medium text-slate-900">{item.description}</div>
+                                  <div className="text-slate-500">{item.period} · {item.category}</div>
+                                </td>
+                                <td className="py-2.5 px-3 text-xs">{item.createdBy?.fullName || `#${item.createdById}`}</td>
+                                <td className="py-2.5 px-3 text-right font-bold text-slate-900">{formatResidentMoney(item.amount)}</td>
+                                <td className="py-2.5 px-3"><StatusBadge status={item.status} /></td>
+                                <td className="py-2.5 px-3 text-right">
+                                  {isPendingStatus ? (
+                                    <div className="flex flex-wrap gap-1.5 justify-end">
+                                      <Button
+                                        size="sm"
+                                        variant="violet"
+                                        disabled={!canApprove || isSelf || busyId !== null}
+                                        isLoading={busyId === item.id}
+                                        onClick={() => {
+                                          setApproveTarget(item);
+                                          setAllowOverBudget(false);
+                                          setOverBudgetReason('');
+                                          setAllowUnbudgeted(false);
+                                          setUnbudgetedReason('');
+                                        }}
+                                      >
+                                        {isSelf ? 'Không tự duyệt' : 'Phê duyệt'}
+                                      </Button>
+                                      <Button
+                                        size="sm"
+                                        variant="secondary"
+                                        disabled={!canApprove || isSelf || busyId !== null}
+                                        onClick={() => { setRejectTarget(item); setRejectReason(''); }}
+                                      >
+                                        Từ chối
+                                      </Button>
+                                    </div>
+                                  ) : (
+                                    <span className="text-xs text-slate-400">Đã xử lý</span>
+                                  )}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </>
+              )}
+
+              {approvalSection === 'ADJUSTMENTS' && canViewInvoices && (
+                <>
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
+                    <Tabs<DecisionQueueTab>
+                      accent="violet"
+                      ariaLabel="Hàng đợi điều chỉnh hóa đơn BQT"
+                      activeKey={adjTab}
+                      onChange={(k) => setAdjTab(k)}
+                      items={[
+                        { key: 'PENDING', label: `Chờ duyệt (${pendingAdjustments.length})` },
+                        { key: 'HISTORY', label: `Lịch sử quyết định (${historyAdjustments.length})` },
+                      ]}
+                    />
+                  </div>
+                  {visibleAdjustments.length === 0 ? (
+                    <EmptyState
+                      title={adjTab === 'PENDING' ? 'Không có đề xuất điều chỉnh nào chờ duyệt' : 'Chưa có lịch sử điều chỉnh hóa đơn'}
+                      description="Mọi đề xuất điều chỉnh DEBIT/CREDIT trên hóa đơn đã phát hành sẽ hiển thị tại đây."
+                    />
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-sm text-left border-collapse">
+                        <thead>
+                          <tr className="bg-slate-50 border-b text-xs uppercase text-slate-500">
+                            <th className="py-2.5 px-3">Hóa đơn</th>
+                            <th className="py-2.5 px-3">Loại</th>
+                            <th className="py-2.5 px-3 text-right">HĐ gốc</th>
+                            <th className="py-2.5 px-3 text-right">Điều chỉnh</th>
+                            <th className="py-2.5 px-3">Lý do &amp; Người lập</th>
+                            <th className="py-2.5 px-3">Trạng thái</th>
+                            <th className="py-2.5 px-3 text-right">Quyết định</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y">
+                          {visibleAdjustments.map((adj) => {
+                            const isSelf = adj.createdById === currentUserId;
+                            const isPending = adj.status === 'PENDING_APPROVAL';
+                            return (
+                              <tr key={`${adj.invoiceId}-${adj.id}`} className="hover:bg-slate-50/70">
+                                <td className="py-2.5 px-3 text-xs">
+                                  <div className="font-mono font-semibold text-slate-900">HĐ #{adj.invoiceId} · P.{adj.roomNumber}</div>
+                                  <div className="text-slate-500">Kỳ {adj.invoiceMonth}</div>
+                                </td>
+                                <td className="py-2.5 px-3">
+                                  <Badge variant={adj.adjustmentType === 'CREDIT' ? 'sky' : 'warning'}>
+                                    {adj.adjustmentType === 'CREDIT' ? 'Giảm (CREDIT)' : 'Tăng (DEBIT)'}
+                                  </Badge>
+                                </td>
+                                <td className="py-2.5 px-3 text-right text-xs tabular-nums text-slate-600">
+                                  {formatResidentMoney(adj.originalTotal)}
+                                </td>
+                                <td className="py-2.5 px-3 text-right text-xs tabular-nums font-bold text-slate-900">
+                                  {adj.adjustmentType === 'CREDIT' ? '-' : '+'}
+                                  {formatResidentMoney(adj.amount)}
+                                </td>
+                                <td className="py-2.5 px-3 text-xs max-w-[260px]">
+                                  <div className="font-medium text-slate-800 break-words">{adj.reason}</div>
+                                  <div className="text-slate-500 mt-0.5">
+                                    Lập: {adj.createdByName || `#${adj.createdById}`} · {new Date(adj.createdAt).toLocaleString('vi-VN')}
+                                  </div>
+                                  {adj.rejectionReason && (
+                                    <div className="text-rose-600 mt-0.5">Lý do từ chối: {adj.rejectionReason}</div>
+                                  )}
+                                </td>
+                                <td className="py-2.5 px-3">
+                                  <StatusBadge status={adj.status} />
+                                  {!isPending && adj.approvedByName && (
+                                    <div className="text-[11px] text-slate-500 mt-0.5">
+                                      {adj.approvedByName}
+                                      {adj.decidedAt ? ` · ${new Date(adj.decidedAt).toLocaleDateString('vi-VN')}` : ''}
+                                    </div>
+                                  )}
+                                </td>
+                                <td className="py-2.5 px-3 text-right">
+                                  {isPending ? (
+                                    <div className="flex flex-wrap gap-1.5 justify-end">
+                                      <Button
+                                        size="sm"
+                                        variant="violet"
+                                        disabled={!canApproveAdjustments || isSelf || decisionBusy}
+                                        onClick={() => setAdjApproveTarget(adj)}
+                                      >
+                                        {isSelf ? 'Không tự duyệt' : 'Phê duyệt'}
+                                      </Button>
+                                      <Button
+                                        size="sm"
+                                        variant="secondary"
+                                        disabled={!canApproveAdjustments || isSelf || decisionBusy}
+                                        onClick={() => setAdjRejectTarget(adj)}
+                                      >
+                                        Từ chối
+                                      </Button>
+                                    </div>
+                                  ) : (
+                                    <span className="text-xs text-slate-400">Đã quyết định</span>
+                                  )}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </>
+              )}
+
+              {approvalSection === 'REVERSALS' && canViewInvoices && (reversals.length > 0 || canApproveReversals) && (
+                <>
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
+                    <Tabs<DecisionQueueTab>
+                      accent="violet"
+                      ariaLabel="Hàng đợi đảo giao dịch BQT"
+                      activeKey={revTab}
+                      onChange={(k) => setRevTab(k)}
+                      items={[
+                        { key: 'PENDING', label: `Chờ duyệt (${pendingReversals.length})` },
+                        { key: 'HISTORY', label: `Lịch sử quyết định (${historyReversals.length})` },
+                      ]}
+                    />
+                  </div>
+                  {visibleReversals.length === 0 ? (
+                    <EmptyState
+                      title="Không có yêu cầu đảo giao dịch nào"
+                      description="Mọi yêu cầu đảo giao dịch thanh toán sẽ hiển thị tại đây để BQT kiểm soát."
+                    />
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-sm text-left border-collapse">
+                        <thead>
+                          <tr className="bg-slate-50 border-b text-xs uppercase text-slate-500">
+                            <th className="py-2.5 px-3">Giao dịch / HĐ</th>
+                            <th className="py-2.5 px-3 text-right">Số tiền đảo</th>
+                            <th className="py-2.5 px-3">Lý do &amp; Người đề xuất</th>
+                            <th className="py-2.5 px-3">Trạng thái</th>
+                            <th className="py-2.5 px-3 text-right">Quyết định</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y">
+                          {visibleReversals.map((rev) => {
+                            const isSelf = rev.requestedById === currentUserId;
+                            const isPending = rev.status === 'PENDING_APPROVAL';
+                            return (
+                              <tr key={`${rev.paymentId}-${rev.id}`} className="hover:bg-slate-50/70">
+                                <td className="py-2.5 px-3 text-xs">
+                                  <div className="font-mono font-semibold text-slate-900">
+                                    GD #{rev.paymentId} · HĐ #{rev.invoiceId}
+                                  </div>
+                                  <div className="text-slate-500">P.{rev.roomNumber} · Kỳ {rev.invoiceMonth}</div>
+                                </td>
+                                <td className="py-2.5 px-3 text-right text-xs tabular-nums font-bold text-rose-700">
+                                  {formatResidentMoney(rev.amount)}
+                                </td>
+                                <td className="py-2.5 px-3 text-xs max-w-[260px]">
+                                  <div className="font-medium text-slate-800 break-words">{rev.reason}</div>
+                                  <div className="text-slate-500 mt-0.5">
+                                    Đề xuất: {rev.requestedByName || `#${rev.requestedById}`}
+                                  </div>
+                                  {rev.rejectionReason && (
+                                    <div className="text-rose-600 mt-0.5">Lý do từ chối: {rev.rejectionReason}</div>
+                                  )}
+                                </td>
+                                <td className="py-2.5 px-3"><StatusBadge status={rev.status} /></td>
+                                <td className="py-2.5 px-3 text-right">
+                                  {isPending ? (
+                                    <div className="flex flex-wrap gap-1.5 justify-end">
+                                      <Button
+                                        size="sm"
+                                        variant="violet"
+                                        disabled={!canApproveReversals || isSelf || decisionBusy}
+                                        onClick={() => setRevApproveTarget(rev)}
+                                      >
+                                        {isSelf ? 'Không tự duyệt' : 'Phê duyệt'}
+                                      </Button>
+                                      <Button
+                                        size="sm"
+                                        variant="secondary"
+                                        disabled={!canApproveReversals || isSelf || decisionBusy}
+                                        onClick={() => setRevRejectTarget(rev)}
+                                      >
+                                        Từ chối
+                                      </Button>
+                                    </div>
+                                  ) : (
+                                    <span className="text-xs text-slate-400">Đã quyết định</span>
+                                  )}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </>
               )}
             </CardContent>
           </Card>
@@ -605,12 +830,13 @@ export const BqtOversightPage: React.FC<BqtOversightPageProps> = ({ embedded = f
                       const allocated = Number(b.allocatedAmount || b.amount || 0);
                       const spent = Number(b.spentAmount || 0);
                       const pct = allocated > 0 ? Math.min(999, (spent / allocated) * 100) : 0;
+                      const periodLabel = b.period || (b.fiscalYear ? `Năm ${b.fiscalYear}` : '—');
                       return (
                         <div key={b.id} className="rounded-xl border border-slate-200 p-3.5 space-y-2 bg-white">
                           <div className="flex items-start justify-between gap-2">
                             <div className="min-w-0">
                               <p className="text-xs font-bold text-slate-900 truncate">{b.category || b.name || `Ngân sách #${b.id}`}</p>
-                              <p className="text-[11px] text-slate-500">{b.period || b.year || ''}</p>
+                              <p className="text-[11px] text-slate-500">{periodLabel}</p>
                             </div>
                             <StatusBadge status={b.status || 'APPROVED'} />
                           </div>
@@ -627,228 +853,6 @@ export const BqtOversightPage: React.FC<BqtOversightPageProps> = ({ embedded = f
                         </div>
                       );
                     })}
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-          )}
-
-          {/* InvoiceAdjustment Approval & Oversight Queue */}
-          {canViewInvoices && (
-            <Card>
-              <CardHeader>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <CardTitle>Điều chỉnh hóa đơn (InvoiceAdjustment)</CardTitle>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      Phê duyệt / từ chối đề xuất tăng (DEBIT) hoặc giảm (CREDIT) hóa đơn đã phát hành (bắt buộc Maker-Checker & lý do)
-                    </p>
-                  </div>
-                  <Badge variant="violet">Chờ duyệt: {pendingAdjustments.length}</Badge>
-                </div>
-                <div className="pt-2">
-                  <Tabs<DecisionQueueTab>
-                    accent="violet"
-                    ariaLabel="Hàng đợi điều chỉnh hóa đơn BQT"
-                    activeKey={adjTab}
-                    onChange={(k) => setAdjTab(k)}
-                    items={[
-                      { key: 'PENDING', label: `Chờ duyệt (${pendingAdjustments.length})` },
-                      { key: 'HISTORY', label: `Lịch sử quyết định (${historyAdjustments.length})` },
-                    ]}
-                  />
-                </div>
-              </CardHeader>
-              <CardContent>
-                {visibleAdjustments.length === 0 ? (
-                  <EmptyState
-                    title={adjTab === 'PENDING' ? 'Không có đề xuất điều chỉnh nào chờ duyệt' : 'Chưa có lịch sử điều chỉnh hóa đơn'}
-                    description="Mọi đề xuất điều chỉnh DEBIT/CREDIT trên hóa đơn đã phát hành sẽ hiển thị tại đây."
-                  />
-                ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-sm text-left border-collapse">
-                      <thead>
-                        <tr className="bg-slate-50 border-b text-xs uppercase text-slate-500">
-                          <th className="py-2.5 px-3">Hóa đơn</th>
-                          <th className="py-2.5 px-3">Loại</th>
-                          <th className="py-2.5 px-3 text-right">HĐ gốc</th>
-                          <th className="py-2.5 px-3 text-right">Điều chỉnh</th>
-                          <th className="py-2.5 px-3">Lý do & Người lập</th>
-                          <th className="py-2.5 px-3">Trạng thái</th>
-                          <th className="py-2.5 px-3 text-right">Quyết định</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y">
-                        {visibleAdjustments.map((adj) => {
-                          const isSelf = adj.createdById === currentUserId;
-                          const isPending = adj.status === 'PENDING_APPROVAL';
-                          return (
-                            <tr key={`${adj.invoiceId}-${adj.id}`} className="hover:bg-slate-50/70">
-                              <td className="py-2.5 px-3 text-xs">
-                                <div className="font-mono font-semibold text-slate-900">HĐ #{adj.invoiceId} · P.{adj.roomNumber}</div>
-                                <div className="text-slate-500">Kỳ {adj.invoiceMonth}</div>
-                              </td>
-                              <td className="py-2.5 px-3">
-                                <Badge variant={adj.adjustmentType === 'CREDIT' ? 'sky' : 'warning'}>
-                                  {adj.adjustmentType === 'CREDIT' ? 'Giảm (CREDIT)' : 'Tăng (DEBIT)'}
-                                </Badge>
-                              </td>
-                              <td className="py-2.5 px-3 text-right text-xs tabular-nums text-slate-600">
-                                {formatResidentMoney(adj.originalTotal)}
-                              </td>
-                              <td className="py-2.5 px-3 text-right text-xs tabular-nums font-bold text-slate-900">
-                                {adj.adjustmentType === 'CREDIT' ? '-' : '+'}
-                                {formatResidentMoney(adj.amount)}
-                              </td>
-                              <td className="py-2.5 px-3 text-xs max-w-[260px]">
-                                <div className="font-medium text-slate-800 break-words">{adj.reason}</div>
-                                <div className="text-slate-500 mt-0.5">
-                                  Lập: {adj.createdByName || `#${adj.createdById}`} · {new Date(adj.createdAt).toLocaleString('vi-VN')}
-                                </div>
-                                {adj.rejectionReason && (
-                                  <div className="text-rose-600 mt-0.5">Lý do từ chối: {adj.rejectionReason}</div>
-                                )}
-                              </td>
-                              <td className="py-2.5 px-3">
-                                <StatusBadge status={adj.status} />
-                                {!isPending && adj.approvedByName && (
-                                  <div className="text-[11px] text-slate-500 mt-0.5">
-                                    {adj.approvedByName}
-                                    {adj.decidedAt ? ` · ${new Date(adj.decidedAt).toLocaleDateString('vi-VN')}` : ''}
-                                  </div>
-                                )}
-                              </td>
-                              <td className="py-2.5 px-3 text-right">
-                                {isPending ? (
-                                  <div className="flex flex-wrap gap-1.5 justify-end">
-                                    <Button
-                                      size="sm"
-                                      variant="violet"
-                                      disabled={!canApproveAdjustments || isSelf || decisionBusy}
-                                      onClick={() => setAdjApproveTarget(adj)}
-                                    >
-                                      {isSelf ? 'Không tự duyệt' : 'Phê duyệt'}
-                                    </Button>
-                                    <Button
-                                      size="sm"
-                                      variant="secondary"
-                                      disabled={!canApproveAdjustments || isSelf || decisionBusy}
-                                      onClick={() => setAdjRejectTarget(adj)}
-                                    >
-                                      Từ chối
-                                    </Button>
-                                  </div>
-                                ) : (
-                                  <span className="text-xs text-slate-400">Đã quyết định</span>
-                                )}
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-          )}
-
-          {/* PaymentReversal Oversight */}
-          {canViewInvoices && (reversals.length > 0 || canApproveReversals) && (
-            <Card>
-              <CardHeader>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <CardTitle>Giám sát đảo giao dịch thanh toán (PaymentReversal)</CardTitle>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      Phê duyệt yêu cầu hủy/đảo biên lai thu tiền theo cơ chế kiểm soát chéo
-                    </p>
-                  </div>
-                  <Badge variant="violet">Chờ duyệt: {pendingReversals.length}</Badge>
-                </div>
-                <div className="pt-2">
-                  <Tabs<DecisionQueueTab>
-                    accent="violet"
-                    ariaLabel="Hàng đợi đảo giao dịch BQT"
-                    activeKey={revTab}
-                    onChange={(k) => setRevTab(k)}
-                    items={[
-                      { key: 'PENDING', label: `Chờ duyệt (${pendingReversals.length})` },
-                      { key: 'HISTORY', label: `Lịch sử (${historyReversals.length})` },
-                    ]}
-                  />
-                </div>
-              </CardHeader>
-              <CardContent>
-                {visibleReversals.length === 0 ? (
-                  <EmptyState
-                    title="Không có yêu cầu đảo giao dịch nào"
-                    description="Mọi yêu cầu đảo giao dịch thanh toán sẽ hiển thị tại đây để BQT kiểm soát."
-                  />
-                ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-sm text-left border-collapse">
-                      <thead>
-                        <tr className="bg-slate-50 border-b text-xs uppercase text-slate-500">
-                          <th className="py-2.5 px-3">Giao dịch / HĐ</th>
-                          <th className="py-2.5 px-3 text-right">Số tiền đảo</th>
-                          <th className="py-2.5 px-3">Lý do & Người đề xuất</th>
-                          <th className="py-2.5 px-3">Trạng thái</th>
-                          <th className="py-2.5 px-3 text-right">Quyết định</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y">
-                        {visibleReversals.map((rev) => {
-                          const isSelf = rev.requestedById === currentUserId;
-                          const isPending = rev.status === 'PENDING_APPROVAL';
-                          return (
-                            <tr key={`${rev.paymentId}-${rev.id}`} className="hover:bg-slate-50/70">
-                              <td className="py-2.5 px-3 text-xs">
-                                <div className="font-mono font-semibold text-slate-900">
-                                  GD #{rev.paymentId} · HĐ #{rev.invoiceId}
-                                </div>
-                                <div className="text-slate-500">P.{rev.roomNumber} · Kỳ {rev.invoiceMonth}</div>
-                              </td>
-                              <td className="py-2.5 px-3 text-right text-xs tabular-nums font-bold text-rose-700">
-                                {formatResidentMoney(rev.amount)}
-                              </td>
-                              <td className="py-2.5 px-3 text-xs max-w-[260px]">
-                                <div className="font-medium text-slate-800 break-words">{rev.reason}</div>
-                                <div className="text-slate-500 mt-0.5">
-                                  Đề xuất: {rev.requestedByName || `#${rev.requestedById}`}
-                                </div>
-                              </td>
-                              <td className="py-2.5 px-3"><StatusBadge status={rev.status} /></td>
-                              <td className="py-2.5 px-3 text-right">
-                                {isPending ? (
-                                  <div className="flex flex-wrap gap-1.5 justify-end">
-                                    <Button
-                                      size="sm"
-                                      variant="violet"
-                                      disabled={!canApproveReversals || isSelf || decisionBusy}
-                                      onClick={() => setRevApproveTarget(rev)}
-                                    >
-                                      {isSelf ? 'Không tự duyệt' : 'Phê duyệt'}
-                                    </Button>
-                                    <Button
-                                      size="sm"
-                                      variant="secondary"
-                                      disabled={!canApproveReversals || isSelf || decisionBusy}
-                                      onClick={() => setRevRejectTarget(rev)}
-                                    >
-                                      Từ chối
-                                    </Button>
-                                  </div>
-                                ) : (
-                                  <span className="text-xs text-slate-400">Đã quyết định</span>
-                                )}
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
                   </div>
                 )}
               </CardContent>

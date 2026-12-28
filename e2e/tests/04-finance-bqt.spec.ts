@@ -1,6 +1,11 @@
 import { test, expect } from '@playwright/test';
 import { apiCall, loginViaApi, loginViaUi } from './helpers';
 
+function currentFiscalPeriodUtc(): string {
+  const now = new Date();
+  return `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
 test.describe('E2E-04: Finance, Batch Billing, Maker-Checker, BQT Approval, Reports & Export', () => {
   test('Expense threshold Maker-Checker, BQT oversight UI, Reports & CSV export RBAC', async ({ page, request }) => {
     const stamp = Date.now();
@@ -9,8 +14,8 @@ test.describe('E2E-04: Finance, Batch Billing, Maker-Checker, BQT Approval, Repo
     const bqtTok = (await loginViaApi(request, 'e2e_bqt')).token;
     const resTok = (await loginViaApi(request, 'e2e_resident')).token;
 
-    // 1. Batch billing preview & duplicate prevention
-    const month = '2096-05';
+    // 1. Batch billing preview & duplicate prevention (canonical current fiscal period)
+    const month = currentFiscalPeriodUtc();
     const preview = await apiCall(request, 'POST', '/api/invoices/batch-monthly/preview', accTok, { month });
     expect([200, 201]).toContain(preview.status);
 

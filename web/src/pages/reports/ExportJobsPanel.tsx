@@ -32,6 +32,7 @@ export interface ExportJobItem {
   expiresAt?: string | null;
   createdAt: string;
   completedAt?: string | null;
+  errorMessage?: string | null;
   requestedById?: number;
 }
 
@@ -159,8 +160,13 @@ export const ExportJobsPanel: React.FC<ExportJobsPanelProps> = ({ refreshToken =
                         <td className="py-2.5 px-3 text-right text-xs tabular-nums">
                           {job.rowCount ?? '—'}
                         </td>
-                        <td className="py-2.5 px-3">
+                        <td className="py-2.5 px-3 max-w-[260px]">
                           <StatusBadge status={isExpired && job.status === 'COMPLETED' ? 'EXPIRED' : job.status} />
+                          {job.status === 'FAILED' && job.errorMessage && (
+                            <p className="mt-1 text-[11px] text-rose-600 leading-snug break-words" title={job.errorMessage}>
+                              {job.errorMessage}
+                            </p>
+                          )}
                         </td>
                         <td className="py-2.5 px-3 text-xs text-slate-500">
                           {formatResidentDateTime(job.createdAt)}
@@ -180,8 +186,8 @@ export const ExportJobsPanel: React.FC<ExportJobsPanelProps> = ({ refreshToken =
                               Tải tệp
                             </Button>
                           ) : (
-                            <span className="text-xs text-slate-400">
-                              {isExpired ? 'Đã hết hạn' : 'Chưa sẵn sàng'}
+                            <span className={`text-xs ${job.status === 'FAILED' ? 'text-rose-600 font-semibold' : 'text-slate-400'}`}>
+                              {job.status === 'FAILED' ? 'Thất bại' : isExpired ? 'Đã hết hạn' : 'Chưa sẵn sàng'}
                             </span>
                           )}
                         </td>
@@ -211,6 +217,11 @@ export const ExportJobsPanel: React.FC<ExportJobsPanelProps> = ({ refreshToken =
                       <span>· {job.rowCount ?? '—'} dòng</span>
                     </div>
                     <p className="text-[11px] text-slate-500">Tạo lúc: {formatResidentDateTime(job.createdAt)}</p>
+                    {job.status === 'FAILED' && job.errorMessage && (
+                      <p className="text-[11px] text-rose-600 bg-rose-50 border border-rose-200 rounded-lg px-2.5 py-1.5 break-words">
+                        {job.errorMessage}
+                      </p>
+                    )}
                     {canDownload && (
                       <Button
                         size="sm"

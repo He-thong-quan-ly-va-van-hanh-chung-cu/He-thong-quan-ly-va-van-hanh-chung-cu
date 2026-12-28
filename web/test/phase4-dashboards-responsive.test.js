@@ -78,6 +78,10 @@ describe('Phase 4 — Actor Dashboards, Business Interfaces & Mobile Web', () =>
 
     const center = readSrc('pages/ReportsCenterPage.tsx');
     assert.ok(center.includes('ExportJobsPanel'), 'ReportsCenterPage phải render ExportJobsPanel');
+    assert.ok(panel.includes('errorMessage'), 'ExportJobsPanel phải hiển thị errorMessage khi job FAILED');
+
+    const bqt = readSrc('pages/BqtOversightPage.tsx');
+    assert.ok(bqt.includes('approvalSection'), 'BqtOversightPage gom 3 hàng đợi phê duyệt theo tab giảm mật độ dọc');
   });
 
   it('P4-06: AppLayout cung cấp mobile bottom nav lọc theo quyền cho cả 4 actor (ADMIN, STAFF, RESIDENT, BQT)', () => {

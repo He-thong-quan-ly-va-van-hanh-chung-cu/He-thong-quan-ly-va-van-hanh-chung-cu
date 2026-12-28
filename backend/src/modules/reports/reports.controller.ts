@@ -231,6 +231,7 @@ router.get('/export/jobs', async (req: Request, res: Response) => {
         expiresAt: true,
         createdAt: true,
         completedAt: true,
+        errorMessage: true,
         requestedById: true,
       },
     });
@@ -257,6 +258,7 @@ router.get('/export/jobs/:jobCode', async (req: Request, res: Response) => {
         expiresAt: true,
         createdAt: true,
         completedAt: true,
+        errorMessage: true,
         requestedById: true,
       },
     });
