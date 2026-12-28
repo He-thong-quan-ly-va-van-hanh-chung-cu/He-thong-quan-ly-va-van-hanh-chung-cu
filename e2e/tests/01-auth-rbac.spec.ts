@@ -7,7 +7,7 @@ test.describe('E2E-01: Authentication, Session Lifecycle & RBAC', () => {
       { user: 'e2e_admin', pathRe: /\/dashboard/ },
       { user: 'e2e_reception', pathRe: /\/dashboard/ },
       { user: 'e2e_tech', pathRe: /\/technician\/tasks|\/dashboard/ },
-      { user: 'e2e_security', pathRe: /\/notifications|\/dashboard/ },
+      { user: 'e2e_security', pathRe: /\/emergency/ },
       { user: 'e2e_accounting', pathRe: /\/billing|\/dashboard/ },
       { user: 'e2e_operations', pathRe: /\/dashboard/ },
       { user: 'e2e_bqt', pathRe: /\/dashboard|\/bqt/ },
