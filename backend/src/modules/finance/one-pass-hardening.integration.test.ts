@@ -620,11 +620,6 @@ export async function runOnePassHardeningIntegrationTests(
       allowOverBudget: true,
       overBudgetReason: 'Over budget flag must not bypass unbudgeted',
     });
-    const ubNoPerm = await callApi('POST', `/finance/expenses/${unbudExp.id}/approve`, adminTok, {
-      allowUnbudgeted: true,
-      unbudgetedReason: 'Valid reason without budgets.approve',
-    });
-    // Temporarily revoke budgets.approve on admin? Check if admin has budgets.approve; use ops if needed
     const ubNoReason = await callApi('POST', `/finance/expenses/${unbudExp.id}/approve`, bqt1Tok, {
       allowUnbudgeted: true,
       unbudgetedReason: 'ok',
@@ -647,7 +642,7 @@ export async function runOnePassHardeningIntegrationTests(
         ubLogAfter.budgetState === 'NO_APPROVED_BUDGET' &&
         ubLogAfter.unbudgetedReason === 'Chi khan cap chua kip lap ngan sach',
       'G6-2C: Opt-in unbudgeted blocks required-category (409), blocks allowOverBudget bypass (409), requires reason (400), logs CRITICAL NO_APPROVED_BUDGET AuditLog (200)',
-      `req=${reqBudRes.status} ob=${ubOnlyOverBudget.status} noR=${ubNoReason.status} noPerm=${ubNoPerm.status} ok=${ubOk.status} sev=${ubLog?.severity} state=${ubLogAfter.budgetState}`
+      `req=${reqBudRes.status} ob=${ubOnlyOverBudget.status} noR=${ubNoReason.status} ok=${ubOk.status} sev=${ubLog?.severity} state=${ubLogAfter.budgetState}`
     );
 
     // Also verify opt-in override on BQT endpoint AND missing budgets.approve => 403
@@ -849,7 +844,7 @@ export async function runOnePassHardeningIntegrationTests(
             SELECT 1
             FROM "Budget"
             WHERE "fiscalYear" = 2035
-            GROUP BY "fiscalYear", "period", upper(regexp_replace(btrim("category"), '\s+', ' ', 'g'))
+            GROUP BY "fiscalYear", "period", upper(regexp_replace(btrim("category"), '\\s+', ' ', 'g'))
             HAVING COUNT(*) > 1
           ) AS c
         `;
@@ -891,6 +886,7 @@ export async function runOnePassHardeningIntegrationTests(
     if (createdAssetIds.length > 0) await prisma.asset.deleteMany({ where: { id: { in: createdAssetIds } } }).catch(() => {});
     if (createdExpenseIds.length > 0) await prisma.expenseVoucher.deleteMany({ where: { id: { in: createdExpenseIds } } }).catch(() => {});
     if (createdBudgetIds.length > 0) await prisma.budget.deleteMany({ where: { id: { in: createdBudgetIds } } }).catch(() => {});
+    await prisma.budget.deleteMany({ where: { fiscalYear: 2035 } }).catch(() => {});
     if (createdPeriods.length > 0) await prisma.accountingPeriod.deleteMany({ where: { period: { in: createdPeriods } } }).catch(() => {});
     if (origConfig) {
       await prisma.buildingConfig
