@@ -14,15 +14,41 @@ export function requireE2ePassword(): string {
 const apiSessionCache = new Map<string, { token: string; user: any }>();
 
 export async function loginViaUi(page: Page, username: string, password = requireE2ePassword()) {
-  await page.goto('/login');
+  await page.goto('/login', { waitUntil: 'domcontentloaded' });
   await page.evaluate(() => {
     localStorage.clear();
     sessionStorage.clear();
   });
+  await page.goto('/login', { waitUntil: 'domcontentloaded' });
   await page.locator('#login-username').fill(username);
   await page.locator('#login-password').fill(password);
   await page.locator('button[type="submit"]').click();
   await expect(page).not.toHaveURL(/\/login$/);
+}
+
+/**
+ * Reuse cached real JWT session (from loginViaApi) in a browser page without hitting
+ * loginIpRateLimiter again. Full UI login form coverage lives in 01-auth-rbac.spec.ts.
+ */
+export async function hydrateUiSession(
+  page: Page,
+  request: APIRequestContext,
+  username: string,
+  targetPath: string,
+  password = requireE2ePassword()
+) {
+  const { token, user } = await loginViaApi(request, username, password);
+  await page.goto('/login', { waitUntil: 'domcontentloaded' });
+  await page.evaluate(
+    ({ tok, usr }) => {
+      localStorage.clear();
+      sessionStorage.clear();
+      localStorage.setItem('token', tok);
+      localStorage.setItem('user', JSON.stringify(usr));
+    },
+    { tok: token, usr: user }
+  );
+  await page.goto(targetPath, { waitUntil: 'domcontentloaded' });
 }
 
 export async function loginViaApi(

@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { test, expect } from '@playwright/test';
-import { apiCall, loginViaApi, loginViaUi } from './helpers';
+import { apiCall, hydrateUiSession, loginViaApi } from './helpers';
 
 function offsetPeriodUtc(monthDelta: number): string {
   const now = new Date();
@@ -20,8 +20,10 @@ function resolveWorkerDatabaseUrl(): string {
 }
 
 function runExportWorker() {
-  const scriptPath = path.resolve(__dirname, '../../backend/dist/jobs/report-export-worker.job.js');
+  const backendDir = path.resolve(__dirname, '../../backend');
+  const scriptPath = path.resolve(backendDir, 'dist/jobs/report-export-worker.job.js');
   const out = execFileSync(process.execPath, [scriptPath, '--max-batch', '20', '--timeout-ms', '30000'], {
+    cwd: backendDir,
     env: {
       ...process.env,
       DATABASE_URL: resolveWorkerDatabaseUrl(),
@@ -108,8 +110,7 @@ test.describe('E2E-08: Phase 4 Real Business Workflows (Meters, InvoiceAdjustmen
     expect(r1ReadingSerials).not.toContain('E2E-ELC-A201');
 
     // UI: e2e_resident sees populated readings & period filter works
-    await loginViaUi(page, 'e2e_resident');
-    await page.goto('/resident/meters');
+    await hydrateUiSession(page, request, 'e2e_resident', '/resident/meters');
     await expect(page.locator('body')).toContainText('E2E-ELC-A101');
     await expect(page.locator('body')).toContainText('E2E-WTR-A101');
     await expect(page.locator('body')).toContainText(prevPeriod);
@@ -126,8 +127,7 @@ test.describe('E2E-08: Phase 4 Real Business Workflows (Meters, InvoiceAdjustmen
     expect(r2Meters.status).toBe(200);
     expect((r2Meters.body?.data || []).map((m: any) => m.meterSerial)).toEqual(['E2E-ELC-A201']);
 
-    await loginViaUi(page, 'e2e_resident2');
-    await page.goto('/resident/meters');
+    await hydrateUiSession(page, request, 'e2e_resident2', '/resident/meters');
     await expect(page.locator('body')).toContainText('E2E-ELC-A201');
     await expect(page.locator('body')).toContainText('Chưa có lịch sử ghi chỉ số');
   });
@@ -185,8 +185,7 @@ test.describe('E2E-08: Phase 4 Real Business Workflows (Meters, InvoiceAdjustmen
     expect((await apiCall(request, 'POST', `/api/invoices/${invoiceId}/adjustments/${debitId}/approve`, adminTok, {})).status).toBe(403);
 
     // UI: BQT approves DEBIT via ConfirmDialog & rejects CREDIT via ActionPromptModal
-    await loginViaUi(page, 'e2e_bqt');
-    await page.goto('/bqt');
+    await hydrateUiSession(page, request, 'e2e_bqt', '/bqt');
     await page.getByRole('tab', { name: /Điều chỉnh hóa đơn/i }).click();
     await expect(page.locator('table')).toContainText('E2E dieu chinh tang phu phi bao tri dac biet');
     await expect(page.locator('table')).toContainText('E2E dieu chinh giam ho tro cu dan');
@@ -295,8 +294,7 @@ test.describe('E2E-08: Phase 4 Real Business Workflows (Meters, InvoiceAdjustmen
     expect((await apiCall(request, 'GET', `/api/reports/export/jobs/${completedJobCode}/download`, resTok)).status).toBe(403);
 
     // UI check for COMPLETED job
-    await loginViaUi(page, 'e2e_bqt');
-    await page.goto('/reports');
+    await hydrateUiSession(page, request, 'e2e_bqt', '/reports');
     await expect(page.locator('body')).toContainText(completedJobCode);
     await expect(page.locator('tr', { hasText: completedJobCode })).toContainText(/Hoàn tất|Hoàn thành|COMPLETED/i);
 
@@ -335,8 +333,7 @@ test.describe('E2E-08: Phase 4 Real Business Workflows (Meters, InvoiceAdjustmen
     expect((await apiCall(request, 'GET', `/api/reports/export/jobs/${failedJobCode}/download`, accTok)).status).toBe(409);
 
     // UI check for FAILED job + sanitized error message
-    await loginViaUi(page, 'e2e_accounting');
-    await page.goto('/reports');
+    await hydrateUiSession(page, request, 'e2e_accounting', '/reports');
     const failedRow = page.locator('tr', { hasText: failedJobCode });
     await expect(failedRow).toContainText(/Thất bại|FAILED/i);
     await expect(failedRow).toContainText('PERMISSION_REVOKED');
