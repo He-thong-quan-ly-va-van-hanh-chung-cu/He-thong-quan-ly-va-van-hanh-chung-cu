@@ -74,39 +74,38 @@ export const Sidebar: React.FC<SidebarProps> = ({
     <>
       {isMobileOpen && (
         <div
-          className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm z-40 lg:hidden transition-opacity duration-300"
+          className="fixed inset-0 bg-slate-950/60 backdrop-blur-[2px] z-40 lg:hidden transition-opacity duration-300"
           onClick={onCloseMobile}
           aria-hidden="true"
         />
       )}
 
       <aside
-        className={`fixed inset-y-0 left-0 z-50 w-72 lg:static lg:w-64 bg-slate-900 text-slate-100 min-h-screen flex flex-col shrink-0 transition-transform duration-300 ease-in-out shadow-xl lg:shadow-none ${
+        className={`fixed inset-y-0 left-0 z-50 w-72 lg:static lg:w-[256px] bg-slate-950 text-slate-100 min-h-screen flex flex-col shrink-0 transition-transform duration-300 ease-in-out border-r border-slate-800/80 shadow-2xl lg:shadow-none ${
           isMobileOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
         }`}
       >
-        <div className={`h-1.5 w-full shrink-0 ${actorTheme.sidebarTopAccent}`} />
+        <div className={`h-[2px] w-full shrink-0 ${actorTheme.sidebarTopAccent}`} />
 
-        <div className="flex-1 flex flex-col p-4 min-h-0">
-          <div
-            className={`flex items-center justify-between mb-5 px-3 py-3 rounded-xl border ${actorTheme.sidebarHeaderBg}`}
-          >
-            <div className="flex items-center gap-3 min-w-0">
+        <div className="flex-1 flex flex-col p-3.5 min-h-0">
+          {/* Hồ sơ người dùng / không gian làm việc */}
+          <div className={`flex items-center justify-between mb-4 px-3 py-3 rounded-xl border ${actorTheme.sidebarHeaderBg}`}>
+            <div className="flex items-center gap-2.5 min-w-0">
               <div
-                className={`w-9 h-9 rounded-lg ${actorTheme.sidebarBadgeBg} flex items-center justify-center font-black text-white text-xs tracking-wider shadow shrink-0`}
+                className={`w-9 h-9 rounded-lg ${actorTheme.sidebarBadgeBg} flex items-center justify-center font-bold text-white text-xs tracking-wider shadow-sm shrink-0`}
               >
                 {actorTheme.shortCode}
               </div>
               <div className="min-w-0">
                 <div
-                  className="text-sm font-bold text-white tracking-tight truncate"
+                  className="text-[13px] font-semibold text-white tracking-tight truncate"
                   title={displayName}
                 >
                   {displayName}
                 </div>
-                <div className="mt-1">
+                <div className="mt-0.5">
                   <span
-                    className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold border ${actorTheme.rolePillClass}`}
+                    className={`inline-flex items-center gap-1.5 px-1.5 py-0.5 rounded-md text-[10px] font-semibold border ${actorTheme.rolePillClass}`}
                   >
                     <span className={`w-1.5 h-1.5 rounded-full ${dotClass}`} aria-hidden="true" />
                     <span className="truncate max-w-[130px]">{roleLabel}</span>
@@ -118,10 +117,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <button
               type="button"
               onClick={onCloseMobile}
-              className="lg:hidden p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition min-h-[44px] min-w-[44px] flex items-center justify-center shrink-0"
+              className="lg:hidden p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition min-h-[40px] min-w-[40px] flex items-center justify-center shrink-0"
               aria-label="Đóng thanh điều hướng"
             >
-              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12" />
               </svg>
             </button>
@@ -129,12 +128,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
           <nav className="flex-1 space-y-4 overflow-y-auto pr-0.5" aria-label="Điều hướng chức năng">
             {groupedMenu.map((group) => (
-              <div key={group.name} className="space-y-1">
-                <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 px-3 py-1 flex items-center gap-2">
-                  <span>{group.name}</span>
-                  <span className="h-px flex-1 bg-slate-800" aria-hidden="true" />
+              <div key={group.name} className="space-y-0.5">
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 px-3 py-1.5">
+                  {group.name}
                 </div>
-                <div className="space-y-1">
+                <div className="space-y-0.5">
                   {group.items.map((item) => {
                     const effectiveAccent: FeatureAccent =
                       item.path === '/dashboard' && userRole === 'ADMIN' ? 'rose' : item.accent;
@@ -147,10 +145,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         onClick={onCloseMobile}
                         className={({ isActive }) => {
                           const effectiveActive = isActive || (item.path === '/dashboard' && isDashboardSubRoute);
-                          return `flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl text-sm font-semibold transition-all min-h-[44px] select-none ${
+                          return `relative flex items-center justify-between gap-2.5 px-3 py-2 rounded-lg text-[13px] font-medium transition-colors min-h-[38px] select-none ${
                             effectiveActive
-                              ? accentStyle.navActive
-                              : 'text-slate-300 hover:bg-slate-800/90 hover:text-white'
+                              ? `${accentStyle.navActive} font-semibold`
+                              : 'text-slate-400 hover:bg-slate-900 hover:text-slate-100'
                           }`;
                         }}
                       >
@@ -158,15 +156,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           const effectiveActive = isActive || (item.path === '/dashboard' && isDashboardSubRoute);
                           return (
                             <>
-                              <span className="flex items-center gap-2.5 min-w-0">
+                              {effectiveActive && (
+                                <span
+                                  className={`absolute left-0 top-2 bottom-2 w-[3px] rounded-r ${accentStyle.navDot}`}
+                                  aria-hidden="true"
+                                />
+                              )}
+                              <span className="flex items-center gap-2.5 min-w-0 pl-0.5">
+                                <span
+                                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                                    effectiveActive ? accentStyle.navDot : 'bg-slate-700'
+                                  }`}
+                                  aria-hidden="true"
+                                />
                                 <span className="truncate">{item.title}</span>
                               </span>
-                              <span
-                                className={`w-2 h-2 rounded-full shrink-0 ${
-                                  effectiveActive ? 'bg-white' : accentStyle.navDot
-                                }`}
-                                aria-hidden="true"
-                              />
                             </>
                           );
                         }}
@@ -178,14 +182,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
             ))}
           </nav>
 
-          {/* Footer: Nút Đăng xuất luôn hiển thị rõ ràng */}
-          <div className="pt-4 mt-4 border-t border-slate-800">
+          {/* Footer: Nút Đăng xuất rõ ràng */}
+          <div className="pt-3 mt-3 border-t border-slate-800/80">
             <button
               type="button"
               onClick={() => void handleLogout()}
               disabled={loggingOut}
               data-testid="sidebar-logout-button"
-              className="w-full flex items-center justify-center gap-2 px-3 py-2.5 min-h-[44px] rounded-xl text-sm font-semibold text-rose-200 bg-rose-950/40 hover:bg-rose-900/60 border border-rose-500/30 transition disabled:opacity-60"
+              className="w-full flex items-center justify-center gap-2 px-3 py-2.5 min-h-[42px] rounded-xl text-[13px] font-medium text-slate-300 bg-slate-900 hover:bg-rose-950/60 hover:text-rose-200 border border-slate-800 hover:border-rose-800/60 transition disabled:opacity-60"
             >
               <svg className="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
                 <path
@@ -195,7 +199,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"
                 />
               </svg>
-              <span>{loggingOut ? 'Đang đăng xuất...' : 'Đăng xuất'}</span>
+              <span>{loggingOut ? 'Đang đăng xuất...' : isTestMode ? 'Thoát DEMO / Đăng xuất' : 'Đăng xuất'}</span>
             </button>
           </div>
         </div>

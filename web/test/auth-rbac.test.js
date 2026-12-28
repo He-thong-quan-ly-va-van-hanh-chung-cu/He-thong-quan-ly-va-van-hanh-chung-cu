@@ -1287,4 +1287,42 @@ describe('6. Unified Web Portal - PortalMode & Multi-Actor Session Vault (Prompt
     const authCtxSrc = fs.readFileSync(path.join(__dirname, '../src/contexts/AuthContext.tsx'), 'utf8');
     assert(authCtxSrc.includes("pathname === '/notifications'"), 'AuthContext phải cho phép đường dẫn /notifications');
   });
+
+  it('TC54: DEMO mode hỗ trợ kích hoạt an toàn khi thiếu vai trò tùy chọn (BQT), chặn giả mạo role và hiển thị nút Thoát DEMO', () => {
+    const devEnv = { isProd: false, isDev: true, enableDemoEnv: 'true', viteMode: 'development' };
+
+    // Thiếu BQT vẫn vào được các vai trò hợp lệ đã có và báo rõ missingActors
+    const partialRes = activateDemoSessions(
+      {
+        ADMIN: { token: 'demo-jwt-admin', user: { id: 201, role: 'ADMIN', username: 'ad111', isApproved: true, isActive: true } },
+        STAFF: { token: 'demo-jwt-staff', user: { id: 202, role: 'STAFF', department: 'RECEPTION', username: 'bql111', isApproved: true, isActive: true } },
+        RESIDENT: { token: 'demo-jwt-res', user: { id: 204, role: 'RESIDENT', username: 'cd111', isApproved: true, isActive: true } },
+      },
+      'STAFF',
+      devEnv
+    );
+    assert.strictEqual(partialRes.ok, true);
+    assert.deepStrictEqual(partialRes.availableActors, ['ADMIN', 'STAFF', 'RESIDENT']);
+    assert.deepStrictEqual(partialRes.missingActors, ['BQT']);
+    assert.strictEqual(readTestSessionVault().slots.BQT, undefined);
+
+    // Từ chối khi role trong user không khớp slot key (chống spoofing)
+    const spoofRes = activateDemoSessions(
+      {
+        BQT: { token: 'demo-jwt-spoof', user: { id: 209, role: 'ADMIN', username: 'fake_bqt', isApproved: true, isActive: true } },
+      },
+      'BQT',
+      devEnv
+    );
+    assert.strictEqual(spoofRes.ok, false);
+
+    // Thoát DEMO -> dọn sạch vault và tắt cờ demo mode
+    clearAllTestSessions();
+    assert.strictEqual(getPortalMode(devEnv), 'real');
+    assert.strictEqual(readTestSessionVault().slots.STAFF, undefined);
+
+    const headerSrc = fs.readFileSync(path.join(__dirname, '../src/components/Layout/Header.tsx'), 'utf8');
+    assert(headerSrc.includes('data-testid="demo-mode-banner"'), 'Header phải có thanh chỉ báo DEMO MODE');
+    assert(headerSrc.includes('data-testid="exit-demo-button"'), 'Header phải có nút Thoát DEMO');
+  });
 });

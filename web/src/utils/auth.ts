@@ -417,26 +417,39 @@ export function setAuthSession(
 }
 
 /**
- * Kích hoạt chế độ DEMO runtime với đủ 4 phiên JWT thật từ Backend.
+ * Kích hoạt chế độ DEMO runtime với các phiên JWT thật từ Backend.
  * Xóa phiên REAL MODE cũ để tránh lẫn lộn trạng thái giữa 2 chế độ.
+ * Nếu một vài vai trò chưa có tài khoản DEMO trong DB (ví dụ BQT), vẫn cho phép vào
+ * các vai trò hợp lệ đã có và trả về missingActors để UI hiển thị minh bạch.
  */
 export function activateDemoSessions(
   sessions: Partial<Record<AppRole, { token: string; user: StoredUser }>>,
   defaultActor: AppRole = 'STAFF',
   modeEnvInput?: PortalModeResolutionInput
-): { ok: boolean; error?: string } {
+): {
+  ok: boolean;
+  error?: string;
+  availableActors?: AppRole[];
+  missingActors?: AppRole[];
+} {
   if (!isDemoModeAvailable(modeEnvInput)) {
     return { ok: false, error: 'Chế độ DEMO không được phép ở môi trường hiện tại.' };
   }
 
   const nextSlots: Partial<Record<AppRole, SessionSlotEntry>> = {};
+  const availableActors: AppRole[] = [];
+  const missingActors: AppRole[] = [];
   const seenIds = new Set<number>();
   const nowIso = new Date().toISOString();
 
   for (const role of WEB_PORTAL_ROLES) {
     const entry = sessions?.[role];
-    if (!entry || !isValidAuthToken(entry.token) || !isEligiblePortalUser(entry.user)) {
-      return { ok: false, error: `Thiếu hoặc không hợp lệ phiên DEMO cho vai trò ${role}.` };
+    if (!entry) {
+      missingActors.push(role);
+      continue;
+    }
+    if (!isValidAuthToken(entry.token) || !isEligiblePortalUser(entry.user)) {
+      return { ok: false, error: `Phiên DEMO không hợp lệ cho vai trò ${role}.` };
     }
     if (entry.user.role !== role) {
       return { ok: false, error: `Tài khoản DEMO của vai trò ${role} không khớp role.` };
@@ -452,9 +465,17 @@ export function activateDemoSessions(
       user: entry.user,
       loggedInAt: nowIso,
     };
+    availableActors.push(role);
   }
 
-  const targetActor = WEB_PORTAL_ROLES.includes(defaultActor) ? defaultActor : 'STAFF';
+  if (availableActors.length === 0) {
+    return { ok: false, error: 'Không có phiên DEMO hợp lệ nào được cấp từ máy chủ.' };
+  }
+
+  const targetActor =
+    WEB_PORTAL_ROLES.includes(defaultActor) && nextSlots[defaultActor]
+      ? defaultActor
+      : availableActors[0];
 
   try {
     localStorage.removeItem('token');
@@ -471,7 +492,7 @@ export function activateDemoSessions(
 
   advanceAuthSessionEpoch(true);
   notifyAuthSessionListeners();
-  return { ok: true };
+  return { ok: true, availableActors, missingActors };
 }
 
 /**

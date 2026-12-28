@@ -471,12 +471,14 @@ interface DemoActorSpec {
   role: Role;
   department: StaffDepartment | null;
   preferredUsername: string;
+  optional?: boolean;
 }
 
 const DEMO_ACTOR_SPECS: DemoActorSpec[] = [
   { slotKey: 'ADMIN', role: Role.ADMIN, department: null, preferredUsername: 'ad111' },
   { slotKey: 'RECEPTION', role: Role.STAFF, department: StaffDepartment.RECEPTION, preferredUsername: 'bql111' },
   { slotKey: 'TECHNICAL', role: Role.STAFF, department: StaffDepartment.TECHNICAL, preferredUsername: 'bkt111' },
+  { slotKey: 'BQT', role: Role.BQT, department: null, preferredUsername: 'bqt111', optional: true },
   { slotKey: 'RESIDENT', role: Role.RESIDENT, department: null, preferredUsername: 'cd111' },
 ];
 
@@ -495,7 +497,8 @@ export async function demoSessionsHandler(req: Request, res: Response) {
     }
 
     const sessions: Record<string, { token: string; user: Record<string, unknown> }> = {};
-    const missingSlots: string[] = [];
+    const missingRequiredSlots: string[] = [];
+    const missingOptionalSlots: string[] = [];
 
     for (const spec of DEMO_ACTOR_SPECS) {
       let user = await prisma.user.findFirst({
@@ -523,7 +526,11 @@ export async function demoSessionsHandler(req: Request, res: Response) {
       }
 
       if (!user) {
-        missingSlots.push(spec.slotKey);
+        if (spec.optional) {
+          missingOptionalSlots.push(spec.slotKey);
+        } else {
+          missingRequiredSlots.push(spec.slotKey);
+        }
         continue;
       }
 
@@ -556,12 +563,16 @@ export async function demoSessionsHandler(req: Request, res: Response) {
       };
     }
 
-    if (missingSlots.length > 0) {
+    if (missingRequiredSlots.length > 0) {
       return res.status(503).json({
         success: false,
         data: null,
-        message: `Chưa đủ tài khoản hoạt động để vào chế độ DEMO. Thiếu nhóm: ${missingSlots.join(', ')}.`,
+        message: `Chưa đủ tài khoản hoạt động để vào chế độ DEMO. Thiếu nhóm: ${missingRequiredSlots.join(', ')}.`,
       });
+    }
+
+    if (sessions.RECEPTION) {
+      sessions.STAFF = sessions.RECEPTION;
     }
 
     return res.status(200).json({
@@ -569,6 +580,8 @@ export async function demoSessionsHandler(req: Request, res: Response) {
       data: {
         defaultActor: 'RECEPTION',
         sessions,
+        availableActors: Object.keys(sessions),
+        missingActors: missingOptionalSlots,
       },
       message: 'Đã khởi tạo phiên DEMO cho môi trường phát triển/kiểm thử.',
     });

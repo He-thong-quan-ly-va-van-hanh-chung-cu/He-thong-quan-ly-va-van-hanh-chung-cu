@@ -37,16 +37,16 @@ export function DataTable<T>({
   }
 
   return (
-    <div className={`w-full overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm ${className}`}>
+    <div className={`w-full overflow-hidden rounded-2xl border border-slate-200/85 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] ${className}`}>
       <div className="overflow-x-auto">
         <table className="w-full text-left border-collapse">
           <thead>
-            <tr className="border-b border-slate-200 bg-slate-50/80">
+            <tr className="border-b border-slate-200/80 bg-slate-50/90">
               {columns.map((col, idx) => (
                 <th
                   key={idx}
                   scope="col"
-                  className={`px-4 py-3.5 text-xs font-bold uppercase tracking-wider text-slate-600 ${
+                  className={`px-4 py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500 whitespace-nowrap ${
                     col.headerClassName || ''
                   }`}
                 >
@@ -55,9 +55,9 @@ export function DataTable<T>({
               ))}
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100 text-sm text-slate-700">
+          <tbody className="divide-y divide-slate-100 text-[13px] text-slate-700">
             {data.map((row, rowIdx) => (
-              <tr key={keyExtractor(row, rowIdx)} className="hover:bg-slate-50/80 transition-colors">
+              <tr key={keyExtractor(row, rowIdx)} className="hover:bg-slate-50/75 transition-colors">
                 {columns.map((col, colIdx) => {
                   let content: React.ReactNode = null;
                   if (typeof col.accessor === 'function') {

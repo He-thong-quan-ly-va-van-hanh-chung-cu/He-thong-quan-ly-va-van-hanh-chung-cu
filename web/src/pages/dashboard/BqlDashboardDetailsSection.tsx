@@ -36,16 +36,16 @@ export const BqlDashboardDetailsSection: React.FC<BqlDashboardDetailsSectionProp
 }) => {
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-      <Card className="border-t-4 border-t-orange-500">
-        <CardHeader className="flex flex-row items-center justify-between gap-3 pb-3 bg-orange-50/45">
+      <Card>
+        <CardHeader className="flex flex-row items-center justify-between gap-3 pb-3">
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2">
-              <CardTitle className="text-orange-950">Sự cố cần gán Thợ gấp</CardTitle>
+              <CardTitle>Sự cố cần gán Thợ gấp</CardTitle>
               <Badge variant={ticketsNeedCompletion > 0 ? 'orange' : 'success'} dot>
                 Cần hoàn thành: {ticketsNeedCompletion} phiếu
               </Badge>
             </div>
-            <p className="text-xs text-slate-600">
+            <p className="text-xs text-slate-500">
               Chờ gán thợ: {ticketsPending} phiếu · Đã giao / Đang xử lý: {ticketsInProgress} phiếu
             </p>
           </div>
@@ -102,11 +102,11 @@ export const BqlDashboardDetailsSection: React.FC<BqlDashboardDetailsSectionProp
         </CardContent>
       </Card>
 
-      <Card className="border-t-4 border-t-violet-500">
-        <CardHeader className="flex flex-row items-center justify-between pb-3 bg-violet-50/45">
+      <Card>
+        <CardHeader className="flex flex-row items-center justify-between pb-3">
           <div>
-            <CardTitle className="text-violet-950">Ý kiến cư dân chờ phản hồi</CardTitle>
-            <p className="text-xs text-slate-600">Các góp ý, phản ánh chưa được BQL đánh dấu giải quyết</p>
+            <CardTitle>Ý kiến cư dân chờ phản hồi</CardTitle>
+            <p className="text-xs text-slate-500 mt-0.5">Các góp ý, phản ánh chưa được BQL đánh dấu giải quyết</p>
           </div>
           {isBql && (
             <Button variant="outline" size="sm" onClick={onOpenFeedbackModal} className="shrink-0">

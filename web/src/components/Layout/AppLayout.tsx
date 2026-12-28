@@ -103,10 +103,12 @@ export const AppLayout: React.FC = () => {
           </div>
         )}
         <main className={`flex-1 p-4 md:p-6 lg:p-8 overflow-y-auto overflow-x-hidden ${activeRole === 'RESIDENT' ? 'pb-24 lg:pb-8' : ''}`}>
-          <Suspense fallback={<RouteLoadingFallback />}>
-            {/* Key theo user/role/epoch giúp remount sạch mọi trang, polling, timer và Socket khi chuyển phiên */}
-            <Outlet key={outletSessionKey} />
-          </Suspense>
+          <div className="max-w-[1440px] mx-auto w-full">
+            <Suspense fallback={<RouteLoadingFallback />}>
+              {/* Key theo user/role/epoch giúp remount sạch mọi trang, polling, timer và Socket khi chuyển phiên */}
+              <Outlet key={outletSessionKey} />
+            </Suspense>
+          </div>
         </main>
       </div>
 
@@ -114,14 +116,49 @@ export const AppLayout: React.FC = () => {
       {activeRole === 'RESIDENT' && (
         <nav
           aria-label="Điều hướng nhanh cổng cư dân"
-          className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur border-t border-slate-200 grid grid-cols-5 shadow-lg"
+          className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur border-t border-slate-200 grid grid-cols-5 shadow-[0_-4px_16px_rgba(15,23,42,0.06)]"
         >
           {[
-            { to: '/resident/notifications', label: 'Bảng tin', short: 'Tin' },
-            { to: '/resident/tickets', label: 'Sự cố', short: 'Sự cố' },
-            { to: '/resident/emergency', label: 'Khẩn cấp', short: 'SOS' },
-            { to: '/resident/invoices', label: 'Hóa đơn', short: 'HĐ' },
-            { to: '/resident/apartment', label: 'Căn hộ', short: 'Nhà' },
+            {
+              to: '/resident/notifications',
+              label: 'Bảng tin',
+              short: 'Tin',
+              icon: (
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.9" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
+              ),
+            },
+            {
+              to: '/resident/tickets',
+              label: 'Sự cố',
+              short: 'Sự cố',
+              icon: (
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.9" d="M14.7 6.3a1 1 0 000 1.4l1.6 1.6a1 1 0 001.4 0l3.77-3.77a6 6 0 01-7.94 7.94l-6.91 6.91a2.12 2.12 0 01-3-3l6.91-6.91a6 6 0 017.94-7.94l-3.76 3.76z" />
+              ),
+            },
+            {
+              to: '/resident/emergency',
+              label: 'Khẩn cấp',
+              short: 'SOS',
+              icon: (
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.9" d="M12 9v2m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
+              ),
+            },
+            {
+              to: '/resident/invoices',
+              label: 'Hóa đơn',
+              short: 'HĐ',
+              icon: (
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.9" d="M9 14l6-6m-5.5.5h.01m4.99 5h.01M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16l3.5-2 3.5 2 3.5-2 3.5 2z" />
+              ),
+            },
+            {
+              to: '/resident/apartment',
+              label: 'Căn hộ',
+              short: 'Nhà',
+              icon: (
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.9" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" />
+              ),
+            },
           ].map((item) => {
             const active = location.pathname.startsWith(item.to);
             return (
@@ -130,16 +167,19 @@ export const AppLayout: React.FC = () => {
                 to={item.to}
                 aria-label={item.label}
                 aria-current={active ? 'page' : undefined}
-                className={`min-h-[52px] flex flex-col items-center justify-center px-1 text-[11px] font-semibold transition ${
+                className={`min-h-[56px] flex flex-col items-center justify-center gap-0.5 px-1 text-[10px] font-semibold transition ${
                   item.to === '/resident/emergency'
                     ? active
                       ? 'text-rose-700 bg-rose-50'
                       : 'text-rose-600'
                     : active
-                      ? 'text-blue-700 bg-blue-50'
-                      : 'text-slate-600 hover:bg-slate-50'
+                      ? 'text-blue-700 bg-blue-50/70'
+                      : 'text-slate-500 hover:bg-slate-50'
                 }`}
               >
+                <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+                  {item.icon}
+                </svg>
                 <span className="truncate max-w-full">{item.short}</span>
               </Link>
             );
