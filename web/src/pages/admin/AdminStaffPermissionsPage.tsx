@@ -82,16 +82,16 @@ export const AdminStaffPermissionsPage: React.FC = () => {
       const userList = Array.isArray(usersRes?.data) ? usersRes.data : [];
       setUsers(userList);
       setCatalog(Array.isArray(catRes?.data?.permissions) ? catRes.data.permissions : []);
-      if (!selectedUserId && userList.length > 0) {
+      if (userList.length > 0) {
         const firstOther = userList.find((u) => u.id !== activeUser?.id) || userList[0];
-        setSelectedUserId(String(firstOther.id));
+        setSelectedUserId((prev) => prev || String(firstOther.id));
       }
     } catch (err: unknown) {
       setError((err as { message?: string })?.message || 'Không thể tải danh mục phân quyền.');
     } finally {
       setLoading(false);
     }
-  }, [activeUser?.id, selectedUserId]);
+  }, [activeUser?.id]);
 
   const loadDetail = useCallback(async (uid: string) => {
     if (!uid) {
@@ -220,7 +220,9 @@ export const AdminStaffPermissionsPage: React.FC = () => {
                       className="w-full min-h-[42px] border border-slate-300 rounded-lg px-3 text-sm disabled:bg-slate-100"
                     >
                       <option value="">— Chọn mã quyền —</option>
-                      {catalog.map((p) => (
+                      {catalog
+                        .filter((p) => p.key !== 'users.manage_permissions')
+                        .map((p) => (
                         <option key={p.key} value={p.key}>
                           {p.key} — {p.description} {p.isSensitive ? '(Nhạy cảm)' : ''}
                         </option>

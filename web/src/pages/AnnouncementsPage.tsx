@@ -463,7 +463,8 @@ export const AnnouncementsPage: React.FC = () => {
               >
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <div>
-                    {item.targetRoom?.trim() === TECHNICIAN_NOTIFICATION_TARGET ? (
+                    {item.targetRoom?.trim() === TECHNICIAN_NOTIFICATION_TARGET ||
+                    (item.targetScope === 'DEPARTMENT' && item.targetDepartment === 'TECHNICAL') ? (
                       <Badge variant="success">Ban Kỹ Thuật (BKT)</Badge>
                     ) : item.targetRoom && item.targetRoom.trim() ? (
                       <Badge variant="info">Căn hộ: P.{item.targetRoom}</Badge>

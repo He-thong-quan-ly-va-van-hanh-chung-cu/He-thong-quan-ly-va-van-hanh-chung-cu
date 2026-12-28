@@ -12,6 +12,7 @@ import {
   CardTitle,
   FeatureHeader,
   LoadingSpinner,
+  Modal,
 } from '../../components/common';
 
 interface AuditLogRow {
@@ -28,8 +29,15 @@ interface AuditLogRow {
   reason?: string | null;
   requestId?: string | null;
   ipAddress?: string | null;
+  piiMasked?: boolean;
   createdAt: string;
-  actor?: { id: number; username: string; fullName: string } | null;
+  actorUser?: {
+    id: number;
+    username?: string;
+    fullName: string;
+    role?: string;
+    department?: string | null;
+  } | null;
 }
 
 export const AdminAuditLogsPage: React.FC = () => {
@@ -43,6 +51,9 @@ export const AdminAuditLogsPage: React.FC = () => {
   const [actionFilter, setActionFilter] = useState('');
   const [entityFilter, setEntityFilter] = useState('');
   const [severityFilter, setSeverityFilter] = useState('');
+  const [searchFilter, setSearchFilter] = useState('');
+  const [fromFilter, setFromFilter] = useState('');
+  const [toFilter, setToFilter] = useState('');
   const [selectedLog, setSelectedLog] = useState<AuditLogRow | null>(null);
 
   const loadLogs = useCallback(async () => {
@@ -53,6 +64,9 @@ export const AdminAuditLogsPage: React.FC = () => {
       if (actionFilter.trim()) params.action = actionFilter.trim();
       if (entityFilter.trim()) params.entityType = entityFilter.trim();
       if (severityFilter) params.severity = severityFilter;
+      if (searchFilter.trim()) params.search = searchFilter.trim();
+      if (fromFilter) params.from = fromFilter;
+      if (toFilter) params.to = toFilter;
 
       const res = (await axiosClient.get(API_ENDPOINTS.AUDIT.LOGS, {
         params,
@@ -65,7 +79,7 @@ export const AdminAuditLogsPage: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [actionFilter, entityFilter, page, severityFilter]);
+  }, [actionFilter, entityFilter, fromFilter, page, searchFilter, severityFilter, toFilter]);
 
   useEffect(() => {
     void loadLogs();
@@ -99,6 +113,15 @@ export const AdminAuditLogsPage: React.FC = () => {
             <CardTitle>Bản ghi ({total})</CardTitle>
             <div className="flex flex-wrap gap-2">
               <input
+                value={searchFilter}
+                onChange={(e) => {
+                  setSearchFilter(e.target.value);
+                  setPage(1);
+                }}
+                placeholder="Tìm từ khóa, người thực hiện..."
+                className="min-h-[38px] border border-slate-300 rounded-lg px-3 text-sm"
+              />
+              <input
                 value={actionFilter}
                 onChange={(e) => {
                   setActionFilter(e.target.value);
@@ -129,6 +152,26 @@ export const AdminAuditLogsPage: React.FC = () => {
                 <option value="WARNING">WARNING</option>
                 <option value="CRITICAL">CRITICAL</option>
               </select>
+              <input
+                type="date"
+                aria-label="Từ ngày"
+                value={fromFilter}
+                onChange={(e) => {
+                  setFromFilter(e.target.value);
+                  setPage(1);
+                }}
+                className="min-h-[38px] border border-slate-300 rounded-lg px-3 text-sm"
+              />
+              <input
+                type="date"
+                aria-label="Đến ngày"
+                value={toFilter}
+                onChange={(e) => {
+                  setToFilter(e.target.value);
+                  setPage(1);
+                }}
+                className="min-h-[38px] border border-slate-300 rounded-lg px-3 text-sm"
+              />
             </div>
           </div>
         </CardHeader>
@@ -164,7 +207,7 @@ export const AdminAuditLogsPage: React.FC = () => {
                           {row.entityId ? ` #${row.entityId}` : ''}
                         </td>
                         <td className="py-2.5 px-3 text-xs text-slate-700">
-                          {row.actor?.fullName || row.actor?.username || (row.actorUserId ? `User #${row.actorUserId}` : 'Hệ thống')}
+                          {row.actorUser?.fullName || row.actorUser?.username || (row.actorUserId ? `User #${row.actorUserId}` : 'Hệ thống')}
                           {row.actorRole ? ` (${row.actorRole})` : ''}
                         </td>
                         <td className="py-2.5 px-3 text-right">
@@ -207,21 +250,33 @@ export const AdminAuditLogsPage: React.FC = () => {
         </CardContent>
       </Card>
 
-      {selectedLog && (
-        <div className="fixed inset-0 bg-slate-950/50 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl max-w-2xl w-full p-6 shadow-xl border border-slate-200 max-h-[85vh] overflow-y-auto space-y-4">
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <h3 className="text-lg font-bold text-slate-800">{selectedLog.action}</h3>
-                <p className="text-xs text-slate-500">
-                  {new Date(selectedLog.createdAt).toLocaleString('vi-VN')} · IP: {selectedLog.ipAddress || '—'} · Request ID:{' '}
-                  {selectedLog.requestId || '—'}
-                </p>
-              </div>
-              <Button variant="secondary" size="sm" onClick={() => setSelectedLog(null)}>
-                Đóng
-              </Button>
-            </div>
+      <Modal
+        isOpen={Boolean(selectedLog)}
+        onClose={() => setSelectedLog(null)}
+        title={selectedLog?.action || 'Chi tiết kiểm toán'}
+        description={
+          selectedLog
+            ? `${new Date(selectedLog.createdAt).toLocaleString('vi-VN')} · IP: ${selectedLog.ipAddress || '—'} · Request ID: ${selectedLog.requestId || '—'}`
+            : undefined
+        }
+        maxWidth="2xl"
+        footer={
+          <Button variant="secondary" size="sm" onClick={() => setSelectedLog(null)}>
+            Đóng
+          </Button>
+        }
+      >
+        {selectedLog && (
+          <div className="space-y-4">
+            {(selectedLog.piiMasked ||
+              (!selectedLog.ipAddress &&
+                selectedLog.beforeData == null &&
+                selectedLog.afterData == null)) && (
+              <AlertBanner
+                type="info"
+                message="Đã ẩn dữ liệu nhạy cảm/IP theo quyền giám sát."
+              />
+            )}
             {selectedLog.reason && (
               <div className="text-sm bg-amber-50 border border-amber-200 p-3 rounded-lg">
                 <b>Lý do:</b> {selectedLog.reason}
@@ -242,8 +297,8 @@ export const AdminAuditLogsPage: React.FC = () => {
               </div>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </Modal>
     </div>
   );
 };

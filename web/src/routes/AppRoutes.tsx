@@ -182,7 +182,7 @@ export const AppRoutes: React.FC = () => {
           <Route
             element={
               <RequirePermission
-                allowedRoles={['ADMIN', 'STAFF']}
+                allowedRoles={['ADMIN']}
                 requiredAnyPermissions={['users.manage_permissions']}
               />
             }
@@ -377,7 +377,7 @@ export const AppRoutes: React.FC = () => {
           <Route
             element={
               <RequirePermission
-                allowedRoles={['BQT', 'ADMIN']}
+                allowedRoles={['BQT']}
                 requiredAnyPermissions={['finance.approve', 'reports.view']}
               />
             }

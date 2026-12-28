@@ -817,7 +817,7 @@ export const BillingManagerPage: React.FC = () => {
         }}
         onRejectReversal={async (invoiceId, paymentId, revId, reason) => {
           await axiosClient.post(API_ENDPOINTS.INVOICES.PAYMENT_REVERSAL_REJECT(invoiceId, paymentId, revId), {
-            rejectionReason: reason,
+            reason,
           });
           setActionNotice({ type: 'success', text: 'Đã từ chối đề xuất đảo giao dịch.' });
           await fetchInvoices(pagination.page);

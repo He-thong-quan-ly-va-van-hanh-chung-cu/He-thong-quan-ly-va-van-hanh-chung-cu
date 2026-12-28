@@ -55,7 +55,7 @@ export const MENU_ITEMS: MenuItem[] = [
   {
     title: 'Phân quyền chi tiết',
     path: '/admin/staff/permissions',
-    roles: ['ADMIN', 'STAFF'],
+    roles: ['ADMIN'],
     requiredAnyPermissions: ['users.manage_permissions'],
     accent: 'rose',
     group: 'Quản trị hệ thống',
@@ -64,7 +64,7 @@ export const MENU_ITEMS: MenuItem[] = [
   {
     title: 'Nhật ký kiểm toán',
     path: '/admin/audit-logs',
-    roles: ['ADMIN', 'BQT', 'STAFF'],
+    roles: ['ADMIN', 'STAFF'],
     requiredAnyPermissions: ['audit_logs.view'],
     accent: 'slate',
     group: 'Quản trị hệ thống',
@@ -92,7 +92,7 @@ export const MENU_ITEMS: MenuItem[] = [
   {
     title: 'Giám sát BQT',
     path: '/bqt',
-    roles: ['BQT', 'ADMIN'],
+    roles: ['BQT'],
     requiredAnyPermissions: ['finance.approve', 'reports.view'],
     accent: 'violet',
     group: 'Tổng quan',
@@ -184,7 +184,7 @@ export const MENU_ITEMS: MenuItem[] = [
     title: 'Thông báo từ BQL',
     path: '/technician/notifications',
     roles: ['STAFF'],
-    requiredAnyPermissions: ['workorders.update'],
+    requiredAnyPermissions: ['workorders.update', 'workorders.materials'],
     accent: 'emerald',
     group: 'Công việc kỹ thuật',
     badgeIcon: '',

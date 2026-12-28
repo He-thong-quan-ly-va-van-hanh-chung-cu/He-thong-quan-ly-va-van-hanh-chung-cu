@@ -18,6 +18,7 @@ interface TicketDispatchTableProps {
   loading: boolean;
   errorMessage: string;
   pagination: PaginationMeta;
+  canAssignTickets?: boolean;
   hasActiveFilter: boolean;
   onResetFilters: () => void;
   onOpenDetailModal: (ticket: TicketItem) => void;
@@ -31,6 +32,7 @@ export const TicketDispatchTable: React.FC<TicketDispatchTableProps> = ({
   loading,
   errorMessage,
   pagination,
+  canAssignTickets = false,
   hasActiveFilter,
   onResetFilters,
   onOpenDetailModal,
@@ -227,7 +229,7 @@ export const TicketDispatchTable: React.FC<TicketDispatchTableProps> = ({
                         >
                           Chi tiết
                         </Button>
-                        {t.status !== 'COMPLETED' && t.status !== 'CLOSED' && t.status !== 'CANCELLED' && (
+                        {canAssignTickets && t.status !== 'COMPLETED' && t.status !== 'CLOSED' && t.status !== 'CANCELLED' && (
                           <Button
                             variant="primary"
                             size="sm"

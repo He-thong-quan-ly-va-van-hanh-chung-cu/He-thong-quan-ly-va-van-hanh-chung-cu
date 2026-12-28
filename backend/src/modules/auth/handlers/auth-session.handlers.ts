@@ -496,10 +496,28 @@ export async function demoSessionsHandler(req: Request, res: Response) {
       });
     }
 
-    const sessions: Record<string, { token: string; user: Record<string, unknown> }> = {};
+    const resolvedTargets: Array<{
+      spec: DemoActorSpec;
+      user: {
+        id: number;
+        username: string;
+        fullName: string;
+        email: string | null;
+        phone: string | null;
+        role: Role;
+        department: StaffDepartment | null;
+        roomId: number | null;
+        room?: { roomNumber: string } | null;
+        isApproved: boolean;
+        isActive: boolean;
+        mustChangePassword: boolean;
+        tokenVersion?: number;
+      };
+    }> = [];
     const missingRequiredSlots: string[] = [];
     const missingOptionalSlots: string[] = [];
 
+    // Pass 1: Resolve all required & optional demo users BEFORE creating any DB sessions
     for (const spec of DEMO_ACTOR_SPECS) {
       let user = await prisma.user.findFirst({
         where: {
@@ -534,6 +552,20 @@ export async function demoSessionsHandler(req: Request, res: Response) {
         continue;
       }
 
+      resolvedTargets.push({ spec, user });
+    }
+
+    if (missingRequiredSlots.length > 0) {
+      return res.status(503).json({
+        success: false,
+        data: null,
+        message: `Chưa đủ tài khoản hoạt động để vào chế độ DEMO. Thiếu nhóm: ${missingRequiredSlots.join(', ')}.`,
+      });
+    }
+
+    // Pass 2: Issue UserSessions & JWTs only after all required actors are verified present
+    const sessions: Record<string, { token: string; user: Record<string, unknown> }> = {};
+    for (const { spec, user } of resolvedTargets) {
       const { token, sessionId } = await issueUserSessionAndJwt(req, user);
       const resolvedPerms = await resolveEffectivePermissions(
         user.id,
@@ -563,17 +595,24 @@ export async function demoSessionsHandler(req: Request, res: Response) {
       };
     }
 
-    if (missingRequiredSlots.length > 0) {
-      return res.status(503).json({
-        success: false,
-        data: null,
-        message: `Chưa đủ tài khoản hoạt động để vào chế độ DEMO. Thiếu nhóm: ${missingRequiredSlots.join(', ')}.`,
-      });
-    }
-
     if (sessions.RECEPTION) {
       sessions.STAFF = sessions.RECEPTION;
     }
+
+    void writeAuditLogSafe({
+      action: 'AUTH_DEMO_SESSIONS_ISSUED',
+      entityType: 'UserSession',
+      entityId: 'demo',
+      severity: AuditSeverity.INFO,
+      actorUserId: resolvedTargets[0]?.user.id ?? null,
+      actorRole: resolvedTargets[0]?.user.role ?? null,
+      ipAddress: getClientIp(req),
+      userAgent: typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'].slice(0, 255) : null,
+      afterData: {
+        availableActors: Object.keys(sessions),
+        missingActors: missingOptionalSlots,
+      },
+    });
 
     return res.status(200).json({
       success: true,

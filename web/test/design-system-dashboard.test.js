@@ -178,6 +178,7 @@ describe('3. PRODUCTION MENU & RBAC CONTRACT VERIFICATION', () => {
     assert.strictEqual(getRootRedirectPath('STAFF', 'OPERATIONS'), '/dashboard');
     assert.strictEqual(getRootRedirectPath('STAFF', 'TECHNICAL'), '/technician/tasks');
     assert.strictEqual(getRootRedirectPath('STAFF', 'ACCOUNTING'), '/billing');
+    assert.strictEqual(getRootRedirectPath('STAFF', 'SECURITY'), '/emergency');
     assert.strictEqual(getRootRedirectPath('STAFF', 'UNASSIGNED'), '/notifications');
     assert.strictEqual(getRootRedirectPath('RESIDENT'), '/resident/notifications');
   });

@@ -83,7 +83,9 @@ export interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-function isPathAllowedForRole(role: AppRole, rawPath: string): boolean {
+function isPathAllowedForUser(user: StoredUser | null | undefined, rawPath: string): boolean {
+  const role = user?.role;
+  if (!role) return false;
   const pathname = rawPath.split('?')[0];
   if (!pathname || pathname === '/' || pathname === '/login' || pathname === '/unauthorized') {
     return false;
@@ -94,7 +96,13 @@ function isPathAllowedForRole(role: AppRole, rawPath: string): boolean {
   if (pathname === '/account' && role !== 'RESIDENT') {
     return true;
   }
-  return MENU_ITEMS.some((item) => item.path === pathname && item.roles.includes(role));
+  return MENU_ITEMS.some(
+    (item) =>
+      item.path === pathname &&
+      item.roles.includes(role) &&
+      (!item.requiredAnyPermissions?.length ||
+        checkUserAnyPermission(user, item.requiredAnyPermissions))
+  );
 }
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -271,19 +279,23 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     refreshSnapshot();
   }, [mode, refreshSnapshot]);
 
-  const rememberActorPath = useCallback((role: AppRole, pathWithSearch: string) => {
-    if (isPathAllowedForRole(role, pathWithSearch)) {
-      lastPathsRef.current[role] = pathWithSearch;
-    }
-  }, []);
+  const rememberActorPath = useCallback(
+    (role: AppRole, pathWithSearch: string) => {
+      const slotUser = snapshot.slots[role]?.user;
+      if (isPathAllowedForUser(slotUser ?? { role }, pathWithSearch)) {
+        lastPathsRef.current[role] = pathWithSearch;
+      }
+    },
+    [snapshot.slots]
+  );
 
   const getActorDestinationPath = useCallback(
     (role: AppRole): string => {
+      const slotUser = snapshot.slots[role]?.user;
       const saved = lastPathsRef.current[role];
-      if (saved && isPathAllowedForRole(role, saved)) {
+      if (saved && isPathAllowedForUser(slotUser ?? { role }, saved)) {
         return saved;
       }
-      const slotUser = snapshot.slots[role]?.user;
       return getRootRedirectPath(role, slotUser?.department ?? null, slotUser?.permissions);
     },
     [snapshot.slots]

@@ -68,6 +68,7 @@ export function getRootRedirectPath(
     case 'STAFF':
       if (department === 'TECHNICAL') return '/technician/tasks';
       if (department === 'ACCOUNTING') return '/billing';
+      if (department === 'SECURITY') return '/emergency';
       if (department === 'RECEPTION' || department === 'OPERATIONS') return '/dashboard';
       if (Array.isArray(permissions) && permissions.includes('invoices.view_all')) return '/billing';
       if (Array.isArray(permissions) && permissions.includes('workorders.update')) return '/technician/tasks';

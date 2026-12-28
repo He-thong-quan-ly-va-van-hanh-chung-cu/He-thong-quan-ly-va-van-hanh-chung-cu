@@ -14,7 +14,7 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import axiosClient from '../api/axiosClient';
 import { API_ENDPOINTS } from '../api/endpoints';
-import { ApiEnvelope } from '../utils/auth';
+import { ApiEnvelope, getStoredUser, hasAnyPermission } from '../utils/auth';
 import { fetchAllPaginatedItems, formatPaginationWarning } from '../utils/apiPagination';
 import {
   Badge,
@@ -46,6 +46,7 @@ export * from './ticket-dispatch/types';
 // -------------------------------------------------------------------------
 
 export const TicketDispatchPage: React.FC = () => {
+  const canAssignTickets = hasAnyPermission(getStoredUser(), ['tickets.assign']);
   // Chống rò rỉ bộ nhớ khi unmount
   const isMountedRef = useRef<boolean>(true);
   const assignCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -499,6 +500,7 @@ export const TicketDispatchPage: React.FC = () => {
         loading={loading}
         errorMessage={errorMessage}
         pagination={pagination}
+        canAssignTickets={canAssignTickets}
         hasActiveFilter={Boolean(searchInput || statusFilter || categoryFilter || roomFilter || duplicateFilter || ticketTypeFilter || priorityFilter || overdueFilter)}
         onResetFilters={resetDispatchFilters}
         onOpenDetailModal={handleOpenDetailModal}

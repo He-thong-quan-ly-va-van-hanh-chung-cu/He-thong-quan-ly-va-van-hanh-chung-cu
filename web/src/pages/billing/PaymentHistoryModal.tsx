@@ -27,6 +27,8 @@ export const PaymentHistoryModal: React.FC<PaymentHistoryModalProps> = ({
   const [targetPaymentId, setTargetPaymentId] = useState<number | null>(null);
   const [revAmount, setRevAmount] = useState('');
   const [revReason, setRevReason] = useState('');
+  const [rejectTarget, setRejectTarget] = useState<{ paymentId: number; revId: number } | null>(null);
+  const [rejectReason, setRejectReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
 
@@ -154,17 +156,64 @@ export const PaymentHistoryModal: React.FC<PaymentHistoryModalProps> = ({
                             variant="secondary"
                             disabled={busy}
                             onClick={() => {
-                              const reason = window.prompt('Nhập lý do từ chối đảo giao dịch:');
-                              if (!reason || reason.trim().length < 3) return;
-                              setBusy(true);
-                              onRejectReversal(invoice.id, payment.id, rev.id, reason.trim())
-                                .catch((e) => setErr((e as { message?: string })?.message || 'Lỗi từ chối.'))
-                                .finally(() => setBusy(false));
+                              setErr('');
+                              setRejectTarget({ paymentId: payment.id, revId: rev.id });
+                              setRejectReason('');
                             }}
                           >
                             Từ chối
                           </Button>
                         </div>
+                      )}
+                      {rejectTarget?.paymentId === payment.id && rejectTarget?.revId === rev.id && (
+                        <form
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            if (!onRejectReversal) return;
+                            const trimmed = rejectReason.trim();
+                            if (trimmed.length < 5) {
+                              setErr('Lý do từ chối đảo giao dịch phải có tối thiểu 5 ký tự.');
+                              return;
+                            }
+                            setBusy(true);
+                            setErr('');
+                            onRejectReversal(invoice.id, payment.id, rev.id, trimmed)
+                              .then(() => {
+                                setRejectTarget(null);
+                                setRejectReason('');
+                              })
+                              .catch((error) =>
+                                setErr((error as { message?: string })?.message || 'Lỗi từ chối đảo giao dịch.')
+                              )
+                              .finally(() => setBusy(false));
+                          }}
+                          className="w-full pt-2 mt-1 border-t border-slate-100 flex flex-wrap items-center gap-2"
+                        >
+                          <input
+                            type="text"
+                            required
+                            minLength={5}
+                            value={rejectReason}
+                            onChange={(e) => setRejectReason(e.target.value)}
+                            placeholder="Nhập lý do từ chối (tối thiểu 5 ký tự)"
+                            className="flex-1 min-w-[200px] border border-slate-300 rounded px-2.5 py-1.5 text-xs bg-white"
+                          />
+                          <Button size="sm" type="submit" variant="danger" isLoading={busy}>
+                            Xác nhận từ chối
+                          </Button>
+                          <Button
+                            size="sm"
+                            type="button"
+                            variant="secondary"
+                            disabled={busy}
+                            onClick={() => {
+                              setRejectTarget(null);
+                              setRejectReason('');
+                            }}
+                          >
+                            Hủy
+                          </Button>
+                        </form>
                       )}
                     </div>
                   ))}

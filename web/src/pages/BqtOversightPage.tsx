@@ -29,50 +29,97 @@ export interface BqtOversightPageProps {
   embedded?: boolean;
 }
 
+type ExpenseQueueTab = 'PENDING_BQT_APPROVAL' | 'ALL_PENDING' | 'HISTORY';
+
 export const BqtOversightPage: React.FC<BqtOversightPageProps> = ({ embedded = false }) => {
   const { hasPermission } = useAuth();
   const currentUserId = getStoredUser()?.id ?? null;
   const canApprove = hasPermission('expenses.approve') && hasPermission('finance.approve');
 
   const [dashboard, setDashboard] = useState<any>(null);
+  const [queueTab, setQueueTab] = useState<ExpenseQueueTab>('PENDING_BQT_APPROVAL');
   const [queue, setQueue] = useState<any[]>([]);
   const [serverThreshold, setServerThreshold] = useState<string | null>(null);
+  const [auditItems, setAuditItems] = useState<any[]>([]);
+  const [auditSeverity, setAuditSeverity] = useState('');
+  const [auditPage, setAuditPage] = useState(1);
+  const [auditTotalPages, setAuditTotalPages] = useState(1);
+  const [auditTotal, setAuditTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [actionMsg, setActionMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
+  const [approveTarget, setApproveTarget] = useState<any | null>(null);
+  const [allowOverBudget, setAllowOverBudget] = useState(false);
+  const [overBudgetReason, setOverBudgetReason] = useState('');
+  const [allowUnbudgeted, setAllowUnbudgeted] = useState(false);
+  const [unbudgetedReason, setUnbudgetedReason] = useState('');
   const [rejectTarget, setRejectTarget] = useState<any | null>(null);
   const [rejectReason, setRejectReason] = useState('');
+
+  const loadQueue = useCallback(async (tab: ExpenseQueueTab) => {
+    const qRes = (await axiosClient.get(
+      `${API_ENDPOINTS.BQT.APPROVALS_EXPENSES}?status=${encodeURIComponent(tab)}`
+    )) as unknown as ApiEnvelope<any>;
+    setQueue(Array.isArray(qRes?.data?.items) ? qRes.data.items : []);
+    setServerThreshold(qRes?.data?.serverThresholdAmount ?? null);
+  }, []);
+
+  const loadAuditSummary = useCallback(async (page: number, severity: string) => {
+    const params: Record<string, string | number> = { page, limit: 10 };
+    if (severity) params.severity = severity;
+    const res = (await axiosClient.get(API_ENDPOINTS.BQT.AUDIT_SUMMARY, {
+      params,
+    })) as unknown as ApiEnvelope<any>;
+    setAuditItems(Array.isArray(res?.data?.items) ? res.data.items : []);
+    setAuditTotal(res?.data?.pagination?.total ?? 0);
+    setAuditTotalPages(Math.max(1, res?.data?.pagination?.totalPages ?? 1));
+  }, []);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
-      const [dashRes, qRes] = await Promise.all([
+      const [dashRes] = await Promise.all([
         axiosClient.get(API_ENDPOINTS.BQT.DASHBOARD) as unknown as Promise<ApiEnvelope<any>>,
-        axiosClient.get(`${API_ENDPOINTS.BQT.APPROVALS_EXPENSES}?status=PENDING_BQT_APPROVAL`) as unknown as Promise<ApiEnvelope<any>>,
+        loadQueue(queueTab),
+        loadAuditSummary(auditPage, auditSeverity),
       ]);
       setDashboard(dashRes?.data ?? null);
-      setQueue(Array.isArray(qRes?.data?.items) ? qRes.data.items : []);
-      setServerThreshold(qRes?.data?.serverThresholdAmount ?? null);
     } catch (err: unknown) {
       setError((err as { message?: string })?.message || 'Không thể tải bảng giám sát Ban Quản Trị.');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [auditPage, auditSeverity, loadAuditSummary, loadQueue, queueTab]);
 
   useEffect(() => {
     void loadAll();
   }, [loadAll]);
 
-  const handleApprove = async (item: any) => {
-    if (!canApprove || busyId !== null) return;
-    setBusyId(item.id);
+  const handleConfirmApprove = async () => {
+    if (!approveTarget || !canApprove || busyId !== null) return;
+    if (allowOverBudget && overBudgetReason.trim().length < 5) {
+      setActionMsg({ type: 'error', text: 'Vui lòng nhập lý do duyệt vượt ngân sách tối thiểu 5 ký tự.' });
+      return;
+    }
+    if (allowUnbudgeted && unbudgetedReason.trim().length < 5) {
+      setActionMsg({ type: 'error', text: 'Vui lòng nhập lý do duyệt khoản ngoài ngân sách tối thiểu 5 ký tự.' });
+      return;
+    }
+    setBusyId(approveTarget.id);
     setActionMsg(null);
     try {
-      await axiosClient.post(API_ENDPOINTS.BQT.APPROVE_EXPENSE(item.id), {});
-      setActionMsg({ type: 'success', text: `Đã phê duyệt phiếu chi ${item.voucherNumber} thành công.` });
+      await axiosClient.post(API_ENDPOINTS.BQT.APPROVE_EXPENSE(approveTarget.id), {
+        ...(allowOverBudget ? { allowOverBudget: true, overBudgetReason: overBudgetReason.trim() } : {}),
+        ...(allowUnbudgeted ? { allowUnbudgeted: true, unbudgetedReason: unbudgetedReason.trim() } : {}),
+      });
+      setActionMsg({ type: 'success', text: `Đã phê duyệt phiếu chi ${approveTarget.voucherNumber} thành công.` });
+      setApproveTarget(null);
+      setAllowOverBudget(false);
+      setOverBudgetReason('');
+      setAllowUnbudgeted(false);
+      setUnbudgetedReason('');
       await loadAll();
     } catch (err: unknown) {
       setActionMsg({
@@ -176,17 +223,41 @@ export const BqtOversightPage: React.FC<BqtOversightPageProps> = ({ embedded = f
           <Card>
             <CardHeader>
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <CardTitle>Hàng đợi phê duyệt khoản chi vượt ngưỡng ({queue.length})</CardTitle>
+                <CardTitle>Hàng đợi phê duyệt phiếu chi ({queue.length})</CardTitle>
                 {serverThreshold && (
                   <Badge variant="violet">Ngưỡng máy chủ: &gt; {formatResidentMoney(serverThreshold)}</Badge>
                 )}
+              </div>
+              <div className="flex flex-wrap gap-2 pt-2" role="tablist" aria-label="Hàng đợi phiếu chi BQT">
+                {(
+                  [
+                    { key: 'PENDING_BQT_APPROVAL', label: 'Chờ BQT duyệt' },
+                    { key: 'ALL_PENDING', label: 'Tất cả chờ duyệt' },
+                    { key: 'HISTORY', label: 'Lịch sử' },
+                  ] as const
+                ).map((t) => (
+                  <button
+                    key={t.key}
+                    type="button"
+                    role="tab"
+                    aria-selected={queueTab === t.key}
+                    onClick={() => setQueueTab(t.key)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition min-h-[36px] ${
+                      queueTab === t.key
+                        ? 'bg-violet-600 text-white border-violet-600'
+                        : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
               </div>
             </CardHeader>
             <CardContent>
               {queue.length === 0 ? (
                 <EmptyState
-                  title="Không có phiếu chi vượt ngưỡng đang chờ duyệt"
-                  description="Các phiếu chi vượt ngưỡng cấu hình trong BuildingConfig sẽ tự động xuất hiện tại đây."
+                  title="Không có phiếu chi trong mục này"
+                  description="Các phiếu chi phù hợp với bộ lọc trạng thái sẽ tự động xuất hiện tại đây."
                 />
               ) : (
                 <div className="overflow-x-auto">
@@ -204,6 +275,8 @@ export const BqtOversightPage: React.FC<BqtOversightPageProps> = ({ embedded = f
                     <tbody className="divide-y">
                       {queue.map((item) => {
                         const isSelf = item.createdById === currentUserId;
+                        const isPendingStatus =
+                          item.status === 'PENDING_BQT_APPROVAL' || item.status === 'PENDING_APPROVAL';
                         return (
                           <tr key={item.id}>
                             <td className="py-2.5 px-3 font-mono text-xs font-semibold">{item.voucherNumber}</td>
@@ -215,25 +288,35 @@ export const BqtOversightPage: React.FC<BqtOversightPageProps> = ({ embedded = f
                             <td className="py-2.5 px-3 text-right font-bold text-slate-900">{formatResidentMoney(item.amount)}</td>
                             <td className="py-2.5 px-3"><StatusBadge status={item.status} /></td>
                             <td className="py-2.5 px-3 text-right">
-                              <div className="flex flex-wrap gap-1.5 justify-end">
-                                <Button
-                                  size="sm"
-                                  variant="primary"
-                                  disabled={!canApprove || isSelf || busyId !== null}
-                                  isLoading={busyId === item.id}
-                                  onClick={() => void handleApprove(item)}
-                                >
-                                  {isSelf ? 'Không tự duyệt' : 'Phê duyệt'}
-                                </Button>
-                                <Button
-                                  size="sm"
-                                  variant="secondary"
-                                  disabled={!canApprove || isSelf || busyId !== null}
-                                  onClick={() => { setRejectTarget(item); setRejectReason(''); }}
-                                >
-                                  Từ chối
-                                </Button>
-                              </div>
+                              {isPendingStatus ? (
+                                <div className="flex flex-wrap gap-1.5 justify-end">
+                                  <Button
+                                    size="sm"
+                                    variant="primary"
+                                    disabled={!canApprove || isSelf || busyId !== null}
+                                    isLoading={busyId === item.id}
+                                    onClick={() => {
+                                      setApproveTarget(item);
+                                      setAllowOverBudget(false);
+                                      setOverBudgetReason('');
+                                      setAllowUnbudgeted(false);
+                                      setUnbudgetedReason('');
+                                    }}
+                                  >
+                                    {isSelf ? 'Không tự duyệt' : 'Phê duyệt'}
+                                  </Button>
+                                  <Button
+                                    size="sm"
+                                    variant="secondary"
+                                    disabled={!canApprove || isSelf || busyId !== null}
+                                    onClick={() => { setRejectTarget(item); setRejectReason(''); }}
+                                  >
+                                    Từ chối
+                                  </Button>
+                                </div>
+                              ) : (
+                                <span className="text-xs text-slate-400">Đã xử lý</span>
+                              )}
                             </td>
                           </tr>
                         );
@@ -258,30 +341,156 @@ export const BqtOversightPage: React.FC<BqtOversightPageProps> = ({ embedded = f
             </ChartContainer>
 
             <Card>
-              <CardHeader><CardTitle>Nhật ký kiểm toán tóm tắt (đã ẩn PII/IP)</CardTitle></CardHeader>
+              <CardHeader>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <CardTitle>Nhật ký kiểm toán tóm tắt ({auditTotal}) — đã ẩn PII/IP</CardTitle>
+                  <select
+                    aria-label="Lọc mức độ nhật ký kiểm toán"
+                    value={auditSeverity}
+                    onChange={(e) => {
+                      setAuditSeverity(e.target.value);
+                      setAuditPage(1);
+                    }}
+                    className="min-h-[34px] border border-slate-300 rounded-lg px-2.5 text-xs bg-white"
+                  >
+                    <option value="">Mọi mức độ</option>
+                    <option value="INFO">INFO</option>
+                    <option value="WARNING">WARNING</option>
+                    <option value="CRITICAL">CRITICAL</option>
+                  </select>
+                </div>
+              </CardHeader>
               <CardContent>
-                {(dashboard.audit?.recent || []).length === 0 ? (
-                  <EmptyState title="Chưa có nhật ký" description="Không có sự kiện kiểm toán gần đây." />
+                {auditItems.length === 0 ? (
+                  <EmptyState title="Chưa có nhật ký" description="Không có sự kiện kiểm toán phù hợp bộ lọc." />
                 ) : (
-                  <ul className="divide-y text-xs">
-                    {(dashboard.audit.recent || []).map((a: any) => (
-                      <li key={a.id} className="py-2 flex items-center justify-between gap-3">
-                        <div className="min-w-0">
-                          <span className="font-mono font-semibold text-slate-800">{a.action}</span>
-                          <span className="text-slate-500"> · {a.entityType}</span>
+                  <>
+                    <ul className="divide-y text-xs">
+                      {auditItems.map((a: any) => (
+                        <li key={a.id} className="py-2 flex items-center justify-between gap-3">
+                          <div className="min-w-0">
+                            <div>
+                              <span className="font-mono font-semibold text-slate-800">{a.action}</span>
+                              <span className="text-slate-500"> · {a.entityType}</span>
+                            </div>
+                            <div className="text-[11px] text-slate-500 truncate">
+                              {new Date(a.createdAt).toLocaleString('vi-VN')}
+                              {a.actorName ? ` · ${a.actorName}` : ''}
+                              {a.actorRole ? ` (${a.actorRole})` : ''}
+                            </div>
+                          </div>
+                          <Badge variant={a.severity === 'CRITICAL' ? 'danger' : a.severity === 'WARNING' ? 'warning' : 'neutral'}>
+                            {a.severity}
+                          </Badge>
+                        </li>
+                      ))}
+                    </ul>
+                    {auditTotalPages > 1 && (
+                      <div className="flex items-center justify-between pt-3 mt-2 border-t border-slate-100 text-xs text-slate-600">
+                        <span>Trang {auditPage} / {auditTotalPages}</span>
+                        <div className="flex gap-1.5">
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            disabled={auditPage <= 1}
+                            onClick={() => setAuditPage((p) => Math.max(1, p - 1))}
+                          >
+                            Trước
+                          </Button>
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            disabled={auditPage >= auditTotalPages}
+                            onClick={() => setAuditPage((p) => Math.min(auditTotalPages, p + 1))}
+                          >
+                            Sau
+                          </Button>
                         </div>
-                        <Badge variant={a.severity === 'CRITICAL' ? 'danger' : a.severity === 'WARNING' ? 'warning' : 'neutral'}>
-                          {a.severity}
-                        </Badge>
-                      </li>
-                    ))}
-                  </ul>
+                      </div>
+                    )}
+                  </>
                 )}
               </CardContent>
             </Card>
           </div>
         </>
       )}
+
+      {/* Approve Modal with Over-Budget / Unbudgeted Override Options */}
+      <Modal
+        isOpen={Boolean(approveTarget)}
+        onClose={() => {
+          if (busyId === null) {
+            setApproveTarget(null);
+            setAllowOverBudget(false);
+            setOverBudgetReason('');
+            setAllowUnbudgeted(false);
+            setUnbudgetedReason('');
+          }
+        }}
+        title={`Phê duyệt phiếu chi ${approveTarget?.voucherNumber || ''}`}
+        description={
+          approveTarget
+            ? `Số tiền: ${formatResidentMoney(approveTarget.amount)} · Kỳ ${approveTarget.period} · ${approveTarget.category}`
+            : undefined
+        }
+        footer={
+          <div className="flex gap-2 justify-end">
+            <Button variant="secondary" size="sm" disabled={busyId !== null} onClick={() => setApproveTarget(null)}>
+              Hủy
+            </Button>
+            <Button variant="primary" size="sm" isLoading={busyId !== null} onClick={() => void handleConfirmApprove()}>
+              Xác nhận phê duyệt
+            </Button>
+          </div>
+        }
+      >
+        <div className="space-y-4 text-sm">
+          <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 text-xs text-slate-700">
+            {approveTarget?.description}
+          </div>
+          <label className="flex items-start gap-2 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={allowOverBudget}
+              onChange={(e) => setAllowOverBudget(e.target.checked)}
+              className="mt-0.5 w-4 h-4 rounded border-slate-300 text-violet-600"
+            />
+            <span>Cho phép duyệt <strong>vượt ngân sách</strong> (yêu cầu ghi rõ lý do)</span>
+          </label>
+          {allowOverBudget && (
+            <FormField label="Lý do duyệt vượt ngân sách" required>
+              <textarea
+                value={overBudgetReason}
+                onChange={(e) => setOverBudgetReason(e.target.value)}
+                rows={2}
+                placeholder="Nhập lý do tối thiểu 5 ký tự..."
+                className="w-full rounded-lg border border-slate-200 p-2 text-sm focus:border-violet-500 outline-none"
+              />
+            </FormField>
+          )}
+          <label className="flex items-start gap-2 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={allowUnbudgeted}
+              onChange={(e) => setAllowUnbudgeted(e.target.checked)}
+              className="mt-0.5 w-4 h-4 rounded border-slate-300 text-violet-600"
+            />
+            <span>Cho phép duyệt khoản chi <strong>ngoài ngân sách</strong> (yêu cầu ghi rõ lý do)</span>
+          </label>
+          {allowUnbudgeted && (
+            <FormField label="Lý do duyệt ngoài ngân sách" required>
+              <textarea
+                value={unbudgetedReason}
+                onChange={(e) => setUnbudgetedReason(e.target.value)}
+                rows={2}
+                placeholder="Nhập lý do tối thiểu 5 ký tự..."
+                className="w-full rounded-lg border border-slate-200 p-2 text-sm focus:border-violet-500 outline-none"
+              />
+            </FormField>
+          )}
+        </div>
+      </Modal>
 
       {/* Reject Modal */}
       <Modal

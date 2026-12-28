@@ -320,6 +320,7 @@ describe('2. Role-Based Access Control (RBAC) & Route Guards', () => {
     assert.strictEqual(getRootRedirectPath('STAFF', 'RECEPTION'), '/dashboard');
     assert.strictEqual(getRootRedirectPath('STAFF', 'TECHNICAL'), '/technician/tasks');
     assert.strictEqual(getRootRedirectPath('STAFF', 'ACCOUNTING'), '/billing');
+    assert.strictEqual(getRootRedirectPath('STAFF', 'SECURITY'), '/emergency');
     assert.strictEqual(getRootRedirectPath('STAFF', 'UNASSIGNED'), '/notifications');
     assert.strictEqual(getRootRedirectPath('RESIDENT'), '/resident/notifications');
     assert.strictEqual(getRootRedirectPath(undefined), '/login');

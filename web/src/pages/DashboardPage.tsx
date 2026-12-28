@@ -1,7 +1,7 @@
 import React, { Suspense, useState, useEffect, useRef } from 'react';
 import axiosClient from '../api/axiosClient';
 import { API_ENDPOINTS } from '../api/endpoints';
-import { getStoredUser, ApiEnvelope } from '../utils/auth';
+import { getStoredUser, hasAnyPermission, ApiEnvelope } from '../utils/auth';
 import {
   Button,
   AlertBanner,
@@ -36,6 +36,10 @@ export const DashboardPage: React.FC = () => {
     (user?.department === 'RECEPTION' || user?.department === 'OPERATIONS');
   const isBqt = user?.role === 'BQT';
   const isAdmin = user?.role === 'ADMIN';
+  const canViewTickets = hasAnyPermission(user, ['tickets.view_all', 'tickets.assign']);
+  const canAssignTickets = hasAnyPermission(user, ['tickets.assign']);
+  const canViewFeedback = hasAnyPermission(user, ['feedback.view', 'feedback.reply']);
+  const canReplyFeedback = hasAnyPermission(user, ['feedback.reply']);
   const isMountedRef = useRef<boolean>(true);
   const fetchSeqRef = useRef<number>(0);
 
@@ -68,14 +72,10 @@ export const DashboardPage: React.FC = () => {
 
     try {
       if (isBqt) {
-    return (
-      <Suspense fallback={<LoadingSpinner text="Đang tải bảng giám sát BQT..." />}>
-        <BqtOversightPage embedded />
-      </Suspense>
-    );
-  }
+        return;
+      }
 
-  if (isAdmin) {
+      if (isAdmin) {
         const summaryRes = (await axiosClient.get(
           API_ENDPOINTS.AUTH.ADMIN_USERS_SUMMARY
         )) as unknown as ApiEnvelope<AdminSystemSummary>;
@@ -88,50 +88,63 @@ export const DashboardPage: React.FC = () => {
         return;
       }
 
-      const [
-        urgentTicketsRes,
-        ticketsAssignedRes,
-        ticketsInProgressRes,
-        urgentFeedbackRes,
-      ] = await Promise.allSettled([
-        axiosClient.get(`${API_ENDPOINTS.TICKETS.LIST}?status=PENDING&page=1&limit=5`),
-        axiosClient.get(`${API_ENDPOINTS.TICKETS.LIST}?status=ASSIGNED&page=1&limit=1`),
-        axiosClient.get(`${API_ENDPOINTS.TICKETS.LIST}?status=IN_PROGRESS&page=1&limit=1`),
-        axiosClient.get(`${API_ENDPOINTS.FEEDBACK.LIST}?isResolved=false&page=1&limit=5`),
-      ]);
+      const ticketRequests = canViewTickets
+        ? [
+            axiosClient.get(`${API_ENDPOINTS.TICKETS.LIST}?status=PENDING&page=1&limit=5`),
+            axiosClient.get(`${API_ENDPOINTS.TICKETS.LIST}?status=ASSIGNED&page=1&limit=1`),
+            axiosClient.get(`${API_ENDPOINTS.TICKETS.LIST}?status=IN_PROGRESS&page=1&limit=1`),
+          ]
+        : [];
+      const feedbackRequest = canViewFeedback
+        ? [axiosClient.get(`${API_ENDPOINTS.FEEDBACK.LIST}?isResolved=false&page=1&limit=5`)]
+        : [];
 
+      const combinedRequests = [...ticketRequests, ...feedbackRequest];
+      if (combinedRequests.length === 0) {
+        setStats({
+          ticketsPending: 0,
+          ticketsAssigned: 0,
+          ticketsInProgress: 0,
+          ticketsNeedCompletion: 0,
+          feedbackPending: 0,
+        });
+        setUrgentTickets([]);
+        setUrgentFeedback([]);
+        return;
+      }
+
+      const settled = await Promise.allSettled(combinedRequests);
       if (seq !== fetchSeqRef.current || !isMountedRef.current) return;
 
-      const getTotal = (res: PromiseSettledResult<unknown>): number => {
-        if (res.status === 'fulfilled') {
+      const getTotal = (res?: PromiseSettledResult<unknown>): number => {
+        if (res && res.status === 'fulfilled') {
           const env = res.value as ApiEnvelope<unknown>;
           return env?.pagination?.total ?? 0;
         }
         return 0;
       };
 
-      const getData = <T,>(res: PromiseSettledResult<unknown>): T[] => {
-        if (res.status === 'fulfilled') {
+      const getData = <T,>(res?: PromiseSettledResult<unknown>): T[] => {
+        if (res && res.status === 'fulfilled') {
           const env = res.value as ApiEnvelope<T[]>;
           if (Array.isArray(env?.data)) return env.data;
         }
         return [];
       };
 
-      const allSettledResults = [
-        urgentTicketsRes,
-        ticketsAssignedRes,
-        ticketsInProgressRes,
-        urgentFeedbackRes,
-      ];
-      const rejectedResults = allSettledResults.filter((r) => r.status === 'rejected');
-      if (rejectedResults.length === allSettledResults.length) {
+      const rejectedResults = settled.filter((r) => r.status === 'rejected');
+      if (rejectedResults.length === settled.length) {
         setErrorMsg('Không thể tải dữ liệu bảng điều khiển từ máy chủ. Vui lòng thử lại.');
       } else if (rejectedResults.length > 0) {
         setErrorMsg(
-          `Một phần dữ liệu thống kê không thể tải về (${rejectedResults.length}/${allSettledResults.length} truy vấn thất bại).`
+          `Một phần dữ liệu thống kê không thể tải về (${rejectedResults.length}/${settled.length} truy vấn thất bại).`
         );
       }
+
+      const urgentTicketsRes = canViewTickets ? settled[0] : undefined;
+      const ticketsAssignedRes = canViewTickets ? settled[1] : undefined;
+      const ticketsInProgressRes = canViewTickets ? settled[2] : undefined;
+      const urgentFeedbackRes = canViewFeedback ? settled[canViewTickets ? 3 : 0] : undefined;
 
       const ticketsPending = getTotal(urgentTicketsRes);
       const ticketsAssigned = getTotal(ticketsAssignedRes);
@@ -211,17 +224,23 @@ export const DashboardPage: React.FC = () => {
         user?.department === 'RECEPTION') && (
         <OperationalDashboardPanels department={user.department} />
       )}
-      <BqlDashboardDetailsSection
-        isBql={isBql}
-        loading={loading}
-        ticketsPending={stats.ticketsPending}
-        ticketsInProgress={stats.ticketsAssigned + stats.ticketsInProgress}
-        ticketsNeedCompletion={stats.ticketsNeedCompletion}
-        urgentTickets={urgentTickets}
-        urgentFeedback={urgentFeedback}
-        onOpenTicketsModal={() => setActiveModal('tickets')}
-        onOpenFeedbackModal={() => setActiveModal('feedback')}
-      />
+      {(canViewTickets || canViewFeedback) && (
+        <BqlDashboardDetailsSection
+          isBql={isBql}
+          canViewTickets={canViewTickets}
+          canAssignTickets={canAssignTickets}
+          canViewFeedback={canViewFeedback}
+          canReplyFeedback={canReplyFeedback}
+          loading={loading}
+          ticketsPending={stats.ticketsPending}
+          ticketsInProgress={stats.ticketsAssigned + stats.ticketsInProgress}
+          ticketsNeedCompletion={stats.ticketsNeedCompletion}
+          urgentTickets={urgentTickets}
+          urgentFeedback={urgentFeedback}
+          onOpenTicketsModal={() => setActiveModal('tickets')}
+          onOpenFeedbackModal={() => setActiveModal('feedback')}
+        />
+      )}
 
       {/* Cửa sổ Điều phối sự cố */}
       <Modal

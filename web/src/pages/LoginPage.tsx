@@ -9,6 +9,7 @@ import {
   setAuthSession,
   clearAuthSession,
   getRootRedirectPath,
+  hasAnyPermission,
   consumeAuthRedirectNotice,
   validateWebPassword,
   ApiEnvelope,
@@ -34,7 +35,12 @@ function resolvePostLoginDestination(user: StoredUser | undefined, fromState: un
   }
 
   const matchedItem = MENU_ITEMS.find((item) => item.path === pathname);
-  if (matchedItem && matchedItem.roles.includes(role)) {
+  if (
+    matchedItem &&
+    matchedItem.roles.includes(role) &&
+    (!matchedItem.requiredAnyPermissions?.length ||
+      hasAnyPermission(user, matchedItem.requiredAnyPermissions))
+  ) {
     const search = typeof fromLoc.search === 'string' && fromLoc.search.startsWith('?') ? fromLoc.search : '';
     return `${pathname}${search}`;
   }
