@@ -6,8 +6,10 @@
 // =========================================================================
 
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { Link } from 'react-router-dom';
 import axiosClient from '../api/axiosClient';
 import { API_ENDPOINTS } from '../api/endpoints';
+import { useAuth } from '../contexts/AuthContext';
 import { getStoredUser, StoredUser, ApiEnvelope } from '../utils/auth';
 import {
   validateTechnicianTransition,
@@ -62,7 +64,56 @@ export const TechnicianTasksPage: React.FC = () => {
   const statsSeqRef = useRef<number>(0);
 
   // Thông tin kỹ thuật viên đang đăng nhập
+  const { hasPermission } = useAuth();
   const currentUser: StoredUser | null = useMemo(() => getStoredUser(), []);
+  const canViewMaintenance = hasPermission('maintenance.view');
+  const canViewAssets = hasPermission('assets.view');
+  const canViewInventory = hasPermission('inventory.view');
+  const canViewMeters = hasPermission('meters.view') || hasPermission('meters.read');
+
+  const [techOps, setTechOps] = useState({
+    workOrders: 0,
+    pmRuns: 0,
+    assets: 0,
+    lowStock: 0,
+  });
+
+  useEffect(() => {
+    let active = true;
+    const tasks: Array<{ key: 'wo' | 'pm' | 'assets' | 'inv'; promise: Promise<unknown> }> = [];
+    if (canViewMaintenance) {
+      tasks.push({ key: 'wo', promise: axiosClient.get(`${API_ENDPOINTS.MAINTENANCE.WORK_ORDERS}?limit=1`) });
+      tasks.push({ key: 'pm', promise: axiosClient.get(`${API_ENDPOINTS.MAINTENANCE.RUNS}?limit=1`) });
+    }
+    if (canViewAssets) {
+      tasks.push({ key: 'assets', promise: axiosClient.get(`${API_ENDPOINTS.ASSETS.LIST}?limit=1`) });
+    }
+    if (canViewInventory) {
+      tasks.push({ key: 'inv', promise: axiosClient.get(`${API_ENDPOINTS.INVENTORY.ITEMS}?lowStockOnly=true&limit=1`) });
+    }
+    if (tasks.length === 0) return;
+
+    Promise.allSettled(tasks.map((t) => t.promise)).then((settled) => {
+      if (!active) return;
+      setTechOps((prev) => {
+        const next = { ...prev };
+        settled.forEach((res, idx) => {
+          if (res.status !== 'fulfilled') return;
+          const env = res.value as ApiEnvelope<unknown[]>;
+          const total = env?.pagination?.total ?? (Array.isArray(env?.data) ? env.data.length : 0);
+          const key = tasks[idx].key;
+          if (key === 'wo') next.workOrders = total;
+          else if (key === 'pm') next.pmRuns = total;
+          else if (key === 'assets') next.assets = total;
+          else if (key === 'inv') next.lowStock = total;
+        });
+        return next;
+      });
+    });
+    return () => {
+      active = false;
+    };
+  }, [canViewAssets, canViewInventory, canViewMaintenance]);
 
   // Danh sách công việc và phân trang
   const [tickets, setTickets] = useState<TechnicianTicketItem[]>([]);
@@ -648,6 +699,54 @@ export const TechnicianTasksPage: React.FC = () => {
           </div>
         }
       />
+
+      {/* 1b. CHỈ SỐ VẬN HÀNH KỸ THUẬT & LỐI TẮT (theo quyền thực tế) */}
+      {(canViewMaintenance || canViewAssets || canViewInventory || canViewMeters) && (
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          {canViewMaintenance && (
+            <Link
+              to="/maintenance"
+              className="rounded-2xl bg-white border border-slate-200/85 hover:border-teal-300 p-4 transition flex flex-col justify-between gap-1 shadow-xs"
+            >
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Lệnh công việc (WO)</span>
+              <span className="text-2xl font-bold text-slate-900 tabular-nums">{techOps.workOrders}</span>
+              <span className="text-xs font-medium text-teal-700">Lịch PM: {techOps.pmRuns} · Mở bảo trì →</span>
+            </Link>
+          )}
+          {canViewAssets && (
+            <Link
+              to="/assets"
+              className="rounded-2xl bg-white border border-slate-200/85 hover:border-teal-300 p-4 transition flex flex-col justify-between gap-1 shadow-xs"
+            >
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Tài sản & Thiết bị</span>
+              <span className="text-2xl font-bold text-slate-900 tabular-nums">{techOps.assets}</span>
+              <span className="text-xs font-medium text-teal-700">Xem hồ sơ thiết bị →</span>
+            </Link>
+          )}
+          {canViewInventory && (
+            <Link
+              to="/inventory"
+              className="rounded-2xl bg-white border border-slate-200/85 hover:border-amber-300 p-4 transition flex flex-col justify-between gap-1 shadow-xs"
+            >
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Vật tư sắp hết</span>
+              <span className={`text-2xl font-bold tabular-nums ${techOps.lowStock > 0 ? 'text-amber-700' : 'text-slate-900'}`}>
+                {techOps.lowStock}
+              </span>
+              <span className="text-xs font-medium text-teal-700">Mở kho vật tư →</span>
+            </Link>
+          )}
+          {canViewMeters && (
+            <Link
+              to="/meters"
+              className="rounded-2xl bg-white border border-slate-200/85 hover:border-cyan-300 p-4 transition flex flex-col justify-between gap-1 shadow-xs"
+            >
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Đồng hồ Điện & Nước</span>
+              <span className="text-sm font-bold text-slate-900 mt-1">Ghi & tra cứu chỉ số</span>
+              <span className="text-xs font-medium text-cyan-700">Mở phân hệ →</span>
+            </Link>
+          )}
+        </div>
+      )}
 
       {/* 2. FILTER CONTROLS & SEARCH */}
       <TechnicianFilterBar

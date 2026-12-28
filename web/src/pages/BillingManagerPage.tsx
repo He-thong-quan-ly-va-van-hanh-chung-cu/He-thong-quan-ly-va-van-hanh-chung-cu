@@ -6,6 +6,7 @@
 // =========================================================================
 
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { Link } from 'react-router-dom';
 import axiosClient from '../api/axiosClient';
 import { API_ENDPOINTS } from '../api/endpoints';
 import { ApiEnvelope, getStoredUser } from '../utils/auth';
@@ -84,6 +85,46 @@ export const BillingManagerPage: React.FC = () => {
   const canAdjust = hasPermission('invoices.adjust');
   const canRequestReversal = hasPermission('payments.reverse');
   const canApproveReversal = hasPermission('payment_reversals.approve');
+  const canViewFinanceSummary = hasPermission('finance.view');
+  const canViewExpenses = hasPermission('expenses.view');
+  const canViewBudgets = hasPermission('budgets.view');
+  const canViewPeriods = hasPermission('accounting_periods.view');
+  const canViewTariffs = hasPermission('tariffs.view');
+  const canViewFinReports = hasPermission('reports.financial.view');
+
+  const [pendingExpensesCount, setPendingExpensesCount] = useState<number>(0);
+  const [activePeriodLabel, setActivePeriodLabel] = useState<string>('');
+
+  useEffect(() => {
+    let active = true;
+    const tasks: Array<{ key: 'exp' | 'periods'; promise: Promise<unknown> }> = [];
+    if (canViewExpenses) {
+      tasks.push({ key: 'exp', promise: axiosClient.get(`${API_ENDPOINTS.FINANCE.EXPENSES}?status=PENDING_APPROVAL&limit=1`) });
+    }
+    if (canViewPeriods) {
+      tasks.push({ key: 'periods', promise: axiosClient.get(`${API_ENDPOINTS.FINANCE.PERIODS}?limit=5`) });
+    }
+    if (tasks.length === 0) return;
+
+    Promise.allSettled(tasks.map((t) => t.promise)).then((settled) => {
+      if (!active) return;
+      settled.forEach((res, idx) => {
+        if (res.status !== 'fulfilled') return;
+        const env = res.value as ApiEnvelope<any[]>;
+        if (tasks[idx].key === 'exp') {
+          setPendingExpensesCount(env?.pagination?.total ?? (Array.isArray(env?.data) ? env.data.length : 0));
+        } else if (tasks[idx].key === 'periods' && Array.isArray(env?.data)) {
+          const openPeriod = env.data.find((p: any) => p.status === 'OPEN') ?? env.data[0];
+          if (openPeriod?.period) {
+            setActivePeriodLabel(`${openPeriod.period} (${openPeriod.status === 'OPEN' ? 'Đang mở' : openPeriod.status})`);
+          }
+        }
+      });
+    });
+    return () => {
+      active = false;
+    };
+  }, [canViewExpenses, canViewPeriods]);
 
   const isMountedRef = useRef<boolean>(true);
   useEffect(() => {
@@ -721,6 +762,61 @@ export const BillingManagerPage: React.FC = () => {
         systemStatsLoading={systemStatsLoading}
         pageFinancialSummary={pageFinancialSummary}
       />
+
+      {(canViewFinanceSummary || canViewExpenses || canViewBudgets || canViewPeriods || canViewTariffs || canViewFinReports) && (
+        <div className="rounded-2xl bg-white border border-slate-200/85 p-3.5 flex flex-wrap items-center justify-between gap-2 shadow-xs">
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="font-semibold text-slate-700">Nghiệp vụ Kế toán:</span>
+            {activePeriodLabel && (
+              <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 font-semibold">
+                Kỳ: {activePeriodLabel}
+              </span>
+            )}
+            {canViewExpenses && pendingExpensesCount > 0 && (
+              <span className="px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200 font-semibold">
+                {pendingExpensesCount} phiếu chi chờ duyệt
+              </span>
+            )}
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {canViewFinanceSummary && (
+              <Link to="/finance/overview" className="min-h-[34px] inline-flex items-center px-3 rounded-lg bg-slate-50 hover:bg-teal-50 border border-slate-200 text-xs font-semibold text-slate-700 hover:text-teal-800 transition">
+                Tổng quan thu chi
+              </Link>
+            )}
+            {canViewFinanceSummary && (
+              <Link to="/finance/debt-aging" className="min-h-[34px] inline-flex items-center px-3 rounded-lg bg-slate-50 hover:bg-teal-50 border border-slate-200 text-xs font-semibold text-slate-700 hover:text-teal-800 transition">
+                Tuổi nợ
+              </Link>
+            )}
+            {canViewExpenses && (
+              <Link to="/finance/expenses" className="min-h-[34px] inline-flex items-center px-3 rounded-lg bg-slate-50 hover:bg-teal-50 border border-slate-200 text-xs font-semibold text-slate-700 hover:text-teal-800 transition">
+                Phiếu chi
+              </Link>
+            )}
+            {canViewBudgets && (
+              <Link to="/finance/budgets" className="min-h-[34px] inline-flex items-center px-3 rounded-lg bg-slate-50 hover:bg-teal-50 border border-slate-200 text-xs font-semibold text-slate-700 hover:text-teal-800 transition">
+                Ngân sách
+              </Link>
+            )}
+            {canViewPeriods && (
+              <Link to="/finance/periods" className="min-h-[34px] inline-flex items-center px-3 rounded-lg bg-slate-50 hover:bg-teal-50 border border-slate-200 text-xs font-semibold text-slate-700 hover:text-teal-800 transition">
+                Kỳ kế toán
+              </Link>
+            )}
+            {canViewTariffs && (
+              <Link to="/finance/tariffs" className="min-h-[34px] inline-flex items-center px-3 rounded-lg bg-slate-50 hover:bg-teal-50 border border-slate-200 text-xs font-semibold text-slate-700 hover:text-teal-800 transition">
+                Biểu phí
+              </Link>
+            )}
+            {canViewFinReports && (
+              <Link to="/reports" className="min-h-[34px] inline-flex items-center px-3 rounded-lg bg-teal-50 hover:bg-teal-100 border border-teal-200 text-xs font-semibold text-teal-800 transition">
+                Báo cáo →
+              </Link>
+            )}
+          </div>
+        </div>
+      )}
 
       {systemStatsError && <AlertBanner type="warning" message={systemStatsError} />}
       {roomsPaginationWarning && <AlertBanner type="warning" message={roomsPaginationWarning} />}

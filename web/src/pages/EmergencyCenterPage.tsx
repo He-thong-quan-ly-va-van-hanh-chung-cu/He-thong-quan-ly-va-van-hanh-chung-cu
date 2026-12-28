@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import axiosClient from '../api/axiosClient';
 import { API_ENDPOINTS } from '../api/endpoints';
 import { useAuth } from '../contexts/AuthContext';
@@ -76,10 +77,27 @@ export const EmergencyCenterPage: React.FC = () => {
   const { connected, activeEmergencies, soundEnabled, setSoundEnabled, refreshActiveEmergencies } = useRealtime();
   const isMountedRef = useRef(true);
   const seqRef = useRef(0);
+  const prevLiveSignatureRef = useRef<string | null>(null);
 
   const canAck = hasPermission('emergency.acknowledge');
   const canRespond = hasPermission('emergency.respond');
   const canResolve = hasPermission('emergency.resolve');
+  const canViewVisitors = hasPermission('visitors.view');
+  const canViewSecurityLogs = hasPermission('security_logs.view');
+  const canViewChecklists = hasPermission('checklists.view');
+  const canViewShifts = hasPermission('shifts.view');
+
+  const [opsSnapshot, setOpsSnapshot] = useState<{
+    visitorsInside: number;
+    patrolCount: number;
+    checklistsDue: number;
+    handoversCount: number;
+  }>({
+    visitorsInside: 0,
+    patrolCount: 0,
+    checklistsDue: 0,
+    handoversCount: 0,
+  });
 
   const [tab, setTab] = useState<'active' | 'history'>('active');
   const [alerts, setAlerts] = useState<StaffEmergencyAlertRecord[]>([]);
@@ -125,11 +143,49 @@ export const EmergencyCenterPage: React.FC = () => {
       if (seq !== seqRef.current || !isMountedRef.current || silent) return;
       setError((err as { message?: string })?.message || 'Không thể tải danh sách cảnh báo khẩn cấp.');
     } finally {
-      if (seq === seqRef.current && isMountedRef.current && !silent) {
+      if (seq === seqRef.current && isMountedRef.current) {
         setLoading(false);
       }
     }
   }, []);
+
+  const fetchSecurityOpsSnapshot = useCallback(async () => {
+    const tasks: Array<{ key: 'visitors' | 'patrols' | 'checklists' | 'handovers'; promise: Promise<unknown> }> = [];
+    if (canViewVisitors) {
+      tasks.push({ key: 'visitors', promise: axiosClient.get(API_ENDPOINTS.VISITORS.CURRENTLY_INSIDE) });
+    }
+    if (canViewSecurityLogs) {
+      tasks.push({ key: 'patrols', promise: axiosClient.get(`${API_ENDPOINTS.SECURITY_LOGS.PATROLS}?limit=5`) });
+    }
+    if (canViewChecklists) {
+      tasks.push({ key: 'checklists', promise: axiosClient.get(`${API_ENDPOINTS.CHECKLISTS.RUNS}?status=SCHEDULED&limit=1`) });
+    }
+    if (canViewShifts) {
+      tasks.push({ key: 'handovers', promise: axiosClient.get(`${API_ENDPOINTS.SHIFTS.HANDOVERS}?limit=1`) });
+    }
+    if (tasks.length === 0) return;
+
+    const settled = await Promise.allSettled(tasks.map((t) => t.promise));
+    if (!isMountedRef.current) return;
+    setOpsSnapshot((prev) => {
+      const next = { ...prev };
+      settled.forEach((res, idx) => {
+        if (res.status !== 'fulfilled') return;
+        const env = res.value as ApiEnvelope<unknown[]>;
+        const key = tasks[idx].key;
+        if (key === 'visitors') {
+          next.visitorsInside = Array.isArray(env?.data) ? env.data.length : 0;
+        } else if (key === 'patrols') {
+          next.patrolCount = env?.pagination?.total ?? (Array.isArray(env?.data) ? env.data.length : 0);
+        } else if (key === 'checklists') {
+          next.checklistsDue = env?.pagination?.total ?? 0;
+        } else if (key === 'handovers') {
+          next.handoversCount = env?.pagination?.total ?? 0;
+        }
+      });
+      return next;
+    });
+  }, [canViewChecklists, canViewSecurityLogs, canViewShifts, canViewVisitors]);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -146,9 +202,19 @@ export const EmergencyCenterPage: React.FC = () => {
     void fetchAlerts(page, tab);
   }, [fetchAlerts, page, tab]);
 
-  // Đồng bộ lại danh sách khi nhận tín hiệu realtime mới/cập nhật
+  useEffect(() => {
+    void fetchSecurityOpsSnapshot();
+  }, [fetchSecurityOpsSnapshot]);
+
+  // Đồng bộ lại danh sách khi nhận tín hiệu realtime mới/cập nhật (bỏ qua lần mount đầu tiên)
   const liveSignature = activeEmergencies.map((a) => `${a.id}:${a.status}:${a.updatedAt}`).join('|');
   useEffect(() => {
+    if (prevLiveSignatureRef.current === null) {
+      prevLiveSignatureRef.current = liveSignature;
+      return;
+    }
+    if (liveSignature === prevLiveSignatureRef.current) return;
+    prevLiveSignatureRef.current = liveSignature;
     if (tab === 'active') {
       void fetchAlerts(page, 'active', true);
     }
@@ -264,6 +330,51 @@ export const EmergencyCenterPage: React.FC = () => {
           message={notice.text}
           onClose={() => setNotice(null)}
         />
+      )}
+
+      {(canViewVisitors || canViewSecurityLogs || canViewChecklists || canViewShifts) && (
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          {canViewVisitors && (
+            <Link
+              to="/security/visitors"
+              className="rounded-2xl bg-white border border-slate-200/85 hover:border-teal-300 p-4 transition flex flex-col justify-between gap-1 shadow-xs"
+            >
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Khách trong tòa</span>
+              <span className="text-2xl font-bold text-slate-900 tabular-nums">{opsSnapshot.visitorsInside}</span>
+              <span className="text-xs font-medium text-teal-700">Quản lý check-in/out →</span>
+            </Link>
+          )}
+          {canViewSecurityLogs && (
+            <Link
+              to="/security/patrols"
+              className="rounded-2xl bg-white border border-slate-200/85 hover:border-teal-300 p-4 transition flex flex-col justify-between gap-1 shadow-xs"
+            >
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Nhật ký tuần tra</span>
+              <span className="text-2xl font-bold text-slate-900 tabular-nums">{opsSnapshot.patrolCount}</span>
+              <span className="text-xs font-medium text-teal-700">Mở sổ tuần tra →</span>
+            </Link>
+          )}
+          {canViewChecklists && (
+            <Link
+              to="/operations/checklists"
+              className="rounded-2xl bg-white border border-slate-200/85 hover:border-teal-300 p-4 transition flex flex-col justify-between gap-1 shadow-xs"
+            >
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Checklist an ninh chờ</span>
+              <span className="text-2xl font-bold text-slate-900 tabular-nums">{opsSnapshot.checklistsDue}</span>
+              <span className="text-xs font-medium text-teal-700">Xem checklist →</span>
+            </Link>
+          )}
+          {canViewShifts && (
+            <Link
+              to="/operations/shifts"
+              className="rounded-2xl bg-white border border-slate-200/85 hover:border-teal-300 p-4 transition flex flex-col justify-between gap-1 shadow-xs"
+            >
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Biên bản bàn giao ca</span>
+              <span className="text-2xl font-bold text-slate-900 tabular-nums">{opsSnapshot.handoversCount}</span>
+              <span className="text-xs font-medium text-teal-700">Ca trực & bàn giao →</span>
+            </Link>
+          )}
+        </div>
       )}
 
       <div className="flex flex-wrap items-center justify-between gap-3">

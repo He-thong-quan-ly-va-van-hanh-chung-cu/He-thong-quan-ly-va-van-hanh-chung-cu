@@ -139,8 +139,8 @@ describe('2. DASHBOARD BQL CALCULATIONS & STATE MANAGEMENT', () => {
 });
 
 describe('3. PRODUCTION MENU & RBAC CONTRACT VERIFICATION', () => {
-  it('MN-01: MENU_ITEMS có đúng 42 danh mục chức năng phân quyền (35 quản trị/vận hành/BQT + 7 cư dân)', () => {
-    assert.strictEqual(MENU_ITEMS.length, 42);
+  it('MN-01: MENU_ITEMS có đúng 44 danh mục chức năng phân quyền (35 quản trị/vận hành/BQT + 9 cư dân)', () => {
+    assert.strictEqual(MENU_ITEMS.length, 44);
   });
 
   it('MN-01B: activityNotifications đếm đúng chưa đọc, bỏ qua thao tác của chính mình và format thời gian', () => {
@@ -180,21 +180,23 @@ describe('3. PRODUCTION MENU & RBAC CONTRACT VERIFICATION', () => {
     assert.strictEqual(getRootRedirectPath('STAFF', 'ACCOUNTING'), '/billing');
     assert.strictEqual(getRootRedirectPath('STAFF', 'SECURITY'), '/emergency');
     assert.strictEqual(getRootRedirectPath('STAFF', 'UNASSIGNED'), '/notifications');
-    assert.strictEqual(getRootRedirectPath('RESIDENT'), '/resident/notifications');
+    assert.strictEqual(getRootRedirectPath('RESIDENT'), '/resident/dashboard');
   });
 
   it('MN-04: Tách biệt tuyệt đối menu Quản lý/Kỹ thuật với menu Cư dân (RESIDENT)', () => {
     const residentPaths = [
+      '/resident/dashboard',
       '/resident/notifications',
       '/resident/apartment',
       '/resident/documents',
       '/resident/tickets',
       '/resident/emergency',
       '/resident/invoices',
+      '/resident/meters',
       '/resident/feedback',
     ];
     const residentItems = MENU_ITEMS.filter((item) => item.roles.includes('RESIDENT'));
-    assert.strictEqual(residentItems[0]?.path, '/resident/notifications', 'Bảng tin tòa nhà phải đứng đầu menu cư dân');
+    assert.strictEqual(residentItems[0]?.path, '/resident/dashboard', 'Tổng quan cư dân phải đứng đầu menu cư dân');
     MENU_ITEMS.forEach((item) => {
       if (residentPaths.includes(item.path)) {
         assert.deepStrictEqual(item.roles, ['RESIDENT'], `Mục cư dân [${item.title}] chỉ dành cho RESIDENT`);
@@ -208,17 +210,15 @@ describe('3. PRODUCTION MENU & RBAC CONTRACT VERIFICATION', () => {
     });
   });
 
-  it('MN-05: AdminDashboardView hiển thị danh sách tài khoản & thanh tìm kiếm ngay bên dưới 4 ô thống kê', () => {
+  it('MN-05: AdminDashboardView tách bạch tổng quan hệ thống khỏi tạo/quản lý nhân sự (/admin/staff)', () => {
     const adminDashPath = path.join(__dirname, '../src/pages/dashboard/AdminDashboardView.tsx');
-    const dirSectionPath = path.join(__dirname, '../src/pages/dashboard/AdminAccountDirectorySection.tsx');
     const adminDashSrc = fs.readFileSync(adminDashPath, 'utf8');
-    const dirSectionSrc = fs.readFileSync(dirSectionPath, 'utf8');
 
-    assert.ok(adminDashSrc.includes('AdminAccountDirectorySection'), 'AdminDashboardView phải nhúng AdminAccountDirectorySection');
-    assert.ok(!adminDashSrc.includes('/admin/accounts'), 'AdminDashboardView không được chuyển trang sang /admin/accounts');
-    assert.ok(dirSectionSrc.includes('Tìm kiếm tài khoản'), 'Phải có thanh tìm kiếm tài khoản');
-    assert.ok(dirSectionSrc.includes("params.set('search'"), 'Phải gửi tham số search tới API');
-    assert.ok(dirSectionSrc.includes('Phòng / Tầng'), 'Phải hiển thị cột Phòng / Tầng');
+    assert.ok(adminDashSrc.includes('to="/admin/staff"'), 'AdminDashboardView phải điều hướng tạo/quản lý nhân sự sang /admin/staff');
+    assert.ok(!adminDashSrc.includes('CreateStaffFormCard'), 'AdminDashboardView không được nhúng form tạo nhân sự trực tiếp');
+    assert.ok(!adminDashSrc.includes('AdminAccountDirectorySection'), 'AdminDashboardView không được nhúng bảng tài khoản nhân sự trực tiếp');
+    assert.ok(adminDashSrc.includes('REPORTS.FINANCIAL'), 'AdminDashboardView phải lấy số liệu tài chính thực từ API');
+    assert.ok(adminDashSrc.includes('AUDIT.LOGS'), 'AdminDashboardView phải hiển thị nhật ký kiểm toán gần đây');
     assert.strictEqual(fs.existsSync(path.join(__dirname, '../src/pages/AdminAccountsPage.tsx')), false, 'Đã gỡ bỏ trang AdminAccountsPage riêng');
   });
 });

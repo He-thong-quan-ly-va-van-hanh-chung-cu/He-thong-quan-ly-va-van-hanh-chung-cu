@@ -143,9 +143,14 @@ export const StatCard: React.FC<StatCardProps> = ({
     >
       <div className="flex items-start justify-between gap-3">
         <div className="space-y-1.5 min-w-0">
-          <div className="flex items-center gap-1.5">
-            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${style.dotColor}`} aria-hidden="true" />
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 truncate">{title}</p>
+          <div className="flex items-start gap-1.5 min-w-0">
+            <span className={`w-1.5 h-1.5 rounded-full shrink-0 mt-1.5 ${style.dotColor}`} aria-hidden="true" />
+            <p
+              title={title}
+              className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 leading-tight line-clamp-2 break-words"
+            >
+              {title}
+            </p>
           </div>
           <div className="flex items-baseline gap-2 min-w-0">
             <span className={`text-2xl xl:text-[26px] font-bold tracking-tight whitespace-nowrap tabular-nums ${style.valueColor}`}>{value}</span>

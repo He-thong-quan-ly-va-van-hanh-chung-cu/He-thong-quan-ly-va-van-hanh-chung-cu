@@ -16,14 +16,16 @@ export interface ExportActionBarProps {
   reportType: ReportExportType;
   filters: Record<string, string | number | undefined>;
   canExport: boolean;
+  onJobCreated?: () => void;
 }
 
 export const ExportActionBar: React.FC<ExportActionBarProps> = ({
   reportType,
   filters,
   canExport,
+  onJobCreated,
 }) => {
-  const [exporting, setExporting] = useState<'csv' | 'xlsx' | null>(null);
+  const [exporting, setExporting] = useState<'csv' | 'xlsx' | 'async' | null>(null);
   const [msg, setMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   if (!canExport) return null;
@@ -53,6 +55,7 @@ export const ExportActionBar: React.FC<ExportActionBarProps> = ({
               type: 'success',
               text: `Tác vụ xuất lớn đã tạo (${parsed.data.jobCode}). Sẵn sàng tải trong mục lịch sử xuất.`,
             });
+            onJobCreated?.();
             return;
           }
           setMsg({ type: 'error', text: parsed?.message || 'Không thể xuất báo cáo.' });
@@ -71,6 +74,36 @@ export const ExportActionBar: React.FC<ExportActionBarProps> = ({
     } catch (err: unknown) {
       const errObj = err as { message?: string };
       setMsg({ type: 'error', text: errObj?.message || 'Xuất báo cáo thất bại (kiểm tra quyền truy cập).' });
+    } finally {
+      setExporting(null);
+    }
+  };
+
+  const triggerAsyncExport = async () => {
+    setExporting('async');
+    setMsg(null);
+    try {
+      const cleanFilters: Record<string, string | number> = {};
+      for (const [k, v] of Object.entries(filters)) {
+        if (v !== undefined && v !== '') cleanFilters[k] = v;
+      }
+      const res = (await axiosClient.post(API_ENDPOINTS.REPORTS.EXPORT, {
+        reportType,
+        format: 'xlsx',
+        mode: 'async',
+        filters: cleanFilters,
+      })) as unknown as { data?: { jobCode?: string }; message?: string };
+      const code = res?.data?.jobCode;
+      setMsg({
+        type: 'success',
+        text: code
+          ? `Đã tạo tác vụ xuất nền (${code}). Theo dõi trạng thái ở bảng Tác vụ xuất dữ liệu bên dưới.`
+          : res?.message || 'Đã tạo tác vụ xuất nền thành công.',
+      });
+      onJobCreated?.();
+    } catch (err: unknown) {
+      const errObj = err as { message?: string };
+      setMsg({ type: 'error', text: errObj?.message || 'Tạo tác vụ xuất nền thất bại.' });
     } finally {
       setExporting(null);
     }
@@ -96,6 +129,15 @@ export const ExportActionBar: React.FC<ExportActionBarProps> = ({
           onClick={() => void triggerDownload('xlsx')}
         >
           Xuất XLSX an toàn
+        </Button>
+        <Button
+          size="sm"
+          variant="secondary"
+          isLoading={exporting === 'async'}
+          disabled={exporting !== null}
+          onClick={() => void triggerAsyncExport()}
+        >
+          Xuất nền (Async)
         </Button>
       </div>
       {msg && (

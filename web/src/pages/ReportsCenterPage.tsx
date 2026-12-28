@@ -25,6 +25,7 @@ import {
   Tabs,
 } from '../components/common';
 import { ExportActionBar, type ReportExportType } from './reports/ExportActionBar';
+import { ExportJobsPanel } from './reports/ExportJobsPanel';
 
 type ReportTab = 'financial' | 'debt-aging' | 'operations' | 'assets' | 'security';
 
@@ -69,6 +70,7 @@ export const ReportsCenterPage: React.FC = () => {
   const [error, setError] = useState('');
   const [data, setData] = useState<Record<string, any> | null>(null);
   const [secondaryData, setSecondaryData] = useState<Record<string, any> | null>(null);
+  const [exportJobsRefresh, setExportJobsRefresh] = useState(0);
 
   useEffect(() => {
     if (availableTabs.length > 0 && !availableTabs.some((t) => t.key === tab)) {
@@ -172,6 +174,7 @@ export const ReportsCenterPage: React.FC = () => {
             reportType={currentExportType}
             filters={filters}
             canExport={canExportCurrent}
+            onJobCreated={() => setExportJobsRefresh((prev) => prev + 1)}
           />
         }
       />
@@ -380,6 +383,10 @@ export const ReportsCenterPage: React.FC = () => {
             <AlertBanner type="info" message="Các nhật ký an ninh nhạy cảm (isSensitive=true) đã được ẩn do thiếu quyền security_logs.view_sensitive." />
           )}
         </div>
+      )}
+
+      {(canFinExport || canOpsExport || canSecExport) && (
+        <ExportJobsPanel refreshToken={exportJobsRefresh} />
       )}
     </div>
   );

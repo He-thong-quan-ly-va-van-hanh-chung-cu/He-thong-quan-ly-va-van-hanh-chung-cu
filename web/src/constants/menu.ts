@@ -356,6 +356,14 @@ export const MENU_ITEMS: MenuItem[] = [
   },
   // Menu dành riêng cho Cư dân (RESIDENT)
   {
+    title: 'Tổng quan cư dân',
+    path: '/resident/dashboard',
+    roles: ['RESIDENT'],
+    accent: 'sky',
+    group: 'Cổng cư dân',
+    badgeIcon: '',
+  },
+  {
     title: 'Bảng tin tòa nhà',
     path: '/resident/notifications',
     roles: ['RESIDENT'],
@@ -400,6 +408,15 @@ export const MENU_ITEMS: MenuItem[] = [
     path: '/resident/invoices',
     roles: ['RESIDENT'],
     accent: 'emerald',
+    group: 'Tài chính & Tương tác',
+    badgeIcon: '',
+  },
+  {
+    title: 'Chỉ số điện / nước',
+    path: '/resident/meters',
+    roles: ['RESIDENT'],
+    requiredAnyPermissions: ['meters.view'],
+    accent: 'cyan',
     group: 'Tài chính & Tương tác',
     badgeIcon: '',
   },

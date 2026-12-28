@@ -24,6 +24,14 @@ test.describe('E2E-07: Responsive Layout & Zero Horizontal Overflow (6 Viewports
 
     for (const vp of VIEWPORTS) {
       await page.setViewportSize({ width: vp.width, height: vp.height });
+      await page.goto('/resident/dashboard');
+      await expect(page.locator('body')).toBeVisible();
+      await assertNoHorizontalOverflow(page, `/resident/dashboard @ ${vp.name}`);
+
+      await page.goto('/resident/meters');
+      await expect(page.locator('body')).toBeVisible();
+      await assertNoHorizontalOverflow(page, `/resident/meters @ ${vp.name}`);
+
       await page.goto('/resident/tickets');
       await expect(page.locator('body')).toBeVisible();
       await assertNoHorizontalOverflow(page, `/resident/tickets @ ${vp.name}`);

@@ -75,7 +75,7 @@ export function getRootRedirectPath(
       if (Array.isArray(permissions) && permissions.includes('tickets.view_all')) return '/dashboard';
       return '/notifications';
     case 'RESIDENT':
-      return '/resident/notifications';
+      return '/resident/dashboard';
     default:
       return '/login';
   }

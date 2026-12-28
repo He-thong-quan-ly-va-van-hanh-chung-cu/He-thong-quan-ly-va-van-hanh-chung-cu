@@ -48,6 +48,12 @@ const AccountSecurityPage = React.lazy(() =>
 const NotificationsCenterPage = React.lazy(() =>
   import('../pages/NotificationsCenterPage').then((m) => ({ default: m.NotificationsCenterPage }))
 );
+const ResidentDashboardPage = React.lazy(() =>
+  import('../pages/resident-portal/ResidentDashboardPage').then((m) => ({ default: m.ResidentDashboardPage }))
+);
+const ResidentMetersPage = React.lazy(() =>
+  import('../pages/resident-portal/ResidentMetersPage').then((m) => ({ default: m.ResidentMetersPage }))
+);
 const ResidentTicketsPage = React.lazy(() =>
   import('../pages/resident-portal/ResidentTicketsPage').then((m) => ({ default: m.ResidentTicketsPage }))
 );
@@ -538,12 +544,14 @@ export const AppRoutes: React.FC = () => {
 
           {/* Cổng Cư dân (RESIDENT) */}
           <Route element={<RequireRole allowedRoles={['RESIDENT']} />}>
-            <Route path="/resident/profile" element={<Navigate to="/resident/notifications" replace />} />
+            <Route path="/resident/profile" element={<Navigate to="/resident/dashboard" replace />} />
+            <Route path="/resident/dashboard" element={<ResidentDashboardPage />} />
             <Route path="/resident/apartment" element={<ResidentApartmentPage />} />
             <Route path="/resident/documents" element={<ResidentDocumentsPage />} />
             <Route path="/resident/tickets" element={<ResidentTicketsPage />} />
             <Route path="/resident/emergency" element={<ResidentEmergencyPage />} />
             <Route path="/resident/invoices" element={<ResidentInvoicesPage />} />
+            <Route path="/resident/meters" element={<ResidentMetersPage />} />
             <Route path="/resident/feedback" element={<ResidentFeedbackPage />} />
             <Route path="/resident/notifications" element={<ResidentNotificationsPage />} />
           </Route>

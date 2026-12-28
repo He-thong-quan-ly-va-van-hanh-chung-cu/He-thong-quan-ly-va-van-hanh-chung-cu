@@ -22,7 +22,7 @@ describe('Prompt 6/10 — Assets, Preventive Maintenance, Inventory, Vendors & C
   it('P6-01: MENU_ITEMS chứa đủ 5 mục Prompt 6 (tối thiểu 36 mục), cấm RESIDENT', () => {
     assert(MENU_ITEMS.length >= 36);
     const residentItems = MENU_ITEMS.filter((m) => m.roles.includes('RESIDENT'));
-    assert.strictEqual(residentItems.length, 7);
+    assert.strictEqual(residentItems.length, 9);
 
     const byPath = new Map(MENU_ITEMS.map((m) => [m.path, m]));
     const expected = [

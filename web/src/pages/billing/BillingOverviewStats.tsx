@@ -24,9 +24,9 @@ export const BillingOverviewStats: React.FC<BillingOverviewStatsProps> = ({
   pageFinancialSummary,
 }) => {
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-3">
       <StatCard
-        title="Tổng hóa đơn hệ thống"
+        title="Tổng hóa đơn"
         value={systemStats.totalInvoices !== null ? systemStats.totalInvoices : (systemStatsLoading ? '...' : '0')}
         colorScheme="slate"
       />
@@ -36,17 +36,17 @@ export const BillingOverviewStats: React.FC<BillingOverviewStatsProps> = ({
         colorScheme="amber"
       />
       <StatCard
-        title="Đã hoàn thành thanh toán"
+        title="Đã thanh toán"
         value={systemStats.paidCount !== null ? systemStats.paidCount : (systemStatsLoading ? '...' : '0')}
         colorScheme="emerald"
       />
       <StatCard
-        title="Đã thu (Trang hiện tại)"
+        title="Đã thu (trang này)"
         value={pageFinancialSummary.paidFormatted}
-        colorScheme="emerald"
+        colorScheme="teal"
       />
       <StatCard
-        title="Công nợ (Trang hiện tại)"
+        title="Công nợ (trang này)"
         value={pageFinancialSummary.remainingFormatted}
         colorScheme="rose"
       />
