@@ -636,6 +636,7 @@ jobs:
           set -euo pipefail
           DATABASE_URL="postgresql://test_app_user:${POSTGRES_APP_PASSWORD}@127.0.0.1:${POSTGRES_PORT}/apartment_test?schema=public" \
             TEST_CLEANUP_DATABASE_URL="postgresql://test_cleanup_user:${POSTGRES_CLEANUP_PASSWORD}@127.0.0.1:${POSTGRES_PORT}/apartment_test?schema=public" \
+            MIGRATION_TEST_ADMIN_DATABASE_URL="postgresql://test_user:${POSTGRES_PASSWORD}@127.0.0.1:${POSTGRES_PORT}/apartment_test?schema=public" \
             npm run test:integration
 
       - name: 13b. Start Isolated Redis 7 & Run Redis Shared Store Tests

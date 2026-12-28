@@ -3,6 +3,8 @@
 // Prompt 4/10
 // =========================================================================
 
+import fs from 'fs';
+import path from 'path';
 import {
   AccountingPeriodStatus,
   InvoiceLineCategory,
@@ -26,6 +28,8 @@ import {
   summarizeInvoiceLineItems,
 } from './finance.policy';
 import {
+  CANONICAL_CASE_LOWER,
+  CANONICAL_CASE_UPPER,
   CANONICAL_CATEGORY_WHITESPACE_PATTERN,
   canonicalCategorySql,
   evaluateUnbudgetedExpensePolicy,
@@ -34,6 +38,7 @@ import {
   isCategoryBudgetRequired,
   normalizeBudgetCategory,
   sumExpensesByCanonicalCategoryTx,
+  validateFinanceCategory,
 } from './budget-scope.util';
 import { validateBuildingConfigInput } from '../settings/settings.service';
 import { verifyUtilityReadingMediaOwnership } from '../media/services/media-permission.service';
@@ -279,19 +284,75 @@ async function runTests() {
   }
   assert(badTzThrew, 'assertValidIanaTimezone throws INVALID_TIMEZONE on bad zone');
 
-  // 11. Canonical category matching helpers (tabs, newlines, NBSP, multi-space + mixed-case)
+  // 11. Canonical category matching helpers (all 25 whitespace codepoints, 93-char case map, Unicode special chars, migration SQL check)
+  assert(
+    CANONICAL_CASE_LOWER.length === 93 && CANONICAL_CASE_UPPER.length === 93,
+    'CANONICAL_CASE_LOWER and CANONICAL_CASE_UPPER have exact length 93'
+  );
+  const all25Ws = [
+    '\u0009', '\u000A', '\u000B', '\u000C', '\u000D', '\u0020',
+    '\u00A0', '\u1680',
+    '\u2000', '\u2001', '\u2002', '\u2003', '\u2004', '\u2005',
+    '\u2006', '\u2007', '\u2008', '\u2009', '\u200A',
+    '\u2028', '\u2029', '\u202F', '\u205F', '\u3000', '\uFEFF',
+  ];
+  assert(
+    all25Ws.length === 25 &&
+      all25Ws.every(
+        (ws) => normalizeBudgetCategory(`${ws}a${ws}b${ws}`) === 'A B'
+      ),
+    'normalizeBudgetCategory collapses and trims all 25 explicit whitespace codepoints'
+  );
   assert(normalizeBudgetCategory('\tUTILITIES') === 'UTILITIES', 'normalizeBudgetCategory strips leading tab');
   assert(normalizeBudgetCategory('UTILITIES\n') === 'UTILITIES', 'normalizeBudgetCategory strips trailing newline');
   assert(normalizeBudgetCategory('\r\n\t UTILITIES \t\n') === 'UTILITIES', 'normalizeBudgetCategory strips mixed ASCII whitespace');
   assert(normalizeBudgetCategory('\u00A0UTILITIES\u00A0') === 'UTILITIES', 'normalizeBudgetCategory strips Unicode NBSP');
   assert(normalizeBudgetCategory('Facility   Maintenance') === 'FACILITY MAINTENANCE', 'normalizeBudgetCategory collapses repeated spaces');
   assert(normalizeBudgetCategory('Facility\t\n\u00A0Maintenance') === 'FACILITY MAINTENANCE', 'normalizeBudgetCategory collapses tabs/newlines/NBSP');
+  assert(normalizeBudgetCategory('bảo trì điện nước') === 'BẢO TRÌ ĐIỆN NƯỚC', 'normalizeBudgetCategory uppercases Vietnamese NFC deterministically');
+  assert(normalizeBudgetCategory('ba\u0309o tri\u0300') === 'BẢO TRÌ', 'normalizeBudgetCategory normalizes Vietnamese NFD to NFC before case map');
+  assert(
+    normalizeBudgetCategory('i') === 'I' &&
+      normalizeBudgetCategory('đ') === 'Đ' &&
+      normalizeBudgetCategory('Đ') === 'Đ' &&
+      normalizeBudgetCategory('ı') === 'ı' &&
+      normalizeBudgetCategory('İ') === 'İ' &&
+      normalizeBudgetCategory('ß') === 'ß',
+    'normalizeBudgetCategory avoids locale-dependent .toUpperCase() on ı/İ/ß while handling i/đ/Đ'
+  );
+  assert(
+    validateFinanceCategory('bảo trì điện nước').isValid &&
+      validateFinanceCategory('FACILITY_MAINT (A-1)').isValid &&
+      !validateFinanceCategory('straße').isValid &&
+      !validateFinanceCategory('ısı').isValid &&
+      !validateFinanceCategory('İstanbul').isValid,
+    'validateFinanceCategory accepts ASCII/Vietnamese and rejects ß/ı/İ'
+  );
   const canonSqlFrag = canonicalCategorySql();
   assert(
-    canonSqlFrag.sql.includes('upper(btrim(regexp_replace(') &&
-      !canonSqlFrag.sql.includes('regexp_replace(btrim(') &&
-      canonSqlFrag.values.includes(CANONICAL_CATEGORY_WHITESPACE_PATTERN),
-    'canonicalCategorySql collapses before btrim and binds exact whitespace pattern'
+    canonSqlFrag.sql.includes('translate(btrim(regexp_replace(normalize(') &&
+      !canonSqlFrag.sql.includes('[[:space:]]') &&
+      !canonSqlFrag.sql.includes('upper(') &&
+      canonSqlFrag.values.includes(CANONICAL_CATEGORY_WHITESPACE_PATTERN) &&
+      canonSqlFrag.values.includes(CANONICAL_CASE_LOWER) &&
+      canonSqlFrag.values.includes(CANONICAL_CASE_UPPER),
+    'canonicalCategorySql uses normalize+regexp_replace+btrim+translate with bound params (zero [[:space:]] / upper())'
+  );
+  const migSqlPath = path.resolve(
+    __dirname,
+    '../../database/migrations/20261231100000_normalize_finance_categories/migration.sql'
+  );
+  const migSqlContent = fs
+    .readFileSync(migSqlPath, 'utf8')
+    .split(/\r?\n/)
+    .filter((line) => !line.trimStart().startsWith('--'))
+    .join('\n');
+  assert(
+    migSqlContent.includes('translate(') &&
+      migSqlContent.includes('normalize("category", NFC)') &&
+      !migSqlContent.includes('[[:space:]]') &&
+      !migSqlContent.includes('upper('),
+    'migration.sql executable SQL contains zero [[:space:]] and zero upper()'
   );
   const canonTx = {
     budget: {

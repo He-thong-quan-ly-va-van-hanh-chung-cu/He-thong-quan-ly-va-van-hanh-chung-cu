@@ -28,6 +28,7 @@ import {
   getApprovedMonthlyPeriodsForAnnualScope,
   normalizeBudgetCategory,
   sumExpensesByCanonicalCategoryTx,
+  validateFinanceCategory,
 } from './budget-scope.util';
 import {
   isValidPeriod,
@@ -130,7 +131,8 @@ router.post('/', requirePermissions('budgets.manage'), async (req: Request, res:
   try {
     const fiscalYear = parsePositiveInt(req.body?.fiscalYear);
     const period = typeof req.body?.period === 'string' ? req.body.period.trim() : '';
-    const category = normalizeBudgetCategory(req.body?.category);
+    const catCheck = validateFinanceCategory(req.body?.category);
+    const category = catCheck.normalized;
     const rawAllocated = parseStrictDecimal(req.body?.allocatedAmount, 2);
     const note = typeof req.body?.note === 'string' ? req.body.note.trim().slice(0, 500) : null;
 
@@ -143,8 +145,8 @@ router.post('/', requirePermissions('budgets.manage'), async (req: Request, res:
     if (period !== 'ANNUAL' && Number(period.slice(0, 4)) !== fiscalYear) {
       return res.status(400).json({ success: false, data: null, message: 'Năm của kỳ ngân sách phải khớp fiscalYear.' });
     }
-    if (!category || category.length > 80) {
-      return res.status(400).json({ success: false, data: null, message: 'Danh mục ngân sách không hợp lệ.' });
+    if (!catCheck.isValid) {
+      return res.status(400).json({ success: false, data: null, message: catCheck.error || 'Danh mục ngân sách không hợp lệ.' });
     }
     if (!rawAllocated || rawAllocated.lte(0) || rawAllocated.gt(MAX_DECIMAL_12_2)) {
       return res.status(400).json({ success: false, data: null, message: 'Hạn mức ngân sách phải > 0.' });

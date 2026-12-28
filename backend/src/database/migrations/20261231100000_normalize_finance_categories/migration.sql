@@ -1,6 +1,9 @@
 -- Safe legacy category normalization for Budget and ExpenseVoucher.
--- Canonical expression (matches TypeScript normalizeBudgetCategory):
---   collapse ASCII + Unicode whitespace FIRST, then btrim spaces, then uppercase.
+-- Fully deterministic, locale-independent canonical expression (UTF-8, PG 13+):
+--   1. normalize(..., NFC) -- built-in Unicode NFC table
+--   2. regexp_replace(..., explicit 25-codepoint whitespace class, ' ', 'g') -- NO POSIX [[:space:]]
+--   3. btrim(..., ' ') -- trims collapsed spaces
+--   4. translate(..., lower93, upper93) -- NO locale-dependent upper()
 -- Aborts BEFORE any UPDATE without modifying, merging, or deleting any rows if
 -- canonical normalization would produce a duplicate (fiscalYear, period, canonical_category) in "Budget".
 DO $$
@@ -12,13 +15,37 @@ BEGIN
     SELECT
       "fiscalYear",
       "period",
-      upper(btrim(regexp_replace("category", E'[[:space:]\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF]+', ' ', 'g'))) AS canonical_category,
+      translate(
+        btrim(
+          regexp_replace(
+            normalize("category", NFC),
+            E'[\u0009-\u000D\u0020\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF]+',
+            ' ',
+            'g'
+          ),
+          ' '
+        ),
+        'abcdefghijklmnopqrstuvwxyzàáảãạăằắẳẵặâầấẩẫậđèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵ',
+        'ABCDEFGHIJKLMNOPQRSTUVWXYZÀÁẢÃẠĂẰẮẲẴẶÂẦẤẨẪẬĐÈÉẺẼẸÊỀẾỂỄỆÌÍỈĨỊÒÓỎÕỌÔỒỐỔỖỘƠỜỚỞỠỢÙÚỦŨỤƯỪỨỬỮỰỲÝỶỸỴ'
+      ) AS canonical_category,
       COUNT(*) AS row_count
     FROM "Budget"
     GROUP BY
       "fiscalYear",
       "period",
-      upper(btrim(regexp_replace("category", E'[[:space:]\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF]+', ' ', 'g')))
+      translate(
+        btrim(
+          regexp_replace(
+            normalize("category", NFC),
+            E'[\u0009-\u000D\u0020\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF]+',
+            ' ',
+            'g'
+          ),
+          ' '
+        ),
+        'abcdefghijklmnopqrstuvwxyzàáảãạăằắẳẵặâầấẩẫậđèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵ',
+        'ABCDEFGHIJKLMNOPQRSTUVWXYZÀÁẢÃẠĂẰẮẲẴẶÂẦẤẨẪẬĐÈÉẺẼẸÊỀẾỂỄỆÌÍỈĨỊÒÓỎÕỌÔỒỐỔỖỘƠỜỚỞỠỢÙÚỦŨỤƯỪỨỬỮỰỲÝỶỸỴ'
+      )
     HAVING COUNT(*) > 1
   ),
   sampled AS (
@@ -41,10 +68,58 @@ BEGIN
   END IF;
 
   UPDATE "Budget"
-  SET "category" = upper(btrim(regexp_replace("category", E'[[:space:]\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF]+', ' ', 'g')))
-  WHERE "category" <> upper(btrim(regexp_replace("category", E'[[:space:]\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF]+', ' ', 'g')));
+  SET "category" = translate(
+    btrim(
+      regexp_replace(
+        normalize("category", NFC),
+        E'[\u0009-\u000D\u0020\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF]+',
+        ' ',
+        'g'
+      ),
+      ' '
+    ),
+    'abcdefghijklmnopqrstuvwxyzàáảãạăằắẳẵặâầấẩẫậđèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵ',
+    'ABCDEFGHIJKLMNOPQRSTUVWXYZÀÁẢÃẠĂẰẮẲẴẶÂẦẤẨẪẬĐÈÉẺẼẸÊỀẾỂỄỆÌÍỈĨỊÒÓỎÕỌÔỒỐỔỖỘƠỜỚỞỠỢÙÚỦŨỤƯỪỨỬỮỰỲÝỶỸỴ'
+  )
+  WHERE "category" <> translate(
+    btrim(
+      regexp_replace(
+        normalize("category", NFC),
+        E'[\u0009-\u000D\u0020\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF]+',
+        ' ',
+        'g'
+      ),
+      ' '
+    ),
+    'abcdefghijklmnopqrstuvwxyzàáảãạăằắẳẵặâầấẩẫậđèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵ',
+    'ABCDEFGHIJKLMNOPQRSTUVWXYZÀÁẢÃẠĂẰẮẲẴẶÂẦẤẨẪẬĐÈÉẺẼẸÊỀẾỂỄỆÌÍỈĨỊÒÓỎÕỌÔỒỐỔỖỘƠỜỚỞỠỢÙÚỦŨỤƯỪỨỬỮỰỲÝỶỸỴ'
+  );
 
   UPDATE "ExpenseVoucher"
-  SET "category" = upper(btrim(regexp_replace("category", E'[[:space:]\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF]+', ' ', 'g')))
-  WHERE "category" <> upper(btrim(regexp_replace("category", E'[[:space:]\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF]+', ' ', 'g')));
+  SET "category" = translate(
+    btrim(
+      regexp_replace(
+        normalize("category", NFC),
+        E'[\u0009-\u000D\u0020\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF]+',
+        ' ',
+        'g'
+      ),
+      ' '
+    ),
+    'abcdefghijklmnopqrstuvwxyzàáảãạăằắẳẵặâầấẩẫậđèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵ',
+    'ABCDEFGHIJKLMNOPQRSTUVWXYZÀÁẢÃẠĂẰẮẲẴẶÂẦẤẨẪẬĐÈÉẺẼẸÊỀẾỂỄỆÌÍỈĨỊÒÓỎÕỌÔỒỐỔỖỘƠỜỚỞỠỢÙÚỦŨỤƯỪỨỬỮỰỲÝỶỸỴ'
+  )
+  WHERE "category" <> translate(
+    btrim(
+      regexp_replace(
+        normalize("category", NFC),
+        E'[\u0009-\u000D\u0020\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF]+',
+        ' ',
+        'g'
+      ),
+      ' '
+    ),
+    'abcdefghijklmnopqrstuvwxyzàáảãạăằắẳẵặâầấẩẫậđèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵ',
+    'ABCDEFGHIJKLMNOPQRSTUVWXYZÀÁẢÃẠĂẰẮẲẴẶÂẦẤẨẪẬĐÈÉẺẼẸÊỀẾỂỄỆÌÍỈĨỊÒÓỎÕỌÔỒỐỔỖỘƠỜỚỞỠỢÙÚỦŨỤƯỪỨỬỮỰỲÝỶỸỴ'
+  );
 END $$;

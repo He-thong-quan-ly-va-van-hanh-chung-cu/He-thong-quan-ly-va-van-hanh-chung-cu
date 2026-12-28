@@ -32,17 +32,45 @@ Target architecture: single medium-scale apartment building (`Node.js 24 LTS`, `
    SELECT
      "fiscalYear",
      "period",
-     upper(btrim(regexp_replace("category", E'[[:space:]\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF]+', ' ', 'g'))) AS canonical_category,
+     translate(
+       btrim(
+         regexp_replace(
+           normalize("category", NFC),
+           E'[\u0009-\u000D\u0020\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF]+',
+           ' ',
+           'g'
+         ),
+         ' '
+       ),
+       'abcdefghijklmnopqrstuvwxyzàáảãạăằắẳẵặâầấẩẫậđèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵ',
+       'ABCDEFGHIJKLMNOPQRSTUVWXYZÀÁẢÃẠĂẰẮẲẴẶÂẦẤẨẪẬĐÈÉẺẼẸÊỀẾỂỄỆÌÍỈĨỊÒÓỎÕỌÔỒỐỔỖỘƠỜỚỞỠỢÙÚỦŨỤƯỪỨỬỮỰỲÝỶỸỴ'
+     ) AS canonical_category,
      COUNT(*) AS row_count,
      array_agg("id" ORDER BY "id") AS budget_ids
    FROM "Budget"
    GROUP BY
      "fiscalYear",
      "period",
-     upper(btrim(regexp_replace("category", E'[[:space:]\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF]+', ' ', 'g')))
+     translate(
+       btrim(
+         regexp_replace(
+           normalize("category", NFC),
+           E'[\u0009-\u000D\u0020\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF]+',
+           ' ',
+           'g'
+         ),
+         ' '
+       ),
+       'abcdefghijklmnopqrstuvwxyzàáảãạăằắẳẵặâầấẩẫậđèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵ',
+       'ABCDEFGHIJKLMNOPQRSTUVWXYZÀÁẢÃẠĂẰẮẲẴẶÂẦẤẨẪẬĐÈÉẺẼẸÊỀẾỂỄỆÌÍỈĨỊÒÓỎÕỌÔỒỐỔỖỘƠỜỚỞỠỢÙÚỦŨỤƯỪỨỬỮỰỲÝỶỸỴ'
+     )
    HAVING COUNT(*) > 1;
    ```
-   This query uses the **exact same canonical expression** as `migration.sql` (collapsing ASCII/Unicode whitespace — including leading/trailing tabs `\t`, newlines `\n`, carriage returns `\r`, NBSP `\u00A0`, and repeated internal spaces — *before* `btrim` and `upper`). Migration `20261231100000_normalize_finance_categories` **aborts safely** (`FINANCE_CATEGORY_NORMALIZATION_CONFLICT`) before any `UPDATE` without modifying, merging, or deleting any rows if duplicates exist. Resolve conflicts manually with Finance/BQT before re-running `prisma migrate deploy`. Note: production database migration has **not** been executed from this repository audit — run the check above against production before deploying.
+   **Canonical Category & Encoding Contract:**
+   - Requires PostgreSQL **13+** with **UTF-8** database encoding (uses core Unicode `normalize(..., NFC)`).
+   - Uses **neither** POSIX `[[:space:]]` **nor** locale-dependent `upper()`: collapses an explicit 25-codepoint whitespace set (`U+0009`–`U+000D`, `U+0020`, `U+00A0`, `U+1680`, `U+2000`–`U+200A`, `U+2028`, `U+2029`, `U+202F`, `U+205F`, `U+3000`, `U+FEFF`), applies `btrim(..., ' ')`, and maps a fixed 93-character lowercase→uppercase table (`a–z` + Vietnamese NFC vowels + `đ`/`Đ`). Deterministic across `C`, `POSIX`, `C.UTF-8`, `en_US.utf8`, `vi_VN.utf8`, `tr_TR.utf8`, and ICU.
+   - Supported finance category charset on write APIs: ASCII (`A–Z`, `0–9`, space, `_ - / . & ( )`) and Vietnamese NFC letters (`À–Ỵ`, `Đ`). Special Unicode case-folding characters (`ß`, `ı`, `İ`) are rejected at the API boundary so Node.js and PostgreSQL never silently diverge.
+   - Migration `20261231100000_normalize_finance_categories` **aborts safely** (`FINANCE_CATEGORY_NORMALIZATION_CONFLICT`) before any `UPDATE` without modifying, merging, or deleting any rows if duplicates exist (reports exact total conflict count, displays first 10 samples). Resolve conflicts manually with Finance/BQT before re-running `prisma migrate deploy`. Production database migration has **not** been executed from this repository.
 
 2. **Finance policy configuration check (`BuildingConfig.approvalThresholds`):**
    - Numeric thresholds (`expenseAdminMax`, `requireBqtAbove`, `invoiceBqtAbove`, `adjustmentBqtAbove`, `reversalBqtAbove`) must be strictly `> 0`; use `null` + `confirmDisableThresholds: true` to remove a key. Any legacy DB value `0` stays enforced as `Decimal(0)` across both submit routing and Maker-Checker.

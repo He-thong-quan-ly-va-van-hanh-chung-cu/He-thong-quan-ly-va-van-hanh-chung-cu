@@ -5,6 +5,7 @@
 import { Role } from '@prisma/client';
 import prisma from '../../database/prisma';
 import { userHasPermission } from '../rbac/rbac.service';
+import { validateFinanceCategory } from '../finance/budget-scope.util';
 
 export const NUMERIC_APPROVAL_THRESHOLD_KEYS = [
   'expenseAdminMax',
@@ -348,14 +349,29 @@ export function validateBuildingConfigInput(raw: any): BuildingConfigValidationR
             errors.push('requireApprovedBudgetCategories phải là mảng tối đa 50 danh mục.');
           } else {
             const normSet = new Set<string>();
+            let invalidItem = false;
             for (const item of val) {
-              if (typeof item !== 'string' || !item.trim() || item.trim().length > 80) {
+              if (typeof item !== 'string') {
                 errors.push('Mỗi phần tử trong requireApprovedBudgetCategories phải là chuỗi 1–80 ký tự.');
+                invalidItem = true;
                 break;
               }
-              normSet.add(item.trim().replace(/\s+/g, ' ').toUpperCase());
+              const trimmedItem = item.trim();
+              if (trimmedItem === '*') {
+                normSet.add('*');
+                continue;
+              }
+              const check = validateFinanceCategory(item);
+              if (!check.isValid) {
+                errors.push(`Danh mục requireApprovedBudgetCategories không hợp lệ: ${check.error}`);
+                invalidItem = true;
+                break;
+              }
+              normSet.add(check.normalized);
             }
-            cleanThresh[k] = Array.from(normSet);
+            if (!invalidItem) {
+              cleanThresh[k] = Array.from(normSet);
+            }
           }
           continue;
         }
@@ -372,18 +388,23 @@ export function validateBuildingConfigInput(raw: any): BuildingConfigValidationR
             const normSet = new Set<string>();
             let invalidItem = false;
             for (const item of val) {
-              if (typeof item !== 'string' || !item.trim() || item.trim().length > 80) {
+              if (typeof item !== 'string') {
                 errors.push('Mỗi phần tử trong unbudgetedAllowedCategories phải là chuỗi 1–80 ký tự.');
                 invalidItem = true;
                 break;
               }
-              const norm = item.trim().replace(/\s+/g, ' ').toUpperCase();
-              if (norm === '*') {
+              if (item.trim() === '*') {
                 errors.push('unbudgetedAllowedCategories không được chứa ký tự đại diện "*". Dùng allowUnbudgetedExpenses=true nếu muốn bật opt-in toàn cục.');
                 invalidItem = true;
                 break;
               }
-              normSet.add(norm);
+              const check = validateFinanceCategory(item);
+              if (!check.isValid) {
+                errors.push(`Danh mục unbudgetedAllowedCategories không hợp lệ: ${check.error}`);
+                invalidItem = true;
+                break;
+              }
+              normSet.add(check.normalized);
             }
             if (!invalidItem) {
               cleanThresh[k] = Array.from(normSet);

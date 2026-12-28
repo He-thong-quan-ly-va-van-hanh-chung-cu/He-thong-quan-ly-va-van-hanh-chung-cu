@@ -15,6 +15,9 @@
 // =========================================================================
 
 import http from 'http';
+import fs from 'fs';
+import path from 'path';
+import { execFileSync } from 'child_process';
 import express from 'express';
 import {
   AssetCategory,
@@ -25,6 +28,7 @@ import {
   MaintenanceFrequency,
   MaintenanceRunStatus,
   Prisma,
+  PrismaClient,
   Role,
   StaffDepartment,
   WorkOrderStatus,
@@ -36,7 +40,12 @@ import { hashPassword } from '../../common/utils/security';
 import { createTestSessionToken, ResourceTracker } from '../../test/integration-setup';
 import { resolveEffectivePermissions } from '../rbac/rbac.service';
 import { dateToPeriod } from './finance.policy';
-import { canonicalCategorySql, normalizeBudgetCategory } from './budget-scope.util';
+import {
+  CANONICAL_CASE_LOWER,
+  CANONICAL_CASE_UPPER,
+  canonicalCategorySql,
+  normalizeBudgetCategory,
+} from './budget-scope.util';
 
 export interface IntegrationTestResult {
   passed: number;
@@ -813,29 +822,86 @@ export async function runOnePassHardeningIntegrationTests(
       `dup=${legacyDupRes.status} budC=${legacyBudView?.committedAmount} app=${legacyAppBlocked.status} repC=${legacyRepBud?.committedExpense} repCat=${legacyRepBud?.normalizedCategory}`
     );
 
-    // R4-2: Exact migration DO $$ conflict detection (>10 conflicts, tabs/newlines/NBSP, zero row mutation)
-    let conflictErrMsg = '';
-    let detectedCount = 0;
-    let sampleCount = 0;
-    try {
-      await prisma.$transaction(async (tx: any) => {
-        // Insert 12 distinct duplicate canonical scopes (including tab, newline, NBSP, multi-space, mixed-case)
+    // R4-2: Execute the EXACT migration.sql file against a brand-new disposable PostgreSQL 16 database
+    const adminDbUrlRaw = process.env.MIGRATION_TEST_ADMIN_DATABASE_URL || '';
+    if (!adminDbUrlRaw) {
+      const msg = 'R4-2: MIGRATION_TEST_ADMIN_DATABASE_URL is required to execute real migration.sql on a disposable PG16 database';
+      if (process.env.CI === 'true') {
+        assert(false, msg);
+      } else {
+        console.warn(`  ⚠️ [SKIP-LOCAL] ${msg}`);
+      }
+    } else {
+      const adminUrl = new URL(adminDbUrlRaw);
+      const dispDbName = `apartment_mig_test_${Date.now()}_${Math.floor(Math.random() * 10000)}`;
+      const basePsqlEnv: NodeJS.ProcessEnv = {
+        ...process.env,
+        PGPASSWORD: decodeURIComponent(adminUrl.password || ''),
+        PGCLIENTENCODING: 'UTF8',
+      };
+      const psqlBaseArgs = (dbName: string) => [
+        '-v', 'ON_ERROR_STOP=1',
+        '-h', adminUrl.hostname,
+        '-p', adminUrl.port || '5432',
+        '-U', decodeURIComponent(adminUrl.username),
+        '-d', dbName,
+      ];
+      const migrationsRoot = path.resolve(__dirname, '../../database/migrations');
+      const targetMigDir = '20261231100000_normalize_finance_categories';
+      const targetMigFile = path.join(migrationsRoot, targetMigDir, 'migration.sql');
+      const predecessorDirs = fs
+        .readdirSync(migrationsRoot, { withFileTypes: true })
+        .filter((d) => d.isDirectory() && d.name !== targetMigDir && d.name < targetMigDir)
+        .map((d) => d.name)
+        .sort();
+
+      const dispUrl = new URL(adminDbUrlRaw);
+      dispUrl.pathname = `/${dispDbName}`;
+      let migClient: PrismaClient | null = null;
+      try {
+        execFileSync(
+          'psql',
+          [...psqlBaseArgs(adminUrl.pathname.replace(/^\//, '') || 'postgres'), '-c', `CREATE DATABASE "${dispDbName}" ENCODING 'UTF8';`],
+          { env: basePsqlEnv, stdio: 'pipe' }
+        );
+        for (const dir of predecessorDirs) {
+          const sqlFile = path.join(migrationsRoot, dir, 'migration.sql');
+          if (fs.existsSync(sqlFile)) {
+            execFileSync('psql', [...psqlBaseArgs(dispDbName), '-f', sqlFile], { env: basePsqlEnv, stdio: 'pipe' });
+          }
+        }
+
+        migClient = new PrismaClient({ datasources: { db: { url: dispUrl.toString() } } });
+        const migUser = await migClient.user.create({
+          data: {
+            username: `mig_maker_${RUN}`,
+            password: pwHash,
+            fullName: 'Migration Test Maker',
+            role: Role.STAFF,
+            department: StaffDepartment.ACCOUNTING,
+            isActive: true,
+            isApproved: true,
+          },
+        });
+
         const conflictPairs: Array<[string, string, string]> = [
           ['2035-01', '\tUTILITIES', 'UTILITIES'],
           ['2035-02', 'UTILITIES\n', '  UTILITIES  '],
           ['2035-03', 'Facility   Maintenance', 'FACILITY MAINTENANCE'],
-          ['2035-04', '\r\n\t ALPHA \t\n', 'alpha'],
-          ['2035-05', '\u00A0BETA\u00A0', 'beta'],
-          ['2035-06', 'GAMMA   ONE', 'gamma\tone'],
-          ['2035-07', 'DELTA\nTWO', 'delta two'],
-          ['2035-08', 'EPSILON   X', 'epsilon   x'.toUpperCase().replace(/\s+/, ' ')],
+          ['2035-04', '\r\n\t bảo   trì \t\n', 'BẢO TRÌ'],
+          ['2035-05', 'ba\u0309o tri\u0300', 'BẢO TRÌ'],
+          ['2035-06', '\u00A0BETA\u00A0', 'beta'],
+          ['2035-07', 'GAMMA   ONE', 'gamma\tone'],
+          ['2035-08', 'DELTA\nTWO', 'delta two'],
           ['2035-09', '  ZETA  ', '\t\nZETA\r\n'],
           ['2035-10', 'ETA   CAT', 'ETA CAT'],
           ['2035-11', 'THETA\tCAT', 'theta cat'],
           ['2035-12', 'IOTA\nCAT', 'iota   cat'],
         ];
+        const partnerIds: number[] = [];
+        const keepRows: Array<{ id: number; rawCat: string; expected: string; allocated: string; approved: string; status: BudgetStatus }> = [];
         for (const [period, catA, catB] of conflictPairs) {
-          await tx.budget.create({
+          const rowA = await migClient.budget.create({
             data: {
               fiscalYear: 2035,
               period,
@@ -843,10 +909,10 @@ export async function runOnePassHardeningIntegrationTests(
               allocatedAmount: new Prisma.Decimal('1000000.00'),
               approvedAmount: new Prisma.Decimal('0.00'),
               status: BudgetStatus.DRAFT,
-              createdById: acct.id,
+              createdById: migUser.id,
             },
           });
-          await tx.budget.create({
+          const rowB = await migClient.budget.create({
             data: {
               fiscalYear: 2035,
               period,
@@ -854,59 +920,140 @@ export async function runOnePassHardeningIntegrationTests(
               allocatedAmount: new Prisma.Decimal('2000000.00'),
               approvedAmount: new Prisma.Decimal('0.00'),
               status: BudgetStatus.DRAFT,
-              createdById: acct.id,
+              createdById: migUser.id,
             },
           });
+          keepRows.push({
+            id: rowA.id,
+            rawCat: catA,
+            expected: normalizeBudgetCategory(catA),
+            allocated: rowA.allocatedAmount.toFixed(2),
+            approved: rowA.approvedAmount.toFixed(2),
+            status: rowA.status,
+          });
+          partnerIds.push(rowB.id);
         }
-        const metaRows: any[] = await tx.$queryRaw`
-          WITH conflicts AS (
-            SELECT
-              "fiscalYear",
-              "period",
-              upper(btrim(regexp_replace("category", E'[[:space:]\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]+', ' ', 'g'))) AS canonical_category,
-              COUNT(*)::int AS row_count
-            FROM "Budget"
-            WHERE "fiscalYear" = 2035
-            GROUP BY
-              "fiscalYear",
-              "period",
-              upper(btrim(regexp_replace("category", E'[[:space:]\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]+', ' ', 'g')))
-            HAVING COUNT(*) > 1
-          ),
-          sampled AS (
-            SELECT format('(%s, %s, %s -> %s rows)', "fiscalYear", "period", canonical_category, row_count) AS conflict_key
-            FROM conflicts
-            ORDER BY "fiscalYear", "period", canonical_category
-            LIMIT 10
-          )
-          SELECT
-            (SELECT COUNT(*)::int FROM conflicts) AS total_conflicts,
-            (SELECT COUNT(*)::int FROM sampled) AS sample_count,
-            (SELECT string_agg(conflict_key, ', ') FROM sampled) AS samples
-        `;
-        detectedCount = Number(metaRows[0]?.total_conflicts || 0);
-        sampleCount = Number(metaRows[0]?.sample_count || 0);
-        if (detectedCount > 0) {
-          throw new Error(
-            `FINANCE_CATEGORY_NORMALIZATION_CONFLICT: Detected ${detectedCount} duplicate Budget scope(s) [${metaRows[0]?.samples || ''}]`
-          );
-        }
-      });
-    } catch (e: any) {
-      conflictErrMsg = String(e?.message || '');
-    }
-    const leftAfterRollback = await prisma.budget.count({ where: { fiscalYear: 2035 } });
-    assert(
-      conflictErrMsg.includes('FINANCE_CATEGORY_NORMALIZATION_CONFLICT') &&
-        detectedCount === 12 &&
-        sampleCount === 10 &&
-        leftAfterRollback === 0,
-      'R4-2: Migration conflict-detection detects exact 12 duplicate canonical Budget scopes (tabs/newlines/NBSP, samples capped at 10) and aborts cleanly via rollback (0 rows mutated)',
-      `detected=${detectedCount} samples=${sampleCount} left=${leftAfterRollback} err=${conflictErrMsg.slice(0, 120)}`
-    );
+        const migExp1 = await migClient.expenseVoucher.create({
+          data: {
+            voucherNumber: `MIG-EXP-1`,
+            expenseDate: new Date('2035-04-10T05:00:00.000Z'),
+            period: '2035-04',
+            category: '\tđiện   nước\n',
+            description: 'Legacy Vietnamese whitespace voucher',
+            amount: new Prisma.Decimal('123456.00'),
+            status: ExpenseVoucherStatus.PAID,
+            createdById: migUser.id,
+          },
+        });
+        const migExp2 = await migClient.expenseVoucher.create({
+          data: {
+            voucherNumber: `MIG-EXP-2`,
+            expenseDate: new Date('2035-05-10T05:00:00.000Z'),
+            period: '2035-05',
+            category: '\u00A0ba\u0309o   tri\u0300\u00A0',
+            description: 'Legacy NFD NBSP voucher',
+            amount: new Prisma.Decimal('654321.00'),
+            status: ExpenseVoucherStatus.APPROVED,
+            createdById: migUser.id,
+          },
+        });
 
-    // R4-3: Exact SQL <-> TypeScript canonical category equivalence in real PostgreSQL 16
+        const budBefore = await migClient.budget.findMany({ orderBy: { id: 'asc' } });
+        const expBefore = await migClient.expenseVoucher.findMany({ orderBy: { id: 'asc' } });
+
+        // NEGATIVE CASE: execute the EXACT migration.sql file with 12 conflicting Budget scopes
+        let migErrOut = '';
+        let migFailed = false;
+        try {
+          execFileSync('psql', [...psqlBaseArgs(dispDbName), '-f', targetMigFile], {
+            env: basePsqlEnv,
+            stdio: 'pipe',
+          });
+        } catch (err: any) {
+          migFailed = true;
+          migErrOut = `${err?.stderr?.toString('utf8') || ''}\n${err?.stdout?.toString('utf8') || ''}`;
+        }
+        const sampleBracket = migErrOut.match(/\[(.*?)\]/s)?.[1] || '';
+        const sampleEntries = sampleBracket ? sampleBracket.split('), (').length : 0;
+        const budAfterFail = await migClient.budget.findMany({ orderBy: { id: 'asc' } });
+        const expAfterFail = await migClient.expenseVoucher.findMany({ orderBy: { id: 'asc' } });
+        const noMutationOnFail =
+          JSON.stringify(budBefore) === JSON.stringify(budAfterFail) &&
+          JSON.stringify(expBefore) === JSON.stringify(expAfterFail);
+
+        assert(
+          migFailed &&
+            migErrOut.includes('FINANCE_CATEGORY_NORMALIZATION_CONFLICT') &&
+            migErrOut.includes('Detected 12 duplicate Budget scope(s) after canonical normalization (showing first 10)') &&
+            sampleEntries === 10 &&
+            noMutationOnFail,
+          'R4-2A: REAL migration.sql aborts with exact count=12, 10 samples, and ZERO row updates/deletes/merges on disposable PG16 DB',
+          `failed=${migFailed} samples=${sampleEntries} unchanged=${noMutationOnFail} err=${migErrOut.slice(0, 260)}`
+        );
+
+        // POSITIVE CASE: remove only duplicate partners and execute the EXACT migration.sql file again
+        await migClient.budget.deleteMany({ where: { id: { in: partnerIds } } });
+        execFileSync('psql', [...psqlBaseArgs(dispDbName), '-f', targetMigFile], {
+          env: basePsqlEnv,
+          stdio: 'pipe',
+        });
+
+        const budAfterOk = await migClient.budget.findMany({ orderBy: { id: 'asc' } });
+        const expAfterOk = await migClient.expenseVoucher.findMany({ orderBy: { id: 'asc' } });
+        const budAllOk =
+          budAfterOk.length === keepRows.length &&
+          keepRows.every((orig) => {
+            const cur = budAfterOk.find((b) => b.id === orig.id);
+            return (
+              cur &&
+              cur.category === orig.expected &&
+              cur.allocatedAmount.toFixed(2) === orig.allocated &&
+              cur.approvedAmount.toFixed(2) === orig.approved &&
+              cur.status === orig.status
+            );
+          });
+        const exp1Cur = expAfterOk.find((e) => e.id === migExp1.id);
+        const exp2Cur = expAfterOk.find((e) => e.id === migExp2.id);
+        const expAllOk =
+          expAfterOk.length === 2 &&
+          exp1Cur?.category === 'ĐIỆN NƯỚC' &&
+          exp1Cur?.amount.toFixed(2) === '123456.00' &&
+          exp1Cur?.status === ExpenseVoucherStatus.PAID &&
+          exp1Cur?.description === 'Legacy Vietnamese whitespace voucher' &&
+          exp2Cur?.category === 'BẢO TRÌ' &&
+          exp2Cur?.amount.toFixed(2) === '654321.00' &&
+          exp2Cur?.status === ExpenseVoucherStatus.APPROVED &&
+          exp2Cur?.description === 'Legacy NFD NBSP voucher';
+        const canonKeys = new Set(budAfterOk.map((b) => `${b.fiscalYear}|${b.period}|${b.category}`));
+        assert(
+          budAllOk && expAllOk && canonKeys.size === budAfterOk.length,
+          'R4-2B: REAL migration.sql succeeds on conflict-free disposable PG16 DB, canonicalizes Budget & ExpenseVoucher (incl. Vietnamese NFC/NFD & NBSP), preserves all amounts/statuses/descriptions, and leaves 0 duplicates',
+          `budAllOk=${budAllOk} expAllOk=${expAllOk} unique=${canonKeys.size}/${budAfterOk.length}`
+        );
+      } finally {
+        if (migClient) await migClient.$disconnect().catch(() => {});
+        try {
+          execFileSync(
+            'psql',
+            [...psqlBaseArgs(adminUrl.pathname.replace(/^\//, '') || 'postgres'), '-c', `DROP DATABASE IF EXISTS "${dispDbName}" WITH (FORCE);`],
+            { env: basePsqlEnv, stdio: 'pipe' }
+          );
+        } catch {
+          // ignore cleanup failure if DB was never created
+        }
+      }
+    }
+
+    // R4-3: Full SQL <-> TypeScript determinism (all 25 whitespace codepoints, Unicode specials, default / C / POSIX collations)
+    const all25Ws = [
+      '\u0009', '\u000A', '\u000B', '\u000C', '\u000D', '\u0020',
+      '\u00A0', '\u1680',
+      '\u2000', '\u2001', '\u2002', '\u2003', '\u2004', '\u2005',
+      '\u2006', '\u2007', '\u2008', '\u2009', '\u200A',
+      '\u2028', '\u2029', '\u202F', '\u205F', '\u3000', '\uFEFF',
+    ];
     const eqInputs = [
+      ...all25Ws.map((ws) => `${ws}Utilities${ws}Fee${ws}`),
       '\tUTILITIES',
       'UTILITIES\n',
       '  UTILITIES  ',
@@ -914,6 +1061,14 @@ export async function runOnePassHardeningIntegrationTests(
       'Facility   Maintenance',
       'Facility\t\n\u00A0Maintenance',
       'FACILITY MAINTENANCE',
+      'i',
+      'ı',
+      'İ',
+      'đ',
+      'Đ',
+      'bảo trì điện nước',
+      'ba\u0309o tri\u0300',
+      'ß',
     ];
     let eqMismatch = '';
     for (const raw of eqInputs) {
@@ -921,19 +1076,30 @@ export async function runOnePassHardeningIntegrationTests(
       const rows: any[] = await prisma.$queryRaw(Prisma.sql`
         SELECT
           ${canonicalCategorySql(Prisma.sql`${raw}::text`)} AS runtime_val,
-          upper(btrim(regexp_replace(${raw}::text, E'[[:space:]\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]+', ' ', 'g'))) AS migration_val
+          translate(btrim(regexp_replace(normalize(${raw}::text, NFC), E'[\\u0009-\\u000D\\u0020\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]+', ' ', 'g'), ' '), ${CANONICAL_CASE_LOWER}, ${CANONICAL_CASE_UPPER}) AS mig_default,
+          translate(btrim(regexp_replace(normalize(${raw}::text COLLATE "C", NFC), E'[\\u0009-\\u000D\\u0020\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]+', ' ', 'g'), ' '), ${CANONICAL_CASE_LOWER}, ${CANONICAL_CASE_UPPER}) AS mig_c,
+          translate(btrim(regexp_replace(normalize(${raw}::text COLLATE "POSIX", NFC), E'[\\u0009-\\u000D\\u0020\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]+', ' ', 'g'), ' '), ${CANONICAL_CASE_LOWER}, ${CANONICAL_CASE_UPPER}) AS mig_posix
       `);
-      const rv = rows[0]?.runtime_val;
-      const mv = rows[0]?.migration_val;
-      if (rv !== expected || mv !== expected) {
-        eqMismatch = `input=${JSON.stringify(raw)} expected=${JSON.stringify(expected)} runtime=${JSON.stringify(rv)} migration=${JSON.stringify(mv)}`;
+      const r = rows[0] || {};
+      if (r.runtime_val !== expected || r.mig_default !== expected || r.mig_c !== expected || r.mig_posix !== expected) {
+        eqMismatch = `input=${JSON.stringify(raw)} expected=${JSON.stringify(expected)} runtime=${JSON.stringify(r.runtime_val)} def=${JSON.stringify(r.mig_default)} C=${JSON.stringify(r.mig_c)} POSIX=${JSON.stringify(r.mig_posix)}`;
         break;
       }
     }
+    const badBudBeta = await callApi('POST', '/finance/budgets', acctTok, { fiscalYear: 2036, period: '2036-01', category: 'straße', allocatedAmount: 1000000 });
+    const badExpDotless = await callApi('POST', '/finance/expenses', acctTok, { period: '2036-01', category: 'ısı', description: 'Reject dotless i', amount: 100000 });
+    const badExpDotted = await callApi('POST', '/finance/expenses', acctTok, { period: '2036-01', category: 'İstanbul', description: 'Reject dotted I', amount: 100000 });
+    const okBudVi = await callApi('POST', '/finance/budgets', acctTok, { fiscalYear: 2036, period: '2036-01', category: '  bảo   trì điện nước  ', allocatedAmount: 5000000 });
+    if (okBudVi.body?.data?.id) createdBudgetIds.push(okBudVi.body.data.id);
     assert(
-      !eqMismatch,
-      'R4-3: Runtime canonicalCategorySql() and migration E-regex match TypeScript normalizeBudgetCategory() on all ASCII/Unicode whitespace vectors in PG16',
-      eqMismatch
+      !eqMismatch &&
+        badBudBeta.status === 400 &&
+        badExpDotless.status === 400 &&
+        badExpDotted.status === 400 &&
+        okBudVi.status === 201 &&
+        okBudVi.body?.data?.category === 'BẢO TRÌ ĐIỆN NƯỚC',
+      'R4-3: All 25 whitespace codepoints + i/ı/İ/đ/Đ/Vietnamese/ß match identically across TS, runtime SQL, and migration SQL under default/C/POSIX collations; API rejects ß/ı/İ (400) and accepts Vietnamese NFC',
+      `eqMismatch=${eqMismatch} s=[${badBudBeta.status},${badExpDotless.status},${badExpDotted.status},${okBudVi.status}] vi=${okBudVi.body?.data?.category}`
     );
 
     // R4-4: Financial Reports canonical category filtering & aggregation across mixed case/whitespace

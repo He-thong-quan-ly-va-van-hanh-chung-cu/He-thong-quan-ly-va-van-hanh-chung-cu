@@ -34,7 +34,7 @@ import {
   resolveBuildingTimezone,
   roundVndHalfUp,
 } from './finance.policy';
-import { normalizeBudgetCategory } from './budget-scope.util';
+import { normalizeBudgetCategory, validateFinanceCategory } from './budget-scope.util';
 import {
   approveExpenseVoucher,
   lockExpenseRow,
@@ -177,7 +177,8 @@ router.post('/', requirePermissions('expenses.create'), async (req: Request, res
       }
     }
 
-    const category = normalizeBudgetCategory(req.body?.category);
+    const catCheck = validateFinanceCategory(req.body?.category);
+    const category = catCheck.normalized;
     const payeeName = typeof req.body?.payeeName === 'string' ? req.body.payeeName.trim().slice(0, 150) : null;
     const description = typeof req.body?.description === 'string' ? req.body.description.trim() : '';
     const rawAmount = parseStrictDecimal(req.body?.amount, 2);
@@ -200,8 +201,8 @@ router.post('/', requirePermissions('expenses.create'), async (req: Request, res
         ? req.body.voucherNumber.trim().slice(0, 40)
         : null;
 
-    if (!category || category.length > 80) {
-      return res.status(400).json({ success: false, data: null, message: 'Danh mục chi (category) phải từ 1 đến 80 ký tự.' });
+    if (!catCheck.isValid) {
+      return res.status(400).json({ success: false, data: null, message: catCheck.error || 'Danh mục chi (category) phải từ 1 đến 80 ký tự.' });
     }
     if (description.length < 3 || description.length > 500) {
       return res.status(400).json({ success: false, data: null, message: 'Nội dung chi (description) phải từ 3 đến 500 ký tự.' });
@@ -404,9 +405,9 @@ router.put('/:id', requirePermissions('expenses.create'), async (req: Request, r
       }
 
       if (req.body?.category !== undefined) {
-        const cat = normalizeBudgetCategory(req.body.category);
-        if (!cat || cat.length > 80) throw new Error('BAD_INPUT: Danh mục chi không hợp lệ.');
-        data.category = cat;
+        const catCheck = validateFinanceCategory(req.body.category);
+        if (!catCheck.isValid) throw new Error(`BAD_INPUT: ${catCheck.error || 'Danh mục chi không hợp lệ.'}`);
+        data.category = catCheck.normalized;
       }
       if (req.body?.payeeName !== undefined) {
         data.payeeName = req.body.payeeName ? String(req.body.payeeName).trim().slice(0, 150) : null;

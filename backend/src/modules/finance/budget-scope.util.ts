@@ -10,15 +10,13 @@
 import { BudgetStatus, ExpenseVoucherStatus, Prisma } from '@prisma/client';
 
 /**
- * Exact locale-independent whitespace character class shared between TypeScript and PostgreSQL:
- *   - ASCII whitespace: \t (U+0009), \n (U+000A), \v (U+000B), \f (U+000C), \r (U+000D), space (U+0020)
- *   - Unicode whitespace: U+00A0, U+1680, U+2000..U+200A, U+2028, U+2029, U+202F, U+205F, U+3000, U+FEFF
- *
- * Equivalent PostgreSQL SQL expression (collapses FIRST, then trims leading/trailing spaces, then uppercases):
- *   upper(btrim(regexp_replace("category", E'[[:space:]\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF]+', ' ', 'g')))
+ * Exact 25-codepoint locale-independent whitespace character class shared between
+ * TypeScript and PostgreSQL (UTF-8 encoding; ZERO POSIX `[[:space:]]`):
+ *   - ASCII whitespace (6): \t (U+0009), \n (U+000A), \v (U+000B), \f (U+000C), \r (U+000D), space (U+0020)
+ *   - Unicode whitespace (19): U+00A0, U+1680, U+2000..U+200A, U+2028, U+2029, U+202F, U+205F, U+3000, U+FEFF
  */
 export const CANONICAL_CATEGORY_WHITESPACE_PATTERN =
-  '[\u0009-\u000D \u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF]+';
+  '[\u0009-\u000D\u0020\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF]+';
 
 export const CANONICAL_CATEGORY_WHITESPACE_RE = new RegExp(
   CANONICAL_CATEGORY_WHITESPACE_PATTERN,
@@ -26,22 +24,85 @@ export const CANONICAL_CATEGORY_WHITESPACE_RE = new RegExp(
 );
 
 /**
- * Bound-parameter PostgreSQL canonical category expression (avoids JS/SQL backslash escaping drift).
+ * Exact 93-character 1-to-1 lowercase -> uppercase map (ASCII a-z + 67 Vietnamese NFC letters).
+ * Using explicit mapping instead of JS `.toUpperCase()` / PG `upper()` guarantees identical
+ * output regardless of OS/database LC_CTYPE, collation (`C`, `POSIX`, `tr_TR.utf8`), or ICU version.
  */
-export function canonicalCategorySql(columnSql: Prisma.Sql = Prisma.sql`"category"`): Prisma.Sql {
-  return Prisma.sql`upper(btrim(regexp_replace(${columnSql}, ${CANONICAL_CATEGORY_WHITESPACE_PATTERN}, ' ', 'g')))`;
+export const CANONICAL_CASE_LOWER =
+  'abcdefghijklmnopqrstuvwxyzàáảãạăằắẳẵặâầấẩẫậđèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵ';
+export const CANONICAL_CASE_UPPER =
+  'ABCDEFGHIJKLMNOPQRSTUVWXYZÀÁẢÃẠĂẰẮẲẴẶÂẦẤẨẪẬĐÈÉẺẼẸÊỀẾỂỄỆÌÍỈĨỊÒÓỎÕỌÔỒỐỔỖỘƠỜỚỞỠỢÙÚỦŨỤƯỪỨỬỮỰỲÝỶỸỴ';
+
+const CANONICAL_CASE_MAP = new Map<string, string>();
+for (let i = 0; i < CANONICAL_CASE_LOWER.length; i++) {
+  CANONICAL_CASE_MAP.set(CANONICAL_CASE_LOWER[i], CANONICAL_CASE_UPPER[i]);
 }
 
 /**
- * Chuẩn hóa khóa danh mục ngân sách/chi phí: gộp mọi chuỗi whitespace thành 1 dấu cách,
- * loại bỏ whitespace đầu/cuối SAU khi gộp, rồi viết HOA.
- * Ví dụ: "\tUtilities\n", "  utilities  ", "Facility   Maintenance" -> "UTILITIES", "FACILITY MAINTENANCE".
+ * Supported finance category charset contract (after canonical normalization):
+ *   - ASCII uppercase A-Z, digits 0-9, space, `_ - / . & ( )`
+ *   - Vietnamese NFC uppercase letters (À..Ỵ, Đ)
+ * Rejects special non-contract Unicode case-folding chars such as `ß`, `ı`, `İ`.
+ */
+export const FINANCE_CATEGORY_ALLOWED_RE =
+  /^[A-Z0-9 _\-/.&()ÀÁẢÃẠĂẰẮẲẴẶÂẦẤẨẪẬĐÈÉẺẼẸÊỀẾỂỄỆÌÍỈĨỊÒÓỎÕỌÔỒỐỔỖỘƠỜỚỞỠỢÙÚỦŨỤƯỪỨỬỮỰỲÝỶỸỴ]+$/;
+
+/**
+ * Bound-parameter PostgreSQL canonical category expression (UTF-8, PG 13+):
+ *   - normalize(..., NFC) -> built-in Unicode NFC table (locale-independent)
+ *   - regexp_replace(..., explicit 25-codepoint class, ' ', 'g') -> ZERO `[[:space:]]`
+ *   - btrim(..., ' ') -> trims collapsed spaces
+ *   - translate(..., lower93, upper93) -> ZERO locale-dependent `upper()`
+ */
+export function canonicalCategorySql(columnSql: Prisma.Sql = Prisma.sql`"category"`): Prisma.Sql {
+  return Prisma.sql`translate(btrim(regexp_replace(normalize(${columnSql}, NFC), ${CANONICAL_CATEGORY_WHITESPACE_PATTERN}, ' ', 'g'), ' '), ${CANONICAL_CASE_LOWER}, ${CANONICAL_CASE_UPPER})`;
+}
+
+/**
+ * Chuẩn hóa khóa danh mục ngân sách/chi phí (100% tương đương canonicalCategorySql và migration.sql):
+ *   1. Chuẩn hóa Unicode NFC.
+ *   2. Gộp chuỗi whitespace (25 codepoint tường minh) thành 1 dấu cách U+0020.
+ *   3. Loại bỏ dấu cách đầu/cuối SAU khi gộp.
+ *   4. Ánh xạ chữ thường -> HOA theo bảng 93 ký tự cố định (ASCII + tiếng Việt NFC).
  */
 export function normalizeBudgetCategory(raw: unknown): string {
-  return String(raw ?? '')
+  const trimmed = String(raw ?? '')
+    .normalize('NFC')
     .replace(CANONICAL_CATEGORY_WHITESPACE_RE, ' ')
-    .trim()
-    .toUpperCase();
+    .trim();
+  let out = '';
+  for (const ch of trimmed) {
+    out += CANONICAL_CASE_MAP.get(ch) ?? ch;
+  }
+  return out;
+}
+
+/**
+ * Kiểm tra hợp đồng ký tự cho danh mục tài chính (dùng cho mọi API ghi Budget, ExpenseVoucher, Settings).
+ * Từ chối các ký tự có quy tắc uppercase phụ thuộc locale/mở rộng nhiều ký tự (ví dụ: `ß`, `ı`, `İ`).
+ */
+export function validateFinanceCategory(raw: unknown): {
+  isValid: boolean;
+  normalized: string;
+  error?: string;
+} {
+  const normalized = normalizeBudgetCategory(raw);
+  if (!normalized || normalized.length > 80) {
+    return {
+      isValid: false,
+      normalized,
+      error: 'Danh mục phải từ 1 đến 80 ký tự sau chuẩn hóa.',
+    };
+  }
+  if (!FINANCE_CATEGORY_ALLOWED_RE.test(normalized)) {
+    return {
+      isValid: false,
+      normalized,
+      error:
+        'Danh mục chỉ hỗ trợ chữ cái ASCII, chữ cái tiếng Việt (NFC), chữ số, dấu cách và các ký tự _ - / . & ( ). Không chấp nhận ký tự Unicode đặc biệt như ß, ı, İ.',
+    };
+  }
+  return { isValid: true, normalized };
 }
 
 /**
