@@ -26,34 +26,36 @@ const ACTOR_META: Record<
   ADMIN: {
     name: 'Quản trị',
     shortDesc: 'Quản trị hệ thống',
-    activeClass: 'bg-rose-600 text-white border-rose-600 shadow-sm shadow-rose-600/25',
-    dotColor: 'bg-emerald-400',
+    activeClass: 'bg-rose-600 text-white border-rose-600 shadow-sm',
+    dotColor: 'bg-rose-200',
   },
   STAFF: {
     name: 'Ban quản lý',
     shortDesc: 'Nhân viên Ban quản lý',
-    activeClass: 'bg-indigo-600 text-white border-indigo-600 shadow-sm shadow-indigo-600/25',
-    dotColor: 'bg-emerald-400',
-  },
-  BQT: {
-    name: 'Ban quản trị',
-    shortDesc: 'Ban quản trị giám sát',
-    activeClass: 'bg-amber-600 text-white border-amber-600 shadow-sm shadow-amber-600/25',
-    dotColor: 'bg-emerald-300',
+    activeClass: 'bg-indigo-600 text-white border-indigo-600 shadow-sm',
+    dotColor: 'bg-indigo-200',
   },
   RESIDENT: {
     name: 'Cư dân',
     shortDesc: 'Cư dân căn hộ',
-    activeClass: 'bg-sky-600 text-white border-sky-600 shadow-sm shadow-sky-600/25',
-    dotColor: 'bg-emerald-300',
+    activeClass: 'bg-sky-600 text-white border-sky-600 shadow-sm',
+    dotColor: 'bg-sky-200',
+  },
+  BQT: {
+    name: 'Ban quản trị',
+    shortDesc: 'Ban quản trị giám sát',
+    activeClass: 'bg-amber-600 text-white border-amber-600 shadow-sm',
+    dotColor: 'bg-amber-200',
   },
 };
+
+const DEMO_SWITCHER_ORDER: AppRole[] = ['ADMIN', 'STAFF', 'RESIDENT', 'BQT'];
 
 function renderActorIcon(role: AppRole) {
   switch (role) {
     case 'ADMIN':
       return (
-        <svg className="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+        <svg className="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
           <path
             strokeLinecap="round"
             strokeLinejoin="round"
@@ -64,7 +66,7 @@ function renderActorIcon(role: AppRole) {
       );
     case 'STAFF':
       return (
-        <svg className="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+        <svg className="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
           <path
             strokeLinecap="round"
             strokeLinejoin="round"
@@ -75,13 +77,8 @@ function renderActorIcon(role: AppRole) {
       );
     case 'BQT':
       return (
-        <svg className="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth="2"
-            d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"
-          />
+        <svg className="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
           <path
             strokeLinecap="round"
             strokeLinejoin="round"
@@ -92,7 +89,7 @@ function renderActorIcon(role: AppRole) {
       );
     case 'RESIDENT':
       return (
-        <svg className="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+        <svg className="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
           <path
             strokeLinecap="round"
             strokeLinejoin="round"
@@ -114,6 +111,7 @@ export const Header: React.FC<HeaderProps> = ({
   const navigate = useNavigate();
   const location = useLocation();
   const [loggingOut, setLoggingOut] = useState(false);
+  const [demoNotice, setDemoNotice] = useState('');
 
   const {
     isTestMode,
@@ -150,6 +148,17 @@ export const Header: React.FC<HeaderProps> = ({
     if (!isTestMode) {
       return;
     }
+    setDemoNotice('');
+    const targetSlot = actorSlots.find((s) => s.role === targetRole);
+    if (!targetSlot?.isLoggedIn) {
+      setDemoNotice(
+        `Chưa có tài khoản DEMO hoạt động cho vai trò ${ACTOR_META[targetRole].name} (${targetRole}) trong cơ sở dữ liệu.`
+      );
+      if (variant === 'login') {
+        onSelectLoginSlot?.(targetRole);
+      }
+      return;
+    }
 
     const res = switchActor(targetRole);
     if (!res.switched) return;
@@ -157,7 +166,11 @@ export const Header: React.FC<HeaderProps> = ({
     if (res.hasSession) {
       const targetDest =
         activeRole === targetRole && location.pathname !== '/unauthorized'
-          ? getRootRedirectPath(targetRole)
+          ? getRootRedirectPath(
+              targetRole,
+              targetSlot.user?.department ?? null,
+              targetSlot.user?.permissions
+            )
           : getActorDestinationPath(targetRole);
       navigate(targetDest, { replace: false });
       return;
@@ -170,7 +183,6 @@ export const Header: React.FC<HeaderProps> = ({
   };
 
   const displayRole = activeUser?.role || activeActor || 'GUEST';
-
   const effectiveHighlightedRole =
     variant === 'login' && isTestMode ? selectedLoginSlot ?? activeActor : activeRole ?? activeActor;
   const mobileNavRef = useRef<HTMLElement | null>(null);
@@ -182,33 +194,43 @@ export const Header: React.FC<HeaderProps> = ({
     );
     activeBtn?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
   }, [isTestMode, effectiveHighlightedRole]);
+
+  useEffect(() => {
+    setDemoNotice('');
+  }, [activeRole, isTestMode]);
+
   const headerTheme = getActorTheme(effectiveHighlightedRole ?? displayRole, activeUser?.department ?? null);
   const topLeftActorRole: AppRole | null =
     activeRole && WEB_PORTAL_ROLES.includes(activeRole) ? activeRole : null;
+
   const topLeftIconBg: Record<AppRole, string> = {
-    ADMIN: 'bg-rose-600 shadow-rose-600/25',
-    STAFF: activeUser?.department === 'TECHNICAL' ? 'bg-emerald-600 shadow-emerald-600/25' : 'bg-indigo-600 shadow-indigo-600/25',
-    BQT: 'bg-amber-600 shadow-amber-600/25',
-    RESIDENT: 'bg-sky-600 shadow-sky-600/25',
+    ADMIN: 'bg-rose-50 text-rose-600 ring-1 ring-inset ring-rose-600/15',
+    STAFF:
+      activeUser?.department === 'TECHNICAL'
+        ? 'bg-emerald-50 text-emerald-600 ring-1 ring-inset ring-emerald-600/15'
+        : 'bg-indigo-50 text-indigo-600 ring-1 ring-inset ring-indigo-600/15',
+    BQT: 'bg-amber-50 text-amber-600 ring-1 ring-inset ring-amber-600/20',
+    RESIDENT: 'bg-sky-50 text-sky-600 ring-1 ring-inset ring-sky-600/15',
   };
 
   const renderActorNavContent = (navRef?: React.RefObject<HTMLElement>) => (
     <nav
       ref={navRef}
-      aria-label="Điều hướng phân hệ theo vai trò"
-      className="flex items-center gap-1.5 overflow-x-auto max-w-full py-1"
+      aria-label="Chuyển đổi 4 vai trò DEMO"
+      className="flex items-center gap-1.5 overflow-x-auto max-w-full py-0.5"
     >
-      {WEB_PORTAL_ROLES.map((role) => {
+      {DEMO_SWITCHER_ORDER.map((role) => {
         const slot = actorSlots.find((s) => s.role === role);
         const meta = ACTOR_META[role];
         const isCurrent = effectiveHighlightedRole === role;
         const isLoggedIn = Boolean(slot?.isLoggedIn);
         const isLocked = Boolean(slot?.isLocked);
+        const isUnavailableInDemo = isTestMode && variant === 'app' && !isLoggedIn;
 
         const buttonTitle = isTestMode
           ? isLoggedIn
-            ? `${meta.name} (${meta.shortDesc}) — Đã đăng nhập: ${slot?.user?.username || 'Hợp lệ'}`
-            : `${meta.name} (${meta.shortDesc}) — Chưa đăng nhập vai trò này`
+            ? `${meta.name} (${role}) — Đang sẵn sàng: ${slot?.user?.username || 'Hợp lệ'}`
+            : `${meta.name} (${role}) — Chưa có tài khoản DEMO hoạt động trong DB`
           : isLocked
           ? `${meta.name}: Khóa theo phân quyền của tài khoản ${getRoleDisplayName(activeRole)}`
           : `${meta.name} (${meta.shortDesc}) — Đang hoạt động`;
@@ -221,50 +243,33 @@ export const Header: React.FC<HeaderProps> = ({
             onClick={() => handleSelectActor(role)}
             title={buttonTitle}
             aria-current={isCurrent ? 'page' : undefined}
-            aria-disabled={isLocked}
+            aria-disabled={isLocked || isUnavailableInDemo}
             data-actor-role={role}
             data-actor-active={isCurrent ? 'true' : 'false'}
-            className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 min-h-[36px] rounded-lg border text-xs font-bold tracking-wide transition-all shrink-0 whitespace-nowrap select-none ${
+            data-actor-available={isLoggedIn ? 'true' : 'false'}
+            className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 min-h-[34px] rounded-lg border text-xs font-semibold tracking-tight transition-all shrink-0 whitespace-nowrap select-none ${
               isLocked
-                ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed opacity-65'
+                ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed opacity-60'
                 : isCurrent
                 ? meta.activeClass
                 : isLoggedIn
-                ? 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100 hover:border-slate-400'
-                : 'bg-slate-50 text-slate-600 border-dashed border-slate-300 hover:bg-white hover:text-slate-900 hover:border-slate-400'
+                ? 'bg-white text-slate-700 border-amber-200/90 hover:bg-amber-100/60 hover:text-slate-900'
+                : 'bg-amber-50/60 text-slate-500 border-dashed border-amber-300/80 hover:bg-amber-100/60'
             }`}
           >
             {renderActorIcon(role)}
             <span>{meta.name}</span>
             {isTestMode && (
               <span
-                className={`w-2 h-2 rounded-full shrink-0 ${
+                className={`w-1.5 h-1.5 rounded-full shrink-0 ${
                   isLoggedIn
                     ? isCurrent
-                      ? meta.dotColor
+                      ? 'bg-white'
                       : 'bg-emerald-500'
-                    : isCurrent
-                    ? 'bg-white/75'
                     : 'bg-slate-300'
                 }`}
                 aria-hidden="true"
               />
-            )}
-            {isLocked && (
-              <svg
-                className="w-3 h-3 shrink-0 text-slate-400"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-                aria-hidden="true"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth="2"
-                  d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"
-                />
-              </svg>
             )}
           </button>
         );
@@ -273,26 +278,97 @@ export const Header: React.FC<HeaderProps> = ({
   );
 
   return (
-    <header className="bg-white border-b border-slate-200 shadow-sm shrink-0 sticky top-0 z-30">
-      <div className={`h-1 w-full ${headerTheme.topBarClass}`} aria-hidden="true" />
-      <div className={`px-3 sm:px-4 md:px-6 min-h-[56px] xl:h-16 flex items-center justify-between gap-3 ${headerTheme.headerSurfaceTint}`}>
-        {/* Khối trái: Hamburger trên mobile + Biểu tượng actor + Tiêu đề cổng */}
+    <header className="bg-white/95 backdrop-blur border-b border-slate-200/85 shrink-0 sticky top-0 z-30">
+      {/* Đường nhấn mảnh nhận diện actor */}
+      <div className={`h-[2px] w-full ${headerTheme.topBarClass}`} aria-hidden="true" />
+
+      {/* Thanh chỉ báo DEMO MODE + bộ chuyển 4 actor + nút Thoát DEMO (CHỈ hiện ở Demo Mode) */}
+      {isTestMode && (
+        <div
+          role="region"
+          aria-label="Thanh điều khiển chế độ DEMO"
+          data-testid="demo-mode-banner"
+          className="bg-amber-50 border-b border-amber-200/90 px-3 sm:px-4 md:px-6 py-2"
+        >
+          <div className="max-w-[1440px] mx-auto flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-amber-500 text-white text-[10px] font-bold uppercase tracking-wider shrink-0">
+                <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" aria-hidden="true" />
+                DEMO MODE
+              </span>
+              <span className="hidden md:inline text-xs font-medium text-amber-900 truncate">
+                Môi trường thử nghiệm cục bộ ({loggedInCount}/4 vai trò)
+              </span>
+            </div>
+
+            <div className="hidden xl:flex items-center justify-center shrink-0">
+              {renderActorNavContent()}
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={loggingOut}
+                onClick={handleLogoutAll}
+                data-testid="exit-demo-button"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[32px] rounded-lg bg-white hover:bg-amber-100/80 text-amber-900 border border-amber-300 text-xs font-semibold transition disabled:opacity-60"
+              >
+                <svg className="w-3.5 h-3.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeWidth="2"
+                    d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"
+                  />
+                </svg>
+                <span>{loggingOut ? 'Đang thoát...' : 'Thoát DEMO'}</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Bộ chuyển 4 vai trò cho tablet/mobile (< xl) */}
+          <div className="xl:hidden mt-2 pt-2 border-t border-amber-200/70">
+            {renderActorNavContent(mobileNavRef)}
+          </div>
+
+          {demoNotice && (
+            <div
+              role="status"
+              data-testid="demo-actor-notice"
+              className="mt-2 max-w-[1440px] mx-auto px-3 py-1.5 rounded-lg bg-white border border-amber-300 text-amber-900 text-xs font-medium flex items-center justify-between gap-2"
+            >
+              <span>{demoNotice}</span>
+              <button
+                type="button"
+                onClick={() => setDemoNotice('')}
+                className="text-amber-700 hover:text-amber-950 font-bold text-xs px-1"
+                aria-label="Đóng thông báo"
+              >
+                Đóng
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Thanh topbar chính */}
+      <div className="px-3 sm:px-4 md:px-6 h-14 sm:h-16 flex items-center justify-between gap-3 max-w-[1440px] mx-auto">
         <div className="flex items-center gap-2.5 min-w-0">
           {variant === 'app' && onToggleMobile && (
             <button
               type="button"
               onClick={onToggleMobile}
-              className="lg:hidden p-2 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 border border-slate-200 transition min-h-[40px] min-w-[40px] flex items-center justify-center shrink-0"
+              className="lg:hidden p-2 rounded-xl text-slate-600 hover:text-slate-900 hover:bg-slate-100 border border-slate-200 transition min-h-[40px] min-w-[40px] flex items-center justify-center shrink-0"
               aria-label="Mở danh mục điều hướng"
             >
-              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 6h16M4 12h16M4 18h16" />
               </svg>
             </button>
           )}
           {variant === 'app' && topLeftActorRole && (
             <div
-              className={`w-9 h-9 rounded-lg text-white flex items-center justify-center shadow-sm shrink-0 ${topLeftIconBg[topLeftActorRole]}`}
+              className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${topLeftIconBg[topLeftActorRole]}`}
               title={`Vai trò đang đăng nhập: ${ACTOR_META[topLeftActorRole].name}`}
               aria-label={`Biểu tượng ${ACTOR_META[topLeftActorRole].name}`}
               data-actor-icon={topLeftActorRole}
@@ -301,18 +377,11 @@ export const Header: React.FC<HeaderProps> = ({
             </div>
           )}
           <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <h1 className="text-xs sm:text-sm md:text-[15px] font-bold text-slate-800 tracking-tight truncate">
-                <span className="sm:hidden">CHUNG CƯ</span>
-                <span className="hidden sm:inline">CỔNG THÔNG TIN CHUNG CƯ</span>
-              </h1>
-              {isTestMode && (
-                <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-extrabold uppercase tracking-wider bg-amber-100 text-amber-800 border border-amber-300 shrink-0">
-                  DEMO
-                </span>
-              )}
-            </div>
-            <p className="hidden sm:block text-[11px] text-slate-500 font-medium truncate">
+            <h1 className="text-xs sm:text-sm md:text-[15px] font-bold text-slate-900 tracking-tight truncate">
+              <span className="sm:hidden">CHUNG CƯ</span>
+              <span className="hidden sm:inline">CỔNG THÔNG TIN CHUNG CƯ</span>
+            </h1>
+            <p className="hidden sm:block text-[11px] text-slate-500 truncate">
               {displayRole === 'RESIDENT'
                 ? 'Cổng thông tin & tiện ích dành cho Cư dân'
                 : displayRole === 'STAFF' && activeUser?.department === 'TECHNICAL'
@@ -320,7 +389,7 @@ export const Header: React.FC<HeaderProps> = ({
                 : displayRole === 'ADMIN'
                 ? 'Cổng quản trị nhân sự, phân quyền & cấu hình hệ thống'
                 : displayRole === 'BQT'
-                ? 'Cổng giám sát Ban quản trị (chế độ chỉ đọc)'
+                ? 'Cổng giám sát Ban quản trị'
                 : displayRole === 'STAFF'
                 ? `Trung tâm điều hành · ${getRoleDisplayName('STAFF', activeUser?.department)}`
                 : 'Đăng nhập để làm việc'}
@@ -328,14 +397,8 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
         </div>
 
-        {/* Khối giữa (Desktop xl+): Chỉ hiện 4 nút chuyển đổi Actor khi ở chế độ DEMO */}
-        {isTestMode && (
-          <div className="hidden xl:flex items-center justify-center shrink-0">{renderActorNavContent()}</div>
-        )}
-
-        {/* Khối phải: Chuông thông báo + Nút Cài đặt (chỉ biểu tượng bánh răng) */}
         <div className="flex items-center gap-2 shrink-0">
-          {variant === 'app' && activeUser ? (
+          {variant === 'app' && activeUser && (
             <>
               <NotificationBell />
               <button
@@ -343,14 +406,14 @@ export const Header: React.FC<HeaderProps> = ({
                 onClick={handleOpenSettings}
                 title="Cài đặt"
                 aria-label="Cài đặt"
-                className="inline-flex items-center justify-center w-10 h-10 rounded-lg bg-white text-slate-600 border border-slate-200 hover:bg-slate-100 hover:text-slate-900 transition shadow-sm shrink-0"
+                className="inline-flex items-center justify-center w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-white text-slate-600 border border-slate-200 hover:bg-slate-50 hover:text-slate-900 transition shadow-[0_1px_2px_rgba(15,23,42,0.04)] shrink-0"
               >
                 <svg
-                  className="w-5 h-5"
+                  className="w-[18px] h-[18px]"
                   fill="none"
                   viewBox="0 0 24 24"
                   stroke="currentColor"
-                  strokeWidth="2"
+                  strokeWidth="1.9"
                   aria-hidden="true"
                 >
                   <path
@@ -362,24 +425,6 @@ export const Header: React.FC<HeaderProps> = ({
                 </svg>
               </button>
             </>
-          ) : (
-            isTestMode && (
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-medium text-slate-500 hidden sm:inline">
-                  Đã lưu: <b className="text-slate-800">{loggedInCount}/4</b> vai trò
-                </span>
-                {loggedInCount > 0 && (
-                  <button
-                    type="button"
-                    disabled={loggingOut}
-                    onClick={handleLogoutAll}
-                    className="inline-flex items-center text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 px-2.5 py-1.5 rounded-lg transition min-h-[36px] disabled:opacity-60"
-                  >
-                    Xóa hết ({loggedInCount})
-                  </button>
-                )}
-              </div>
-            )
           )}
         </div>
       </div>
@@ -392,13 +437,6 @@ export const Header: React.FC<HeaderProps> = ({
           className="px-4 py-2 bg-amber-50 border-t border-amber-200 text-amber-900 text-xs font-medium"
         >
           Tài khoản của bạn chưa được phân phòng ban (UNASSIGNED). Vui lòng liên hệ Quản trị viên để được gán bộ phận và cấp quyền làm việc.
-        </div>
-      )}
-
-      {/* Thanh điều hướng 4 Actor cho Tablet/Mobile (< xl), chỉ hiển thị ở chế độ DEMO */}
-      {isTestMode && (
-        <div className="xl:hidden px-3 sm:px-4 md:px-6 py-1.5 bg-slate-50/90 border-t border-slate-200">
-          {renderActorNavContent(mobileNavRef)}
         </div>
       )}
     </header>

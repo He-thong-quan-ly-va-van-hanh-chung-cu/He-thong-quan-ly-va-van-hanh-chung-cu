@@ -61,7 +61,12 @@ export interface AuthContextValue {
   enterDemoMode: (
     sessions: Partial<Record<AppRole, { token: string; user: StoredUser }>>,
     defaultActor?: AppRole
-  ) => { ok: boolean; error?: string };
+  ) => {
+    ok: boolean;
+    error?: string;
+    availableActors?: AppRole[];
+    missingActors?: AppRole[];
+  };
   switchActor: (
     targetActor: AppRole
   ) => { switched: boolean; hasSession: boolean; activeUser: StoredUser | null };
@@ -157,7 +162,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     (
       sessions: Partial<Record<AppRole, { token: string; user: StoredUser }>>,
       defaultActor: AppRole = 'STAFF'
-    ): { ok: boolean; error?: string } => {
+    ): {
+      ok: boolean;
+      error?: string;
+      availableActors?: AppRole[];
+      missingActors?: AppRole[];
+    } => {
       lastPathsRef.current = {};
       const res = activateDemoSessions(sessions, defaultActor);
       refreshSnapshot();
@@ -267,13 +277,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, []);
 
-  const getActorDestinationPath = useCallback((role: AppRole): string => {
-    const saved = lastPathsRef.current[role];
-    if (saved && isPathAllowedForRole(role, saved)) {
-      return saved;
-    }
-    return getRootRedirectPath(role);
-  }, []);
+  const getActorDestinationPath = useCallback(
+    (role: AppRole): string => {
+      const saved = lastPathsRef.current[role];
+      if (saved && isPathAllowedForRole(role, saved)) {
+        return saved;
+      }
+      const slotUser = snapshot.slots[role]?.user;
+      return getRootRedirectPath(role, slotUser?.department ?? null, slotUser?.permissions);
+    },
+    [snapshot.slots]
+  );
 
   const actorSlots: ActorSlotInfo[] = useMemo(() => {
     return WEB_PORTAL_ROLES.map((role) => {

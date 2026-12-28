@@ -35,9 +35,10 @@ export function isStrictSecretEnv(): boolean {
  * - test: bật mặc định trừ khi ENABLE_DEMO_MODE === 'false'.
  */
 export function isDemoModeAllowed(
-  nodeEnv: string | undefined = process.env.NODE_ENV,
-  enableDemoEnv: string | undefined = process.env.ENABLE_DEMO_MODE
+  ...args: [nodeEnv?: string | undefined, enableDemoEnv?: string | undefined]
 ): boolean {
+  const nodeEnv = args.length >= 1 ? args[0] : process.env.NODE_ENV;
+  const enableDemoEnv = args.length >= 2 ? args[1] : process.env.ENABLE_DEMO_MODE;
   const env = (nodeEnv || '').trim().toLowerCase();
   if (!env || env === 'production' || env === 'staging') {
     return false;

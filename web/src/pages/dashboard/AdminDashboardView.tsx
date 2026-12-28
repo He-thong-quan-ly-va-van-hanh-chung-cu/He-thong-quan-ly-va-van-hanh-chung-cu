@@ -154,30 +154,24 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       )}
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <Link
-          to="/admin/staff"
-          className="p-3 rounded-xl bg-white border border-slate-200 hover:border-rose-300 text-sm font-semibold text-slate-800 shadow-sm transition"
-        >
-          Nhân sự & Phòng ban →
-        </Link>
-        <Link
-          to="/admin/staff/permissions"
-          className="p-3 rounded-xl bg-white border border-slate-200 hover:border-rose-300 text-sm font-semibold text-slate-800 shadow-sm transition"
-        >
-          Phân quyền chi tiết →
-        </Link>
-        <Link
-          to="/admin/audit-logs"
-          className="p-3 rounded-xl bg-white border border-slate-200 hover:border-rose-300 text-sm font-semibold text-slate-800 shadow-sm transition"
-        >
-          Nhật ký kiểm toán →
-        </Link>
-        <Link
-          to="/admin/settings"
-          className="p-3 rounded-xl bg-white border border-slate-200 hover:border-rose-300 text-sm font-semibold text-slate-800 shadow-sm transition"
-        >
-          Cấu hình tòa nhà →
-        </Link>
+        {[
+          { to: '/admin/staff', label: 'Nhân sự & Phòng ban', desc: 'Quản lý cơ cấu bộ phận' },
+          { to: '/admin/staff/permissions', label: 'Phân quyền chi tiết', desc: 'Ma trận quyền RBAC' },
+          { to: '/admin/audit-logs', label: 'Nhật ký kiểm toán', desc: 'Theo dõi mọi thay đổi' },
+          { to: '/admin/settings', label: 'Cấu hình tòa nhà', desc: 'Ngưỡng duyệt & tham số' },
+        ].map((item) => (
+          <Link
+            key={item.to}
+            to={item.to}
+            className="group p-4 rounded-2xl bg-white border border-slate-200/85 hover:border-slate-300 hover:shadow-sm transition flex items-center justify-between gap-2"
+          >
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-slate-900 truncate">{item.label}</p>
+              <p className="text-[11px] text-slate-500 mt-0.5 truncate">{item.desc}</p>
+            </div>
+            <span className="text-slate-400 group-hover:text-slate-900 group-hover:translate-x-0.5 transition shrink-0" aria-hidden="true">→</span>
+          </Link>
+        ))}
       </div>
 
       {/* 4 khung thống kê: nhấn vào để hiển thị danh sách tài khoản ngay bên dưới */}
@@ -234,11 +228,11 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         onSubmit={handleCreateStaff}
       />
 
-      <Card className="border-t-4 border-t-indigo-500">
-        <CardHeader className="flex flex-row items-center justify-between pb-3 bg-indigo-50/35">
+      <Card>
+        <CardHeader className="flex flex-row items-center justify-between pb-3">
           <div>
             <CardTitle>Tài khoản tạo gần đây</CardTitle>
-            <p className="text-xs text-slate-500">5 tài khoản mới nhất trên toàn hệ thống</p>
+            <p className="text-xs text-slate-500 mt-0.5">5 tài khoản mới nhất trên toàn hệ thống</p>
           </div>
         </CardHeader>
         <CardContent className="p-0">

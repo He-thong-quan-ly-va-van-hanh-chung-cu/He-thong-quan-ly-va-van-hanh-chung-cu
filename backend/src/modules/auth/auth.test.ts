@@ -867,6 +867,78 @@ async function runAllTests() {
       verifiedAdmin.role === Role.ADMIN && verifiedAdmin.username === 'ad111',
       'POST /demo-sessions: JWT ADMIN ký hợp lệ và đúng payload'
     );
+    assert(
+      Array.isArray(demoOkRes.body?.data?.missingActors) &&
+        demoOkRes.body.data.missingActors.includes('BQT'),
+      'POST /demo-sessions: Khi thiếu BQT vẫn 200 và báo rõ missingActors gồm BQT'
+    );
+
+    // Development nhưng ENABLE_DEMO_MODE=false -> vẫn chặn 403 (fail-closed)
+    process.env.NODE_ENV = 'development';
+    process.env.ENABLE_DEMO_MODE = 'false';
+    const devDisabledRes = await invokeAuthRouter({
+      method: 'POST',
+      url: '/demo-sessions',
+    });
+    assert(
+      devDisabledRes.statusCode === 403,
+      'POST /demo-sessions: Chặn 403 khi NODE_ENV=development nhưng ENABLE_DEMO_MODE=false'
+    );
+
+    // Development + ENABLE_DEMO_MODE=true với đủ 5 tài khoản gồm BQT -> 200 + JWT hợp lệ cho BQT và STAFF alias
+    process.env.ENABLE_DEMO_MODE = 'true';
+    const origSessionCreateFull = (prisma as any).userSession?.create;
+    if ((prisma as any).userSession) {
+      (prisma as any).userSession.create = async () => ({ id: 2 });
+    }
+    (prisma.user as any).findFirst = async (args: any) => {
+      const role = args?.where?.role as Role;
+      const department = args?.where?.department as StaffDepartment | undefined;
+      const username = args?.where?.username;
+      const list = [
+        { id: 901, username: 'ad111', fullName: 'Admin Demo', role: Role.ADMIN, department: null, roomId: null, isApproved: true, isActive: true, mustChangePassword: false, tokenVersion: 0, room: null },
+        { id: 902, username: 'bql111', fullName: 'BQL Demo', role: Role.STAFF, department: StaffDepartment.RECEPTION, roomId: null, isApproved: true, isActive: true, mustChangePassword: false, tokenVersion: 0, room: null },
+        { id: 903, username: 'bkt111', fullName: 'Tech Demo', role: Role.STAFF, department: StaffDepartment.TECHNICAL, roomId: null, isApproved: true, isActive: true, mustChangePassword: false, tokenVersion: 0, room: null },
+        { id: 905, username: 'bqt111', fullName: 'BQT Demo', role: Role.BQT, department: null, roomId: null, isApproved: true, isActive: true, mustChangePassword: false, tokenVersion: 0, room: null },
+        { id: 904, username: 'cd111', fullName: 'Resident Demo', role: Role.RESIDENT, department: null, roomId: 1, isApproved: true, isActive: true, mustChangePassword: false, tokenVersion: 0, room: { roomNumber: '101' } },
+      ];
+      return (
+        list.find(
+          (u) =>
+            u.role === role &&
+            (!department || u.department === department) &&
+            (!username || u.username === username)
+        ) || null
+      );
+    };
+
+    const demoFullRes = await invokeAuthRouter({
+      method: 'POST',
+      url: '/demo-sessions',
+    });
+    if ((prisma as any).userSession && origSessionCreateFull) {
+      (prisma as any).userSession.create = origSessionCreateFull;
+    }
+    const fullSessions = demoFullRes.body?.data?.sessions;
+    assert(
+      demoFullRes.statusCode === 200 &&
+        Array.isArray(demoFullRes.body?.data?.missingActors) &&
+        demoFullRes.body.data.missingActors.length === 0 &&
+        Boolean(
+          fullSessions?.ADMIN?.token &&
+            fullSessions?.RECEPTION?.token &&
+            fullSessions?.STAFF?.token &&
+            fullSessions?.TECHNICAL?.token &&
+            fullSessions?.BQT?.token &&
+            fullSessions?.RESIDENT?.token
+        ),
+      'POST /demo-sessions: Development + ENABLE_DEMO_MODE=true cấp đủ JWT gồm BQT và STAFF alias'
+    );
+    const verifiedBqt = jwt.verify(fullSessions.BQT.token, getJwtSecret()) as any;
+    assert(
+      verifiedBqt.role === Role.BQT && verifiedBqt.username === 'bqt111',
+      'POST /demo-sessions: JWT BQT ký hợp lệ và đúng role BQT'
+    );
   } finally {
     process.env.NODE_ENV = prevNodeEnv;
     if (prevEnableDemo === undefined) {

@@ -74,12 +74,17 @@ export const OperationalDashboardPanels: React.FC<OperationalDashboardPanelsProp
 
   return (
     <Card>
-      <div className="p-4 space-y-3">
-        <div className="text-sm font-bold text-slate-800">
-          Tổng quan ca trực, checklist & an ninh ({department})
+      <div className="p-5 space-y-4">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-semibold text-slate-900">
+              Tổng quan ca trực, checklist & an ninh
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5">Phòng ban: {department}</p>
+          </div>
         </div>
         {error && <AlertBanner type="warning" message={error} />}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
           <StatCard title="Khách đang trong tòa" value={visitorsInside} colorScheme="amber" />
           <StatCard title="Khách dự kiến đến" value={visitorsExpected} colorScheme="sky" />
           <StatCard title="Ca trực đang theo dõi" value={shiftsCount} colorScheme="indigo" />

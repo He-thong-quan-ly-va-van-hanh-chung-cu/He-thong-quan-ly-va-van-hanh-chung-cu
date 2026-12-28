@@ -119,7 +119,7 @@ export const BqtOversightPage: React.FC<BqtOversightPageProps> = ({ embedded = f
           <div className="flex flex-wrap gap-2">
             <Link
               to="/reports"
-              className="inline-flex items-center justify-center min-h-[40px] px-4 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-sm font-semibold shadow-sm transition"
+              className="inline-flex items-center justify-center min-h-[40px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold shadow-sm transition"
             >
               Mở Trung tâm báo cáo
             </Link>

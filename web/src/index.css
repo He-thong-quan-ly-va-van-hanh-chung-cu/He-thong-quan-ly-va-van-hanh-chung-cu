@@ -7,13 +7,16 @@
    =================================================== */
 
 :root {
+  --bg-canvas: #f8fafc;
   --bg-surface: #ffffff;
   --bg-muted: #f8fafc;
+  --bg-subtle: #f1f5f9;
   --border-color: #e2e8f0;
+  --border-subtle: #edf2f7;
   --text-primary: #0f172a;
   --text-secondary: #475569;
 
-  /* Extended semantic tokens (Prompt 9/10) */
+  /* Unified SaaS Semantic Tokens */
   --color-primary: #2563eb;
   --primary-color: #2563eb;
   --color-primary-hover: #1d4ed8;
@@ -31,9 +34,9 @@
   --radius-sm: 0.5rem;
   --radius-md: 0.75rem;
   --radius-lg: 1rem;
-  --shadow-card: 0 1px 2px 0 rgb(15 23 42 / 0.05);
-  --shadow-elevated: 0 10px 25px -5px rgb(15 23 42 / 0.1);
-  --focus-ring: 0 0 0 3px rgb(37 99 235 / 0.2);
+  --shadow-card: 0 1px 2px 0 rgb(15 23 42 / 0.04), 0 1px 3px 0 rgb(15 23 42 / 0.03);
+  --shadow-elevated: 0 12px 28px -8px rgb(15 23 42 / 0.12), 0 4px 10px -4px rgb(15 23 42 / 0.06);
+  --focus-ring: 0 0 0 3px rgb(37 99 235 / 0.18);
 }
 
 *, *::before, *::after {
@@ -47,7 +50,7 @@ html, body {
   font-family: 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  background-color: var(--bg-muted);
+  background-color: var(--bg-canvas);
   color: var(--text-primary);
 }
 
@@ -58,6 +61,25 @@ input, button, select, textarea {
 :focus-visible {
   outline: 2px solid var(--color-primary);
   outline-offset: 2px;
+}
+
+/* Subtle refined scrollbars for SaaS workspace */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgb(148 163 184 / 0.45);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgb(100 116 139 / 0.6);
 }
 
 @media (max-width: 767px) {

@@ -23,7 +23,7 @@ export const Button: React.FC<ButtonProps> = ({
   ...props
 }) => {
   const baseClasses =
-    'inline-flex items-center justify-center font-semibold rounded-lg transition-all focus:outline-none focus:ring-2 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed select-none';
+    'inline-flex items-center justify-center font-semibold rounded-xl transition-all focus:outline-none focus:ring-2 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed select-none';
 
   // Kích thước chuẩn tương tác WCAG: md >= 44px (h-11)
   const sizeClasses: Record<ButtonSize, string> = {
@@ -34,15 +34,15 @@ export const Button: React.FC<ButtonProps> = ({
 
   const variantClasses: Record<ButtonVariant, string> = {
     primary:
-      'bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm focus:ring-indigo-500 border border-transparent active:bg-indigo-800',
+      'bg-slate-900 hover:bg-slate-800 text-white shadow-sm focus:ring-slate-700 border border-transparent active:bg-slate-950',
     secondary:
-      'bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 focus:ring-slate-400 active:bg-slate-300',
+      'bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 shadow-[0_1px_2px_rgba(15,23,42,0.04)] focus:ring-slate-400 active:bg-slate-100',
     success:
       'bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm focus:ring-emerald-500 border border-transparent active:bg-emerald-800',
     danger:
       'bg-rose-600 hover:bg-rose-700 text-white shadow-sm focus:ring-rose-500 border border-transparent active:bg-rose-800',
     outline:
-      'bg-transparent hover:bg-slate-50 text-slate-700 border border-slate-300 focus:ring-indigo-500 active:bg-slate-100',
+      'bg-transparent hover:bg-slate-50 text-slate-700 border border-slate-300 focus:ring-blue-500 active:bg-slate-100',
     ghost:
       'bg-transparent hover:bg-slate-100 text-slate-600 hover:text-slate-900 border border-transparent active:bg-slate-200',
   };
