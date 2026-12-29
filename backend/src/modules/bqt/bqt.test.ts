@@ -75,7 +75,11 @@ async function run() {
     };
     const db: any = {
       $queryRaw: async () => [{ id: 50 }],
-      $transaction: async (cb: any) => cb(db),
+      $transaction: async (cb: any) => {
+        const txClient: any = { ...db };
+        delete txClient.$transaction;
+        return cb(txClient);
+      },
       buildingConfig: {
         findUnique: async () => ({ approvalThresholds: { expenseAdminMax: 5000000, requireBqtAbove: 20000000 } }),
       },
@@ -153,7 +157,11 @@ async function run() {
     const audits: any[] = [];
     const db: any = {
       $queryRaw: async () => [{ id: 1 }],
-      $transaction: async (cb: any) => cb(db),
+      $transaction: async (cb: any) => {
+        const txClient: any = { ...db };
+        delete txClient.$transaction;
+        return cb(txClient);
+      },
       buildingConfig: {
         findUnique: async () => ({ approvalThresholds: { expenseAdminMax: 50000000, requireBqtAbove: 50000000 } }),
       },
@@ -268,7 +276,11 @@ async function run() {
     };
     const db: any = {
       $queryRaw: async () => [{ id: 70 }],
-      $transaction: async (cb: any) => cb(db),
+      $transaction: async (cb: any) => {
+        const txClient: any = { ...db };
+        delete txClient.$transaction;
+        return cb(txClient);
+      },
       buildingConfig: {
         findUnique: async () => ({ approvalThresholds: { expenseAdminMax: 0, requireBqtAbove: 20000000 } }),
       },
@@ -317,7 +329,11 @@ async function run() {
       const audits: any[] = [];
       const db: any = {
         $queryRaw: async () => [{ id: 80 }],
-        $transaction: async (cb: any) => cb(db),
+        $transaction: async (cb: any) => {
+        const txClient: any = { ...db };
+        delete txClient.$transaction;
+        return cb(txClient);
+      },
         buildingConfig: { findUnique: async () => ({ approvalThresholds }) },
         accountingPeriod: { findUnique: async () => null },
         budget: { findMany: async () => [] },

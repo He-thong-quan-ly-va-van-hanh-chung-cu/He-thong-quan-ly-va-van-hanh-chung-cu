@@ -1,8 +1,12 @@
 // =========================================================================
 // DỊCH VỤ PHÊ DUYỆT PHIẾU CHI DÙNG CHUNG (MAKER-CHECKER + BQT THRESHOLD)
-// Prompt 9/10:
+// THỨ TỰ KHÓA TOÀN CỤC (GLOBAL LOCK ORDERING — CHỐNG DEADLOCK):
+//   Level 1: AccountingPeriod advisory lock (namespace 20260402, sorted asc)
+//   Level 2: BudgetScope advisory lock (namespace 20260401, fiscalYear + normalized category)
+//   Level 3: Row locks (Budget FOR UPDATE / ExpenseVoucher FOR UPDATE)
+//
 //   - Nguồn xử lý duy nhất cho cả /api/finance/expenses/:id/* và /api/bqt/approvals/expenses/:id/*
-//   - Khóa dòng SELECT ... FOR UPDATE trong transaction (chống double-approve concurrency)
+//   - Sau khi lấy đủ khóa, bắt buộc đọc lại bản ghi và xác minh scope không đổi
 //   - Ngưỡng lấy hoàn toàn từ BuildingConfig.approvalThresholds phía server (bỏ qua input client)
 //   - Phát thông báo realtime đúng audience sau khi commit
 // =========================================================================
@@ -42,19 +46,32 @@ export async function lockExpenseRow(tx: any, id: number): Promise<void> {
   }
 }
 
+export const BUDGET_SCOPE_LOCK_NAMESPACE = 20260401;
+
 // Deterministic advisory transaction lock keyed by (fiscalYear, category).
-// Using namespace 20260401 avoids colliding with Ticket/Invoice advisory locks.
-// Ensures concurrent approvals under the same ANNUAL budget across different months
+// Using namespace 20260401 avoids colliding with AccountingPeriod (20260402) or Ticket/Invoice advisory locks.
+// Ensures concurrent approvals/voids under the same ANNUAL budget across different months
 // AND monthly budgets in the same category/year serialize cleanly without deadlock.
 export async function lockBudgetScopeTx(tx: any, fiscalYear: number, category: string): Promise<void> {
+  if (typeof tx?.$transaction === 'function') {
+    throw new Error(
+      `BUDGET_LOCK_REQUIRED: Phải khóa phạm vi ngân sách ${fiscalYear}:${normalizeBudgetCategory(category)} bên trong PostgreSQL transaction.`
+    );
+  }
   if (typeof tx.$queryRaw === 'function') {
     const scopeKey = `${fiscalYear}:${normalizeBudgetCategory(category).toLowerCase()}`;
     await tx.$queryRaw<Array<{ locked: number }>>`
       SELECT 1 AS locked
       FROM (
-        SELECT pg_advisory_xact_lock(20260401, hashtext(${scopeKey}))
+        SELECT pg_advisory_xact_lock(${BUDGET_SCOPE_LOCK_NAMESPACE}::int, hashtext(${scopeKey}))
       ) AS advisory_lock
     `;
+    return;
+  }
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error(
+      `BUDGET_LOCK_REQUIRED: Không thể thiết lập transaction lock cho phạm vi ngân sách ${fiscalYear}:${normalizeBudgetCategory(category)} trong môi trường production.`
+    );
   }
 }
 
@@ -73,10 +90,21 @@ export async function submitExpenseVoucher(
   prisma: any = defaultPrisma
 ) {
   const outcome = await prisma.$transaction(async (tx: any) => {
+    const initial = await tx.expenseVoucher.findUnique({
+      where: { id },
+      select: { id: true, period: true },
+    });
+    if (!initial) throw new Error('NOT_FOUND: Không tìm thấy phiếu chi.');
+
+    // Level 1 -> Level 3
+    await assertPeriodOpen(initial.period, tx);
     await lockExpenseRow(tx, id);
+
     const existing = await tx.expenseVoucher.findUnique({ where: { id } });
     if (!existing) throw new Error('NOT_FOUND: Không tìm thấy phiếu chi.');
-    await assertPeriodOpen(existing.period, tx);
+    if (existing.period !== initial.period) {
+      throw new Error('SCOPE_CHANGED: Kỳ kế toán phiếu chi vừa thay đổi đồng thời. Vui lòng tải lại và thử lại.');
+    }
     if (existing.status !== ExpenseVoucherStatus.DRAFT) {
       throw new Error(`INVALID_STATE: Chỉ phiếu chi DRAFT mới được trình duyệt (Hiện tại: ${existing.status}).`);
     }
@@ -142,13 +170,42 @@ export async function approveExpenseVoucher(
   prisma: any = defaultPrisma,
   overBudgetReason: string | null = null,
   allowUnbudgeted: boolean = false,
-  unbudgetedReason: string | null = null
+  unbudgetedReason: string | null = null,
+  hooks?: { onBudgetScopeLocked?: (tx: any) => Promise<void> }
 ) {
   const updated = await prisma.$transaction(async (tx: any) => {
+    // Đọc metadata ban đầu để xác định đúng thứ tự khóa toàn cục:
+    // Level 1 (AccountingPeriod) -> Level 2 (BudgetScope) -> Level 3 (ExpenseVoucher / Budget row locks)
+    const initial = await tx.expenseVoucher.findUnique({
+      where: { id },
+      select: { id: true, period: true, category: true, status: true },
+    });
+    if (!initial) throw new Error('NOT_FOUND: Không tìm thấy phiếu chi.');
+
+    const initialFiscalYear = Number(initial.period.slice(0, 4));
+    const initialNormalizedCategory = normalizeBudgetCategory(initial.category);
+
+    // Level 1: AccountingPeriod advisory lock
+    await assertPeriodOpen(initial.period, tx);
+    // Level 2: BudgetScope advisory lock (fiscalYear + normalized category)
+    await lockBudgetScopeTx(tx, initialFiscalYear, initialNormalizedCategory);
+    if (hooks?.onBudgetScopeLocked) {
+      await hooks.onBudgetScopeLocked(tx);
+    }
+    // Level 3: ExpenseVoucher row lock
     await lockExpenseRow(tx, id);
+
+    // Bắt buộc đọc lại đầy đủ phiếu chi sau khi giữ đủ khóa và xác minh scope không bị đổi đồng thời
     const existing = await tx.expenseVoucher.findUnique({ where: { id } });
     if (!existing) throw new Error('NOT_FOUND: Không tìm thấy phiếu chi.');
-    await assertPeriodOpen(existing.period, tx);
+
+    const fiscalYear = Number(existing.period.slice(0, 4));
+    const normalizedCategory = normalizeBudgetCategory(existing.category);
+    if (existing.period !== initial.period || normalizedCategory !== initialNormalizedCategory) {
+      throw new Error(
+        'SCOPE_CHANGED: Thông tin kỳ hoặc danh mục phiếu chi vừa thay đổi đồng thời. Vui lòng tải lại và thử lại.'
+      );
+    }
 
     if (
       existing.status !== ExpenseVoucherStatus.PENDING_APPROVAL &&
@@ -174,11 +231,6 @@ export async function approveExpenseVoucher(
       entityLabel: `phiếu chi ${existing.voucherNumber}`,
       dbClient: tx,
     });
-
-    // Khóa phạm vi ngân sách (fiscalYear + normalized category) TRƯỚC khi đọc budget và aggregate số liệu
-    const fiscalYear = Number(existing.period.slice(0, 4));
-    const normalizedCategory = normalizeBudgetCategory(existing.category);
-    await lockBudgetScopeTx(tx, fiscalYear, normalizedCategory);
 
     // Monthly budget APPROVED ưu tiên; nếu không có mới dùng ANNUAL budget APPROVED (canonical matching)
     const budget =
@@ -395,10 +447,21 @@ export async function rejectExpenseVoucher(
   }
 
   const updated = await prisma.$transaction(async (tx: any) => {
+    const initial = await tx.expenseVoucher.findUnique({
+      where: { id },
+      select: { id: true, period: true },
+    });
+    if (!initial) throw new Error('NOT_FOUND: Không tìm thấy phiếu chi.');
+
+    // Level 1 -> Level 3
+    await assertPeriodOpen(initial.period, tx);
     await lockExpenseRow(tx, id);
+
     const existing = await tx.expenseVoucher.findUnique({ where: { id } });
     if (!existing) throw new Error('NOT_FOUND: Không tìm thấy phiếu chi.');
-    await assertPeriodOpen(existing.period, tx);
+    if (existing.period !== initial.period) {
+      throw new Error('SCOPE_CHANGED: Kỳ kế toán phiếu chi vừa thay đổi đồng thời. Vui lòng tải lại và thử lại.');
+    }
 
     if (
       existing.status !== ExpenseVoucherStatus.PENDING_APPROVAL &&
@@ -478,10 +541,21 @@ export async function payExpenseVoucher(
   prisma: any = defaultPrisma
 ) {
   return prisma.$transaction(async (tx: any) => {
+    const initial = await tx.expenseVoucher.findUnique({
+      where: { id },
+      select: { id: true, period: true },
+    });
+    if (!initial) throw new Error('NOT_FOUND: Không tìm thấy phiếu chi.');
+
+    // Level 1 -> Level 3
+    await assertPeriodOpen(initial.period, tx);
     await lockExpenseRow(tx, id);
+
     const existing = await tx.expenseVoucher.findUnique({ where: { id } });
     if (!existing) throw new Error('NOT_FOUND: Không tìm thấy phiếu chi.');
-    await assertPeriodOpen(existing.period, tx);
+    if (existing.period !== initial.period) {
+      throw new Error('SCOPE_CHANGED: Kỳ kế toán phiếu chi vừa thay đổi đồng thời. Vui lòng tải lại và thử lại.');
+    }
 
     if (existing.status !== ExpenseVoucherStatus.APPROVED) {
       throw new Error(
@@ -526,7 +600,8 @@ export async function voidExpenseVoucher(
   _user: NonNullable<Express.Request['user']>,
   reason: string,
   auditCtx: Record<string, any>,
-  prisma: any = defaultPrisma
+  prisma: any = defaultPrisma,
+  hooks?: { onBudgetScopeLocked?: (tx: any) => Promise<void> }
 ) {
   const cleanReason = String(reason || '').trim();
   if (cleanReason.length < 3 || cleanReason.length > 500) {
@@ -534,10 +609,52 @@ export async function voidExpenseVoucher(
   }
 
   return prisma.$transaction(async (tx: any) => {
+    // Đọc metadata ban đầu để xác định thứ tự khóa toàn cục:
+    // Level 1 (AccountingPeriod) -> Level 2 (BudgetScope) -> Level 3 (ExpenseVoucher FOR UPDATE)
+    const initial = await tx.expenseVoucher.findUnique({
+      where: { id },
+      select: { id: true, period: true, category: true, status: true },
+    });
+    if (!initial) throw new Error('NOT_FOUND: Không tìm thấy phiếu chi.');
+
+    const initialFiscalYear = Number(initial.period.slice(0, 4));
+    const initialNormalizedCategory = normalizeBudgetCategory(initial.category);
+
+    // Level 1: AccountingPeriod advisory lock
+    await assertPeriodOpen(initial.period, tx);
+
+    // Level 2: BudgetScope advisory lock khi phiếu chi đang APPROVED hoặc có thể đồng thời chuyển sang APPROVED
+    const shouldLockBudgetScope =
+      initial.status === ExpenseVoucherStatus.APPROVED ||
+      initial.status === ExpenseVoucherStatus.PENDING_APPROVAL ||
+      initial.status === ExpenseVoucherStatus.PENDING_BQT_APPROVAL;
+    if (shouldLockBudgetScope) {
+      await lockBudgetScopeTx(tx, initialFiscalYear, initialNormalizedCategory);
+      if (hooks?.onBudgetScopeLocked) {
+        await hooks.onBudgetScopeLocked(tx);
+      }
+    }
+
+    // Level 3: ExpenseVoucher row lock
     await lockExpenseRow(tx, id);
+
+    // Đọc lại đầy đủ phiếu chi sau khi đã giữ toàn bộ khóa
     const existing = await tx.expenseVoucher.findUnique({ where: { id } });
     if (!existing) throw new Error('NOT_FOUND: Không tìm thấy phiếu chi.');
-    await assertPeriodOpen(existing.period, tx);
+
+    const currentNormalizedCategory = normalizeBudgetCategory(existing.category);
+    if (existing.period !== initial.period || currentNormalizedCategory !== initialNormalizedCategory) {
+      throw new Error(
+        'SCOPE_CHANGED: Thông tin kỳ hoặc danh mục phiếu chi vừa thay đổi đồng thời. Vui lòng tải lại và thử lại.'
+      );
+    }
+
+    // Không bao giờ cho phép void phiếu chi APPROVED mà chưa giữ BudgetScope lock
+    if (!shouldLockBudgetScope && existing.status === ExpenseVoucherStatus.APPROVED) {
+      throw new Error(
+        'SCOPE_CHANGED: Trạng thái phiếu chi vừa chuyển sang APPROVED đồng thời. Vui lòng tải lại và thử lại.'
+      );
+    }
 
     if (!VOIDABLE_EXPENSE_STATUSES.has(existing.status)) {
       throw new Error(`INVALID_STATE: Không thể hủy phiếu chi ở trạng thái ${existing.status}.`);
@@ -557,7 +674,11 @@ export async function voidExpenseVoucher(
         severity: AuditSeverity.CRITICAL,
         reason: cleanReason,
         beforeData: { status: existing.status },
-        afterData: { status: row.status },
+        afterData: {
+          status: row.status,
+          normalizedCategory: currentNormalizedCategory,
+          budgetScopeLocked: shouldLockBudgetScope,
+        },
       },
       tx
     );

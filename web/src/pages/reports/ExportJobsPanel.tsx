@@ -31,6 +31,8 @@ export interface ExportJobItem {
   fileName?: string | null;
   expiresAt?: string | null;
   createdAt: string;
+  requestedAt?: string | null;
+  snapshotAt?: string | null;
   completedAt?: string | null;
   errorMessage?: string | null;
   requestedById?: number;
@@ -139,7 +141,8 @@ export const ExportJobsPanel: React.FC<ExportJobsPanelProps> = ({ refreshToken =
                     <th className="py-2.5 px-3">Định dạng</th>
                     <th className="py-2.5 px-3 text-right">Số dòng</th>
                     <th className="py-2.5 px-3">Trạng thái</th>
-                    <th className="py-2.5 px-3">Thời gian tạo</th>
+                    <th className="py-2.5 px-3">Thời điểm yêu cầu</th>
+                    <th className="py-2.5 px-3">Chốt dữ liệu</th>
                     <th className="py-2.5 px-3">Hết hạn</th>
                     <th className="py-2.5 px-3 text-right">Thao tác</th>
                   </tr>
@@ -169,7 +172,14 @@ export const ExportJobsPanel: React.FC<ExportJobsPanelProps> = ({ refreshToken =
                           )}
                         </td>
                         <td className="py-2.5 px-3 text-xs text-slate-500">
-                          {formatResidentDateTime(job.createdAt)}
+                          {formatResidentDateTime(job.requestedAt || job.createdAt)}
+                        </td>
+                        <td className="py-2.5 px-3 text-xs text-slate-500">
+                          {job.status === 'COMPLETED' && job.snapshotAt
+                            ? formatResidentDateTime(job.snapshotAt)
+                            : job.status === 'FAILED'
+                              ? '—'
+                              : 'Chờ worker chốt'}
                         </td>
                         <td className="py-2.5 px-3 text-xs text-slate-500">
                           {job.expiresAt ? formatResidentDateTime(job.expiresAt) : '—'}
@@ -216,7 +226,14 @@ export const ExportJobsPanel: React.FC<ExportJobsPanelProps> = ({ refreshToken =
                       <span>{job.reportType}</span>
                       <span>· {job.rowCount ?? '—'} dòng</span>
                     </div>
-                    <p className="text-[11px] text-slate-500">Tạo lúc: {formatResidentDateTime(job.createdAt)}</p>
+                    <p className="text-[11px] text-slate-500">
+                      Yêu cầu: {formatResidentDateTime(job.requestedAt || job.createdAt)}
+                      {job.status === 'COMPLETED' && job.snapshotAt
+                        ? ` · Chốt dữ liệu: ${formatResidentDateTime(job.snapshotAt)}`
+                        : job.status !== 'FAILED'
+                          ? ' · Chốt dữ liệu: chờ xử lý'
+                          : ''}
+                    </p>
                     {job.status === 'FAILED' && job.errorMessage && (
                       <p className="text-[11px] text-rose-600 bg-rose-50 border border-rose-200 rounded-lg px-2.5 py-1.5 break-words">
                         {job.errorMessage}

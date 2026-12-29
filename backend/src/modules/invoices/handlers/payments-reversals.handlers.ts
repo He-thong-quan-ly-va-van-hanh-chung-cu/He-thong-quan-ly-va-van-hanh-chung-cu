@@ -46,6 +46,7 @@ export async function createPaymentReversalHandler(req: Request, res: Response) 
 
     const auditCtx = buildAuditContextFromRequest(req);
     const created = await prisma.$transaction(async (tx) => {
+      await assertPeriodOpen(dateToPeriod(new Date()), tx);
       await tx.$queryRaw`SELECT "id" FROM "Invoice" WHERE "id" = ${invoiceId} FOR UPDATE`;
       await tx.$queryRaw`SELECT "id" FROM "Payment" WHERE "id" = ${paymentId} AND "invoiceId" = ${invoiceId} FOR UPDATE`;
 
@@ -68,8 +69,6 @@ export async function createPaymentReversalHandler(req: Request, res: Response) 
       if (!payment) {
         throw new Error('NOT_FOUND: Không tìm thấy giao dịch thanh toán thuộc hóa đơn này.');
       }
-
-      await assertPeriodOpen(dateToPeriod(new Date()), tx);
 
       const alreadyReserved = payment.reversals.reduce(
         (sum: Prisma.Decimal, r: any) => sum.plus(new Prisma.Decimal(r.amount)),
@@ -142,6 +141,7 @@ export async function approvePaymentReversalHandler(req: Request, res: Response)
 
     const auditCtx = buildAuditContextFromRequest(req);
     const result = await prisma.$transaction(async (tx) => {
+      await assertPeriodOpen(dateToPeriod(new Date()), tx);
       await tx.$queryRaw`SELECT "id" FROM "Invoice" WHERE "id" = ${invoiceId} FOR UPDATE`;
       await tx.$queryRaw`SELECT "id" FROM "Payment" WHERE "id" = ${paymentId} AND "invoiceId" = ${invoiceId} FOR UPDATE`;
       await tx.$queryRaw`SELECT "id" FROM "PaymentReversal" WHERE "id" = ${revId} AND "paymentId" = ${paymentId} FOR UPDATE`;
@@ -168,7 +168,6 @@ export async function approvePaymentReversalHandler(req: Request, res: Response)
       });
       if (!payment) throw new Error('NOT_FOUND: Không tìm thấy giao dịch gốc.');
 
-      await assertPeriodOpen(dateToPeriod(new Date()), tx);
       await assertMakerChecker({
         createdById: rev.createdById,
         approverUser: req.user!,

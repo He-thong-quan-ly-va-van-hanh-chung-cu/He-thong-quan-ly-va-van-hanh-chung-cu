@@ -72,7 +72,11 @@ function makeMockDb(opts: MockOpts) {
   let findCallCount = 0;
 
   const db: any = {
-    $transaction: async (cb: any) => cb(db),
+    $transaction: async (cb: any) => {
+      const txClient: any = { ...db };
+      delete txClient.$transaction;
+      return cb(txClient);
+    },
     $queryRaw: async (strings: TemplateStringsArray | Prisma.Sql) => {
       const sql = Array.isArray(strings)
         ? strings.join(' ')
@@ -297,7 +301,11 @@ async function run() {
   await test('Annual budget excludes ONLY APPROVED monthly budgets (ignores DRAFT/PENDING/REJECTED) & normalizes category', async () => {
     let lastWhere: any = null;
     const db: any = {
-      $transaction: async (cb: any) => cb(db),
+      $transaction: async (cb: any) => {
+        const txClient: any = { ...db };
+        delete txClient.$transaction;
+        return cb(txClient);
+      },
       $queryRaw: async () => [{ locked: 1 }],
       budget: {
         findUnique: async ({ select }: any) =>

@@ -25,7 +25,7 @@ import { sanitizeForLog } from '../../common/middleware/error-handler';
 import { parsePositiveInt } from '../../common/utils/validation';
 import { buildAuditContextFromRequest, writeAuditLog } from '../audit/audit.service';
 import {
-  assertPeriodOpen,
+  assertPeriodsOpen,
   dateToPeriod,
   defaultDateForPeriod,
   isValidPeriod,
@@ -214,11 +214,8 @@ router.post('/', requirePermissions('expenses.create'), async (req: Request, res
 
     const auditCtx = buildAuditContextFromRequest(req);
     const created = await prisma.$transaction(async (tx) => {
-      // Luôn kiểm tra cả kỳ phát sinh (expenseDate) lẫn kỳ hạch toán (period) — không được né kỳ LOCKED/CLOSED
-      if (derivedExpensePeriod !== period) {
-        await assertPeriodOpen(derivedExpensePeriod, tx);
-      }
-      await assertPeriodOpen(period, tx);
+      // Luôn khóa và kiểm tra cả kỳ phát sinh (expenseDate) lẫn kỳ hạch toán (period) theo thứ tự tăng dần để chống deadlock
+      await assertPeriodsOpen([derivedExpensePeriod, period], tx);
       const voucherNumber = requestedVoucherNumber || generateVoucherNumber(period);
       const dup = await tx.expenseVoucher.findUnique({ where: { voucherNumber }, select: { id: true } });
       if (dup) throw new Error(`DUPLICATE: Số phiếu chi ${voucherNumber} đã tồn tại.`);
@@ -332,23 +329,23 @@ router.put('/:id', requirePermissions('expenses.create'), async (req: Request, r
 
     const auditCtx = buildAuditContextFromRequest(req);
     const updated = await prisma.$transaction(async (tx) => {
-      await lockExpenseRow(tx, id);
-      const existing = await tx.expenseVoucher.findUnique({ where: { id } });
-      if (!existing) throw new Error('NOT_FOUND: Không tìm thấy phiếu chi.');
-      await assertPeriodOpen(existing.period, tx);
-      if (existing.status !== ExpenseVoucherStatus.DRAFT) {
-        throw new Error(`INVALID_STATE: Chỉ được sửa phiếu chi ở trạng thái DRAFT (Hiện tại: ${existing.status}).`);
-      }
+      const initial = await tx.expenseVoucher.findUnique({
+        where: { id },
+        select: { id: true, period: true, expenseDate: true, status: true },
+      });
+      if (!initial) throw new Error('NOT_FOUND: Không tìm thấy phiếu chi.');
 
       const buildingTz = await resolveBuildingTimezone(tx);
       const data: Prisma.ExpenseVoucherUpdateInput = {};
-      let nextExpenseDate = existing.expenseDate;
-      let nextPeriod = existing.period;
+      let nextExpenseDate = initial.expenseDate;
+      let nextPeriod = initial.period;
       let isCrossPeriodUpdate = false;
       let crossPeriodReason = '';
-      let derivedNextPeriod = dateToPeriod(existing.expenseDate, buildingTz);
+      let derivedNextPeriod = dateToPeriod(initial.expenseDate, buildingTz);
+      const hasDateOrPeriodChange = req.body?.expenseDate !== undefined || req.body?.period !== undefined;
+      const periodsToLock: string[] = [initial.period];
 
-      if (req.body?.expenseDate !== undefined || req.body?.period !== undefined) {
+      if (hasDateOrPeriodChange) {
         const hasNewDate = req.body?.expenseDate !== undefined && req.body?.expenseDate !== null && req.body?.expenseDate !== '';
         const hasNewPeriod = typeof req.body?.period === 'string' && req.body.period.trim() !== '';
 
@@ -374,11 +371,28 @@ router.put('/:id', requirePermissions('expenses.create'), async (req: Request, r
           throw new Error('BAD_INPUT: Năm của kỳ kế toán phải nằm trong khoảng 2000–2100.');
         }
 
-        if (derivedNextPeriod !== nextPeriod) {
-          await assertPeriodOpen(derivedNextPeriod, tx);
-        }
-        await assertPeriodOpen(nextPeriod, tx);
+        periodsToLock.push(derivedNextPeriod, nextPeriod);
+      }
 
+      // Level 1: AccountingPeriod advisory lock(s) sorted ascending
+      await assertPeriodsOpen(periodsToLock, tx);
+      // Level 3: ExpenseVoucher row lock
+      await lockExpenseRow(tx, id);
+
+      const existing = await tx.expenseVoucher.findUnique({ where: { id } });
+      if (!existing) throw new Error('NOT_FOUND: Không tìm thấy phiếu chi.');
+      if (
+        existing.period !== initial.period ||
+        existing.expenseDate.getTime() !== initial.expenseDate.getTime()
+      ) {
+        throw new Error('SCOPE_CHANGED: Thông tin kỳ hoặc ngày chi của phiếu chi vừa thay đổi đồng thời. Vui lòng tải lại và thử lại.');
+      }
+      if (existing.status !== ExpenseVoucherStatus.DRAFT) {
+        throw new Error(`INVALID_STATE: Chỉ được sửa phiếu chi ở trạng thái DRAFT (Hiện tại: ${existing.status}).`);
+      }
+
+      if (hasDateOrPeriodChange) {
+        const hasNewDate = req.body?.expenseDate !== undefined && req.body?.expenseDate !== null && req.body?.expenseDate !== '';
         if (nextPeriod !== derivedNextPeriod) {
           if (req.body?.allowCrossPeriodPosting !== true) {
             throw new Error(
@@ -467,7 +481,7 @@ router.put('/:id', requirePermissions('expenses.create'), async (req: Request, r
     if (msg.startsWith('NOT_FOUND:')) return res.status(404).json({ success: false, data: null, message: msg.slice(10).trim() });
     if (msg.startsWith('BAD_INPUT:')) return res.status(400).json({ success: false, data: null, message: msg.slice(10).trim() });
     if (msg.startsWith('CROSS_PERIOD_FORBIDDEN:')) return res.status(403).json({ success: false, data: null, message: msg.slice(23).trim() });
-    if (msg.startsWith('INVALID_STATE:') || msg.startsWith('PERIOD_LOCKED:')) {
+    if (msg.startsWith('INVALID_STATE:') || msg.startsWith('PERIOD_LOCKED:') || msg.startsWith('SCOPE_CHANGED:')) {
       return res.status(409).json({ success: false, data: null, message: msg.split(':').slice(1).join(':').trim() });
     }
     console.error('[Update Expense Error]:', sanitizeForLog(msg));
@@ -494,7 +508,7 @@ router.post('/:id/submit', requirePermissions('expenses.create'), async (req: Re
   } catch (err: any) {
     const msg = String(err?.message || '');
     if (msg.startsWith('NOT_FOUND:')) return res.status(404).json({ success: false, data: null, message: msg.slice(10).trim() });
-    if (msg.startsWith('INVALID_STATE:') || msg.startsWith('PERIOD_LOCKED:')) {
+    if (msg.startsWith('INVALID_STATE:') || msg.startsWith('PERIOD_LOCKED:') || msg.startsWith('SCOPE_CHANGED:')) {
       return res.status(409).json({ success: false, data: null, message: msg.split(':').slice(1).join(':').trim() });
     }
     console.error('[Submit Expense Error]:', sanitizeForLog(msg));
@@ -549,6 +563,7 @@ router.post('/:id/approve', requirePermissions('expenses.approve'), async (req: 
     if (
       msg.startsWith('INVALID_STATE:') ||
       msg.startsWith('PERIOD_LOCKED:') ||
+      msg.startsWith('SCOPE_CHANGED:') ||
       msg.startsWith('BUDGET_EXCEEDED:') ||
       msg.startsWith('BUDGET_REQUIRED:')
     ) {
@@ -577,7 +592,7 @@ router.post('/:id/reject', requirePermissions('expenses.approve'), async (req: R
     if (msg.startsWith('MAKER_CHECKER_VIOLATION:') || msg.startsWith('THRESHOLD_APPROVAL_REQUIRED:')) {
       return res.status(403).json({ success: false, data: null, message: msg.split(':').slice(1).join(':').trim() });
     }
-    if (msg.startsWith('INVALID_STATE:') || msg.startsWith('PERIOD_LOCKED:')) {
+    if (msg.startsWith('INVALID_STATE:') || msg.startsWith('PERIOD_LOCKED:') || msg.startsWith('SCOPE_CHANGED:')) {
       return res.status(409).json({ success: false, data: null, message: msg.split(':').slice(1).join(':').trim() });
     }
     console.error('[Reject Expense Error]:', sanitizeForLog(msg));
@@ -599,7 +614,7 @@ router.post('/:id/pay', requirePermissions('expenses.pay'), async (req: Request,
   } catch (err: any) {
     const msg = String(err?.message || '');
     if (msg.startsWith('NOT_FOUND:')) return res.status(404).json({ success: false, data: null, message: msg.slice(10).trim() });
-    if (msg.startsWith('INVALID_STATE:') || msg.startsWith('PERIOD_LOCKED:')) {
+    if (msg.startsWith('INVALID_STATE:') || msg.startsWith('PERIOD_LOCKED:') || msg.startsWith('SCOPE_CHANGED:')) {
       return res.status(409).json({ success: false, data: null, message: msg.split(':').slice(1).join(':').trim() });
     }
     console.error('[Pay Expense Error]:', sanitizeForLog(msg));
@@ -625,7 +640,7 @@ router.post('/:id/void', requirePermissions('expenses.approve'), async (req: Req
     const msg = String(err?.message || '');
     if (msg.startsWith('BAD_INPUT:')) return res.status(400).json({ success: false, data: null, message: msg.slice(10).trim() });
     if (msg.startsWith('NOT_FOUND:')) return res.status(404).json({ success: false, data: null, message: msg.slice(10).trim() });
-    if (msg.startsWith('INVALID_STATE:') || msg.startsWith('PERIOD_LOCKED:')) {
+    if (msg.startsWith('INVALID_STATE:') || msg.startsWith('PERIOD_LOCKED:') || msg.startsWith('SCOPE_CHANGED:')) {
       return res.status(409).json({ success: false, data: null, message: msg.split(':').slice(1).join(':').trim() });
     }
     console.error('[Void Expense Error]:', sanitizeForLog(msg));

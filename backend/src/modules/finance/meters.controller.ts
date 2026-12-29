@@ -440,9 +440,14 @@ router.post('/readings/:id/approve', requirePermissions('meters.approve'), async
 
     const auditCtx = buildAuditContextFromRequest(req);
     const updated = await prisma.$transaction(async (tx) => {
+      const initial = await tx.utilityReading.findUnique({ where: { id }, select: { period: true } });
+      if (!initial) throw new Error('NOT_FOUND: Không tìm thấy bản ghi chỉ số.');
+      await assertPeriodOpen(initial.period, tx);
       const existing = await tx.utilityReading.findUnique({ where: { id } });
       if (!existing) throw new Error('NOT_FOUND: Không tìm thấy bản ghi chỉ số.');
-      await assertPeriodOpen(existing.period, tx);
+      if (existing.period !== initial.period) {
+        throw new Error('INVALID_STATE: Kỳ chỉ số vừa thay đổi đồng thời. Vui lòng thử lại.');
+      }
       if (existing.status !== UtilityReadingStatus.PENDING_APPROVAL) {
         throw new Error(`INVALID_STATE: Chỉ bản ghi PENDING_APPROVAL mới được duyệt (Hiện tại: ${existing.status}).`);
       }
@@ -502,9 +507,14 @@ router.post('/readings/:id/reject', requirePermissions('meters.approve'), async 
 
     const auditCtx = buildAuditContextFromRequest(req);
     const updated = await prisma.$transaction(async (tx) => {
+      const initial = await tx.utilityReading.findUnique({ where: { id }, select: { period: true } });
+      if (!initial) throw new Error('NOT_FOUND: Không tìm thấy bản ghi chỉ số.');
+      await assertPeriodOpen(initial.period, tx);
       const existing = await tx.utilityReading.findUnique({ where: { id } });
       if (!existing) throw new Error('NOT_FOUND: Không tìm thấy bản ghi chỉ số.');
-      await assertPeriodOpen(existing.period, tx);
+      if (existing.period !== initial.period) {
+        throw new Error('INVALID_STATE: Kỳ chỉ số vừa thay đổi đồng thời. Vui lòng thử lại.');
+      }
       if (existing.status !== UtilityReadingStatus.PENDING_APPROVAL) {
         throw new Error(`INVALID_STATE: Chỉ bản ghi PENDING_APPROVAL mới được từ chối (Hiện tại: ${existing.status}).`);
       }

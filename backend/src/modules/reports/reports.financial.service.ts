@@ -17,7 +17,12 @@ import defaultPrisma from '../../database/prisma';
 import { getOrCreateBuildingConfig } from '../settings/settings.service';
 import { hasRequestPermission } from '../../common/middleware/auth';
 import { ParsedReportFilters, periodBoundsUtc, serializeAppliedFilters } from './reports.validator';
-import { canonicalCategorySql, normalizeBudgetCategory } from '../finance/budget-scope.util';
+import {
+  canonicalCategorySql,
+  getApprovedMonthlyPeriodsMapTx,
+  normalizeBudgetCategory,
+} from '../finance/budget-scope.util';
+import { withReportSnapshotTx, WithReportSnapshotOptions } from './reports.snapshot.util';
 
 const ZERO = new Prisma.Decimal('0.00');
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -73,13 +78,15 @@ export function computeCollectionRatePercent(netCollected: Prisma.Decimal, total
 
 /**
  * Báo cáo tài chính tổng hợp: Accrual (hóa đơn ISSUED) & Cash (Payment - POSTED PaymentReversal)
+ * Toàn bộ truy vấn chạy trên cùng một PostgreSQL REPEATABLE READ snapshot transaction.
  */
 export async function getFinancialReport(
   filters: ParsedReportFilters,
-  prisma: any = defaultPrisma
+  prisma: any = defaultPrisma,
+  snapshotOptions?: WithReportSnapshotOptions
 ) {
-  const snapshotAt = new Date();
-  const cfg = await getOrCreateBuildingConfig(prisma).catch(() => ({ timezone: 'Asia/Ho_Chi_Minh' }));
+  return withReportSnapshotTx(prisma, async ({ tx, snapshotAt }) => {
+  const cfg = await getOrCreateBuildingConfig(tx).catch(() => ({ timezone: 'Asia/Ho_Chi_Minh' }));
   const timezone = (cfg as any)?.timezone || 'Asia/Ho_Chi_Minh';
 
   const periodFilter = buildPeriodConstraint(filters);
@@ -125,18 +132,18 @@ export async function getFinancialReport(
   const canonicalCategory = filters.category
     ? normalizeBudgetCategory(filters.category) || null
     : null;
-  const hasRawSql = typeof prisma.$queryRaw === 'function';
+  const hasRawSql = typeof tx.$queryRaw === 'function';
 
   let expenseCategoryFilter: string | Prisma.StringFilter | undefined = canonicalCategory ?? undefined;
   let budgetCategoryFilter: string | Prisma.StringFilter | undefined = canonicalCategory ?? undefined;
   if (canonicalCategory && hasRawSql) {
     const [rawExpCats, rawBudCats] = await Promise.all([
-      prisma.$queryRaw(Prisma.sql`
+      tx.$queryRaw(Prisma.sql`
         SELECT DISTINCT "category"
         FROM "ExpenseVoucher"
         WHERE ${canonicalCategorySql()} = ${canonicalCategory}
       `),
-      prisma.$queryRaw(Prisma.sql`
+      tx.$queryRaw(Prisma.sql`
         SELECT DISTINCT "category"
         FROM "Budget"
         WHERE ${canonicalCategorySql()} = ${canonicalCategory}
@@ -158,9 +165,16 @@ export async function getFinancialReport(
     ...(filters.vendorId ? { vendorId: filters.vendorId } : {}),
   };
 
+  const effectiveBudgetYear =
+    filters.year !== null
+      ? filters.year
+      : typeof periodFilter === 'string' && /^\d{4}-\d{2}$/.test(periodFilter)
+        ? Number(periodFilter.slice(0, 4))
+        : null;
+
   const budgetWhere: Prisma.BudgetWhereInput = {
     status: BudgetStatus.APPROVED,
-    ...(filters.year !== null ? { fiscalYear: filters.year } : {}),
+    ...(effectiveBudgetYear !== null ? { fiscalYear: effectiveBudgetYear } : {}),
     ...(periodFilter && typeof periodFilter === 'string' ? { period: { in: [periodFilter, 'ANNUAL'] } } : {}),
     ...(budgetCategoryFilter !== undefined ? { category: budgetCategoryFilter } : {}),
   };
@@ -179,145 +193,173 @@ export async function getFinancialReport(
   if (filters.from) monthlyRevConds.push(Prisma.sql`pr."postedAt" >= ${filters.from}`);
   if (filters.to) monthlyRevConds.push(Prisma.sql`pr."postedAt" <= ${filters.to}`);
 
-  const [
-    invoiceAgg,
-    excludedByWorkflow,
-    lineItemsByCat,
-    paymentAgg,
-    paymentByMethod,
-    postedRevAgg,
-    reversalsByStatus,
-    expenseByStatus,
-    expenseByCategory,
-    budgets,
-    monthlyInvoices,
-    monthlyExpenses,
-    monthlyPayments,
-    monthlyReversals,
-  ] = await Promise.all([
-    prisma.invoice.aggregate({
-      where: issuedInvoiceWhere,
-      _count: { id: true },
-      _sum: {
-        managementFee: true,
-        parkingFee: true,
-        waterFee: true,
-        electricFee: true,
-        repairFee: true,
-        otherFee: true,
-        adjustmentTotal: true,
-        totalAmount: true,
-        paidAmount: true,
-      },
-    }),
-    prisma.invoice.groupBy({
-      by: ['workflowStatus'],
-      where: excludedInvoiceWhere,
-      _count: { id: true },
-      _sum: { totalAmount: true },
-    }),
-    prisma.invoiceLineItem.groupBy({
-      by: ['category'],
-      where: { invoice: issuedInvoiceWhere },
-      _count: { id: true },
-      _sum: { lineTotal: true },
-    }),
-    prisma.payment.aggregate({
-      where: paymentWhere,
-      _count: { id: true },
-      _sum: { amount: true },
-    }),
-    prisma.payment.groupBy({
-      by: ['paymentMethod'],
-      where: paymentWhere,
-      _count: { id: true },
-      _sum: { amount: true },
-    }),
-    prisma.paymentReversal.aggregate({
-      where: postedReversalWhere,
-      _count: { id: true },
-      _sum: { amount: true },
-    }),
-    prisma.paymentReversal.groupBy({
-      by: ['status'],
-      where: {
-        ...(dateFilter ? { createdAt: dateFilter } : {}),
-        ...(filters.roomId ? { payment: { invoice: { roomId: filters.roomId } } } : {}),
-      },
-      _count: { id: true },
-      _sum: { amount: true },
-    }),
-    prisma.expenseVoucher.groupBy({
-      by: ['status'],
-      where: expenseWhere,
-      _count: { id: true },
-      _sum: { amount: true },
-    }),
-    prisma.expenseVoucher.groupBy({
-      by: ['category', 'status'],
-      where: {
-        ...expenseWhere,
-        status: { in: [ExpenseVoucherStatus.APPROVED, ExpenseVoucherStatus.PAID] },
-      },
-      _count: { id: true },
-      _sum: { amount: true },
-    }),
-    prisma.budget.findMany({
-      where: budgetWhere,
-      select: {
-        id: true,
-        fiscalYear: true,
-        period: true,
-        category: true,
-        allocatedAmount: true,
-        approvedAmount: true,
-      },
-      orderBy: [{ fiscalYear: 'desc' }, { period: 'asc' }, { category: 'asc' }],
-    }),
-    prisma.invoice.groupBy({
-      by: ['month'],
-      where: issuedInvoiceWhere,
-      _sum: { totalAmount: true, paidAmount: true },
-      _count: { id: true },
-    }),
-    prisma.expenseVoucher.groupBy({
-      by: ['period', 'status'],
-      where: {
-        ...expenseWhere,
-        status: { in: [ExpenseVoucherStatus.APPROVED, ExpenseVoucherStatus.PAID] },
-      },
-      _sum: { amount: true },
-    }),
-    hasRawSql
-      ? prisma.$queryRaw(Prisma.sql`
-          SELECT to_char(p."paidAt" AT TIME ZONE 'UTC', 'YYYY-MM') AS "month",
-                 COALESCE(SUM(p."amount"), 0)::numeric(18,2)::text AS "total"
-          FROM "Payment" p
-          INNER JOIN "Invoice" i ON i."id" = p."invoiceId"
-          WHERE ${Prisma.join(monthlyPaymentConds, ' AND ')}
-          GROUP BY 1
-          ORDER BY 1 ASC
-        `)
-      : prisma.payment.findMany({
-          where: paymentWhere,
-          select: { paidAt: true, amount: true },
-        }),
-    hasRawSql
-      ? prisma.$queryRaw(Prisma.sql`
-          SELECT to_char(pr."postedAt" AT TIME ZONE 'UTC', 'YYYY-MM') AS "month",
-                 COALESCE(SUM(pr."amount"), 0)::numeric(18,2)::text AS "total"
-          FROM "PaymentReversal" pr
-          INNER JOIN "Payment" p ON p."id" = pr."paymentId"
-          INNER JOIN "Invoice" i ON i."id" = p."invoiceId"
-          WHERE ${Prisma.join(monthlyRevConds, ' AND ')}
-          GROUP BY 1
-          ORDER BY 1 ASC
-        `)
-      : prisma.paymentReversal.findMany({
-          where: postedReversalWhere,
-          select: { postedAt: true, amount: true },
-        }),
-  ]);
+  const budgetExpenseConds: Prisma.Sql[] = [
+    Prisma.sql`"status"::text IN ('APPROVED', 'PAID')`,
+  ];
+  if (typeof periodFilter === 'string') {
+    budgetExpenseConds.push(Prisma.sql`"period" = ${periodFilter}`);
+  } else if (periodFilter && typeof periodFilter === 'object') {
+    if (periodFilter.gte) budgetExpenseConds.push(Prisma.sql`"period" >= ${periodFilter.gte}`);
+    if (periodFilter.lte) budgetExpenseConds.push(Prisma.sql`"period" <= ${periodFilter.lte}`);
+    if (periodFilter.startsWith) {
+      budgetExpenseConds.push(Prisma.sql`"period" LIKE ${`${periodFilter.startsWith}%`}`);
+    }
+  }
+  if (canonicalCategory) {
+    budgetExpenseConds.push(Prisma.sql`${canonicalCategorySql()} = ${canonicalCategory}`);
+  }
+  if (filters.vendorId) {
+    budgetExpenseConds.push(Prisma.sql`"vendorId" = ${filters.vendorId}`);
+  }
+
+  // NOTE: Sequential inside a single PostgreSQL interactive transaction is required
+  // because pg/Prisma runs one query at a time per transaction connection anyway,
+  // and ensures deterministic error handling without aborting sibling queries prematurely.
+  const invoiceAgg = await tx.invoice.aggregate({
+    where: issuedInvoiceWhere,
+    _count: { id: true },
+    _sum: {
+      managementFee: true,
+      parkingFee: true,
+      waterFee: true,
+      electricFee: true,
+      repairFee: true,
+      otherFee: true,
+      adjustmentTotal: true,
+      totalAmount: true,
+      paidAmount: true,
+    },
+  });
+  const excludedByWorkflow = await tx.invoice.groupBy({
+    by: ['workflowStatus'],
+    where: excludedInvoiceWhere,
+    _count: { id: true },
+    _sum: { totalAmount: true },
+  });
+  const lineItemsByCat = await tx.invoiceLineItem.groupBy({
+    by: ['category'],
+    where: { invoice: issuedInvoiceWhere },
+    _count: { id: true },
+    _sum: { lineTotal: true },
+  });
+  const paymentAgg = await tx.payment.aggregate({
+    where: paymentWhere,
+    _count: { id: true },
+    _sum: { amount: true },
+  });
+  const paymentByMethod = await tx.payment.groupBy({
+    by: ['paymentMethod'],
+    where: paymentWhere,
+    _count: { id: true },
+    _sum: { amount: true },
+  });
+  const postedRevAgg = await tx.paymentReversal.aggregate({
+    where: postedReversalWhere,
+    _count: { id: true },
+    _sum: { amount: true },
+  });
+  const reversalsByStatus = await tx.paymentReversal.groupBy({
+    by: ['status'],
+    where: {
+      ...(dateFilter ? { createdAt: dateFilter } : {}),
+      ...(filters.roomId ? { payment: { invoice: { roomId: filters.roomId } } } : {}),
+    },
+    _count: { id: true },
+    _sum: { amount: true },
+  });
+  const expenseByStatus = await tx.expenseVoucher.groupBy({
+    by: ['status'],
+    where: expenseWhere,
+    _count: { id: true },
+    _sum: { amount: true },
+  });
+  const expenseByCategory = await tx.expenseVoucher.groupBy({
+    by: ['category', 'status'],
+    where: {
+      ...expenseWhere,
+      status: { in: [ExpenseVoucherStatus.APPROVED, ExpenseVoucherStatus.PAID] },
+    },
+    _count: { id: true },
+    _sum: { amount: true },
+  });
+  const expenseByCategoryPeriodStatus = hasRawSql
+    ? await tx.$queryRaw(Prisma.sql`
+        SELECT
+          ${canonicalCategorySql()} AS "canonicalCategory",
+          "period",
+          "status"::text AS "status",
+          COALESCE(SUM("amount"), 0)::numeric(18,2)::text AS "total"
+        FROM "ExpenseVoucher"
+        WHERE ${Prisma.join(budgetExpenseConds, ' AND ')}
+        GROUP BY 1, 2, 3
+      `)
+    : await tx.expenseVoucher.groupBy({
+        by: ['category', 'period', 'status'],
+        where: {
+          ...expenseWhere,
+          status: { in: [ExpenseVoucherStatus.APPROVED, ExpenseVoucherStatus.PAID] },
+        },
+        _sum: { amount: true },
+      });
+  const budgets = await tx.budget.findMany({
+    where: budgetWhere,
+    select: {
+      id: true,
+      fiscalYear: true,
+      period: true,
+      category: true,
+      allocatedAmount: true,
+      approvedAmount: true,
+    },
+    orderBy: [{ fiscalYear: 'desc' }, { period: 'asc' }, { category: 'asc' }],
+  });
+  const annualFiscalYears = (budgets || [])
+    .filter((b: any) => b.period === 'ANNUAL')
+    .map((b: any) => Number(b.fiscalYear));
+  const approvedMonthlyPeriodsMap = await getApprovedMonthlyPeriodsMapTx(tx, annualFiscalYears);
+  const monthlyInvoices = await tx.invoice.groupBy({
+    by: ['month'],
+    where: issuedInvoiceWhere,
+    _sum: { totalAmount: true, paidAmount: true },
+    _count: { id: true },
+  });
+  const monthlyExpenses = await tx.expenseVoucher.groupBy({
+    by: ['period', 'status'],
+    where: {
+      ...expenseWhere,
+      status: { in: [ExpenseVoucherStatus.APPROVED, ExpenseVoucherStatus.PAID] },
+    },
+    _sum: { amount: true },
+  });
+  const monthlyPayments = hasRawSql
+    ? await tx.$queryRaw(Prisma.sql`
+        SELECT to_char(p."paidAt" AT TIME ZONE 'UTC', 'YYYY-MM') AS "month",
+               COALESCE(SUM(p."amount"), 0)::numeric(18,2)::text AS "total"
+        FROM "Payment" p
+        INNER JOIN "Invoice" i ON i."id" = p."invoiceId"
+        WHERE ${Prisma.join(monthlyPaymentConds, ' AND ')}
+        GROUP BY 1
+        ORDER BY 1 ASC
+      `)
+    : await tx.payment.findMany({
+        where: paymentWhere,
+        select: { paidAt: true, amount: true },
+      });
+  const monthlyReversals = hasRawSql
+    ? await tx.$queryRaw(Prisma.sql`
+        SELECT to_char(pr."postedAt" AT TIME ZONE 'UTC', 'YYYY-MM') AS "month",
+               COALESCE(SUM(pr."amount"), 0)::numeric(18,2)::text AS "total"
+        FROM "PaymentReversal" pr
+        INNER JOIN "Payment" p ON p."id" = pr."paymentId"
+        INNER JOIN "Invoice" i ON i."id" = p."invoiceId"
+        WHERE ${Prisma.join(monthlyRevConds, ' AND ')}
+        GROUP BY 1
+        ORDER BY 1 ASC
+      `)
+    : await tx.paymentReversal.findMany({
+        where: postedReversalWhere,
+        select: { postedAt: true, amount: true },
+      });
 
   const totalReceivable = toDec(invoiceAgg?._sum?.totalAmount);
   const accrualPaidAmount = toDec(invoiceAgg?._sum?.paidAmount);
@@ -388,10 +430,77 @@ export async function getFinancialReport(
     voucherCount: v.count,
   }));
 
+  // Scoped expense aggregation for Budget vs Actual (NO double-counting between ANNUAL & MONTHLY).
+  // Normalized rows: { canonCat, period, status, amount (Prisma.Decimal) }
+  const scopedExpenseRows: Array<{
+    canonCat: string;
+    period: string | null;
+    status: string;
+    amount: Prisma.Decimal;
+  }> = [];
+  for (const row of expenseByCategoryPeriodStatus || []) {
+    const canonCat =
+      typeof row?.canonicalCategory === 'string'
+        ? normalizeBudgetCategory(row.canonicalCategory)
+        : normalizeBudgetCategory(row?.category);
+    const periodVal =
+      typeof row?.period === 'string'
+        ? row.period
+        : typeof periodFilter === 'string'
+          ? periodFilter
+          : null;
+    const statusVal = String(row?.status || '');
+    const amt =
+      row?.total !== undefined ? toDec(row.total) : toDec(row?._sum?.amount);
+    scopedExpenseRows.push({
+      canonCat,
+      period: periodVal,
+      status: statusVal,
+      amount: amt,
+    });
+  }
+
+  // Group scopedExpenseRows by canonCat once (O(budgets + rows), zero N+1)
+  const scopedByCat = new Map<string, Array<{ period: string | null; status: string; amount: Prisma.Decimal }>>();
+  for (const r of scopedExpenseRows) {
+    let arr = scopedByCat.get(r.canonCat);
+    if (!arr) {
+      arr = [];
+      scopedByCat.set(r.canonCat, arr);
+    }
+    arr.push(r);
+  }
+
   const budgetVsActual = (budgets || []).map((b: any) => {
     const canonCat = normalizeBudgetCategory(b.category);
-    const match = expCatMap.get(canonCat) || { approved: ZERO, paid: ZERO, count: 0 };
-    const committed = match.approved.plus(match.paid);
+    const yearPrefix = `${b.fiscalYear}-`;
+    const candidates = scopedByCat.get(canonCat) || [];
+
+    let approvedSum = ZERO;
+    let paidSum = ZERO;
+
+    if (b.period === 'ANNUAL') {
+      const excludedPeriods = new Set(
+        approvedMonthlyPeriodsMap.get(`${b.fiscalYear}:${canonCat}`) || []
+      );
+      for (const r of candidates) {
+        if (r.period !== null) {
+          if (!r.period.startsWith(yearPrefix)) continue;
+          if (excludedPeriods.has(r.period)) continue;
+        }
+        if (r.status === ExpenseVoucherStatus.PAID) paidSum = paidSum.plus(r.amount);
+        else if (r.status === ExpenseVoucherStatus.APPROVED) approvedSum = approvedSum.plus(r.amount);
+      }
+    } else {
+      for (const r of candidates) {
+        if (r.period === null || r.period !== b.period) continue;
+        if (!r.period.startsWith(yearPrefix)) continue;
+        if (r.status === ExpenseVoucherStatus.PAID) paidSum = paidSum.plus(r.amount);
+        else if (r.status === ExpenseVoucherStatus.APPROVED) approvedSum = approvedSum.plus(r.amount);
+      }
+    }
+
+    const committed = approvedSum.plus(paidSum);
     const approvedBudget = toDec(b.approvedAmount);
     const remaining = approvedBudget.minus(committed);
     const utilizationPercent = approvedBudget.gt(0)
@@ -406,7 +515,7 @@ export async function getFinancialReport(
       allocatedAmount: fmt(toDec(b.allocatedAmount)),
       approvedBudget: fmt(approvedBudget),
       committedExpense: fmt(committed),
-      paidExpense: fmt(match.paid),
+      paidExpense: fmt(paidSum),
       remainingBudget: fmt(remaining),
       utilizationPercent,
       isOverBudget: committed.gt(approvedBudget),
@@ -544,24 +653,27 @@ export async function getFinancialReport(
     monthlySeries,
     quarterlySeries,
   };
+  }, snapshotOptions);
 }
 
 /**
  * Báo cáo tuổi nợ lịch sử tại cutoffDate (KHÔNG dùng ngày hiện tại thay thế cutoffDate).
+ * Toàn bộ truy vấn chạy trên cùng một PostgreSQL REPEATABLE READ snapshot transaction.
  */
 export async function getDebtAgingReport(
   filters: ParsedReportFilters,
   user: Express.Request['user'],
-  prisma: any = defaultPrisma
+  prisma: any = defaultPrisma,
+  snapshotOptions?: WithReportSnapshotOptions
 ) {
-  const snapshotAt = new Date();
+  return withReportSnapshotTx(prisma, async ({ tx, snapshotAt }) => {
   const cutoffDate = filters.cutoffDate;
   const canViewContact = Boolean(user && hasRequestPermission(user, 'residents.view_contact'));
-  const cfg = await getOrCreateBuildingConfig(prisma).catch(() => ({ timezone: 'Asia/Ho_Chi_Minh' }));
+  const cfg = await getOrCreateBuildingConfig(tx).catch(() => ({ timezone: 'Asia/Ho_Chi_Minh' }));
   const timezone = (cfg as any)?.timezone || 'Asia/Ho_Chi_Minh';
 
   // PostgreSQL-side CTE aggregation & real LIMIT/OFFSET pagination (no full table scan into Node RAM)
-  if (typeof prisma.$queryRaw === 'function') {
+  if (typeof tx.$queryRaw === 'function') {
     const roomFilterSql = filters.roomId ? Prisma.sql`AND i."roomId" = ${filters.roomId}` : Prisma.empty;
     const orderBySql =
       filters.sortBy === 'outstanding'
@@ -617,60 +729,58 @@ export async function getDebtAgingReport(
       )
     `;
 
-    const [summaryRows, pageRows] = await Promise.all([
-      prisma.$queryRaw(Prisma.sql`
-        ${cteBase}
-        SELECT
-          COUNT(*) FILTER (WHERE "outstanding" > 0)::int AS "unpaidCount",
-          COALESCE(SUM("outstanding") FILTER (WHERE "outstanding" > 0), 0)::numeric(18,2)::text AS "totalOutstanding",
-          COALESCE(SUM(ABS("outstanding")) FILTER (WHERE "outstanding" < 0), 0)::numeric(18,2)::text AS "totalCredit",
-          COUNT(*) FILTER (WHERE "outstanding" > 0 AND "overdueDays" <= 0)::int AS "notDueCount",
-          COALESCE(SUM("outstanding") FILTER (WHERE "outstanding" > 0 AND "overdueDays" <= 0), 0)::numeric(18,2)::text AS "notDueAmount",
-          COUNT(*) FILTER (WHERE "outstanding" > 0 AND "overdueDays" BETWEEN 1 AND 30)::int AS "d1_30Count",
-          COALESCE(SUM("outstanding") FILTER (WHERE "outstanding" > 0 AND "overdueDays" BETWEEN 1 AND 30), 0)::numeric(18,2)::text AS "d1_30Amount",
-          COUNT(*) FILTER (WHERE "outstanding" > 0 AND "overdueDays" BETWEEN 31 AND 60)::int AS "d31_60Count",
-          COALESCE(SUM("outstanding") FILTER (WHERE "outstanding" > 0 AND "overdueDays" BETWEEN 31 AND 60), 0)::numeric(18,2)::text AS "d31_60Amount",
-          COUNT(*) FILTER (WHERE "outstanding" > 0 AND "overdueDays" BETWEEN 61 AND 90)::int AS "d61_90Count",
-          COALESCE(SUM("outstanding") FILTER (WHERE "outstanding" > 0 AND "overdueDays" BETWEEN 61 AND 90), 0)::numeric(18,2)::text AS "d61_90Amount",
-          COUNT(*) FILTER (WHERE "outstanding" > 0 AND "overdueDays" > 90)::int AS "over90Count",
-          COALESCE(SUM("outstanding") FILTER (WHERE "outstanding" > 0 AND "overdueDays" > 90), 0)::numeric(18,2)::text AS "over90Amount"
-        FROM calc
-      `),
-      prisma.$queryRaw(Prisma.sql`
-        ${cteBase}
-        SELECT
-          c."invoiceId",
-          c."roomId",
-          r."roomNumber",
-          c."month",
-          c."invoiceKind",
-          c."dueDate",
-          c."overdueDays",
-          c."totalAmount"::text AS "totalAmount",
-          c."grossPaid"::text AS "grossPaidAtCutoff",
-          c."reversedPaid"::text AS "reversedAtCutoff",
-          c."netPaid"::text AS "netPaidAtCutoff",
-          c."outstanding"::text AS "outstandingAtCutoff",
-          res."fullName" AS "residentFullName",
-          res."phone" AS "residentPhone",
-          res."email" AS "residentEmail"
-        FROM calc c
-        INNER JOIN "Room" r ON r."id" = c."roomId"
-        LEFT JOIN LATERAL (
-          SELECT u."fullName", u."phone", u."email"
-          FROM "User" u
-          WHERE u."roomId" = c."roomId"
-            AND u."role" = 'RESIDENT'
-            AND u."isActive" = true
-            AND u."isApproved" = true
-          ORDER BY u."id" ASC
-          LIMIT 1
-        ) res ON true
-        WHERE c."outstanding" > 0
-        ${orderBySql}
-        LIMIT ${filters.limit} OFFSET ${skip}
-      `),
-    ]);
+    const summaryRows = await tx.$queryRaw(Prisma.sql`
+      ${cteBase}
+      SELECT
+        COUNT(*) FILTER (WHERE "outstanding" > 0)::int AS "unpaidCount",
+        COALESCE(SUM("outstanding") FILTER (WHERE "outstanding" > 0), 0)::numeric(18,2)::text AS "totalOutstanding",
+        COALESCE(SUM(ABS("outstanding")) FILTER (WHERE "outstanding" < 0), 0)::numeric(18,2)::text AS "totalCredit",
+        COUNT(*) FILTER (WHERE "outstanding" > 0 AND "overdueDays" <= 0)::int AS "notDueCount",
+        COALESCE(SUM("outstanding") FILTER (WHERE "outstanding" > 0 AND "overdueDays" <= 0), 0)::numeric(18,2)::text AS "notDueAmount",
+        COUNT(*) FILTER (WHERE "outstanding" > 0 AND "overdueDays" BETWEEN 1 AND 30)::int AS "d1_30Count",
+        COALESCE(SUM("outstanding") FILTER (WHERE "outstanding" > 0 AND "overdueDays" BETWEEN 1 AND 30), 0)::numeric(18,2)::text AS "d1_30Amount",
+        COUNT(*) FILTER (WHERE "outstanding" > 0 AND "overdueDays" BETWEEN 31 AND 60)::int AS "d31_60Count",
+        COALESCE(SUM("outstanding") FILTER (WHERE "outstanding" > 0 AND "overdueDays" BETWEEN 31 AND 60), 0)::numeric(18,2)::text AS "d31_60Amount",
+        COUNT(*) FILTER (WHERE "outstanding" > 0 AND "overdueDays" BETWEEN 61 AND 90)::int AS "d61_90Count",
+        COALESCE(SUM("outstanding") FILTER (WHERE "outstanding" > 0 AND "overdueDays" BETWEEN 61 AND 90), 0)::numeric(18,2)::text AS "d61_90Amount",
+        COUNT(*) FILTER (WHERE "outstanding" > 0 AND "overdueDays" > 90)::int AS "over90Count",
+        COALESCE(SUM("outstanding") FILTER (WHERE "outstanding" > 0 AND "overdueDays" > 90), 0)::numeric(18,2)::text AS "over90Amount"
+      FROM calc
+    `);
+    const pageRows = await tx.$queryRaw(Prisma.sql`
+      ${cteBase}
+      SELECT
+        c."invoiceId",
+        c."roomId",
+        r."roomNumber",
+        c."month",
+        c."invoiceKind",
+        c."dueDate",
+        c."overdueDays",
+        c."totalAmount"::text AS "totalAmount",
+        c."grossPaid"::text AS "grossPaidAtCutoff",
+        c."reversedPaid"::text AS "reversedAtCutoff",
+        c."netPaid"::text AS "netPaidAtCutoff",
+        c."outstanding"::text AS "outstandingAtCutoff",
+        res."fullName" AS "residentFullName",
+        res."phone" AS "residentPhone",
+        res."email" AS "residentEmail"
+      FROM calc c
+      INNER JOIN "Room" r ON r."id" = c."roomId"
+      LEFT JOIN LATERAL (
+        SELECT u."fullName", u."phone", u."email"
+        FROM "User" u
+        WHERE u."roomId" = c."roomId"
+          AND u."role" = 'RESIDENT'
+          AND u."isActive" = true
+          AND u."isApproved" = true
+        ORDER BY u."id" ASC
+        LIMIT 1
+      ) res ON true
+      WHERE c."outstanding" > 0
+      ${orderBySql}
+      LIMIT ${filters.limit} OFFSET ${skip}
+    `);
 
     const s = (summaryRows as any[])[0] || {};
     const total = Number(s.unpaidCount || 0);
@@ -746,7 +856,7 @@ export async function getDebtAgingReport(
     ],
   };
 
-  const invoices = await prisma.invoice.findMany({
+  const invoices = await tx.invoice.findMany({
     where: issuedWhere,
     select: {
       id: true,
@@ -900,4 +1010,5 @@ export async function getDebtAgingReport(
       totalPages: Math.ceil(total / filters.limit) || 1,
     },
   };
+  }, snapshotOptions);
 }

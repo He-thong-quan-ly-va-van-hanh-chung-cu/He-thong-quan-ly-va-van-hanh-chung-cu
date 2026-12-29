@@ -207,10 +207,11 @@ async function run() {
       assert(
         out.isAsyncJob &&
           out.job.status === 'PENDING' &&
+          out.job.snapshotAt === null &&
           createdJobs[0].payloadBytes === null &&
           datasetLoaded === false &&
           asyncAudits[0]?.action === 'REPORT_EXPORT_JOB_CREATED',
-        'Async export enqueues PENDING job without loading dataset or building payload synchronously'
+        'Async export enqueues PENDING job (snapshotAt=null) without loading dataset or building payload synchronously'
       );
     } finally {
       (prisma.auditLog as any).create = origAuditCreate2;

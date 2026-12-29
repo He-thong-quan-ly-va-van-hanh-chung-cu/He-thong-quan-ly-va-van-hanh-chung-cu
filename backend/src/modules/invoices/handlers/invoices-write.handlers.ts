@@ -197,15 +197,20 @@ export async function updateDraftInvoiceHandler(req: Request, res: Response) {
 
     const auditCtx = buildAuditContextFromRequest(req);
     const updated = await prisma.$transaction(async (tx) => {
+      const initial = await tx.invoice.findUnique({ where: { id: invoiceId }, select: { month: true } });
+      if (!initial) throw new Error('NOT_FOUND: Không tìm thấy hóa đơn.');
+      await assertPeriodOpen(initial.month, tx);
       await tx.$queryRaw`SELECT "id" FROM "Invoice" WHERE "id" = ${invoiceId} FOR UPDATE`;
       const existing = await tx.invoice.findUnique({ where: { id: invoiceId } });
       if (!existing) throw new Error('NOT_FOUND: Không tìm thấy hóa đơn.');
+      if (existing.month !== initial.month) {
+        throw new Error('CONFLICT: Kỳ hóa đơn vừa thay đổi đồng thời. Vui lòng thử lại.');
+      }
       if (existing.workflowStatus !== InvoiceWorkflowStatus.DRAFT) {
         throw new Error(
           `CONFLICT: Chỉ có thể sửa hóa đơn ở trạng thái DRAFT (hiện tại: ${existing.workflowStatus}). Hóa đơn đã phát hành phải dùng InvoiceAdjustment.`
         );
       }
-      await assertPeriodOpen(existing.month, tx);
 
       await tx.invoiceLineItem.deleteMany({ where: { invoiceId } });
       const next = await tx.invoice.update({
@@ -272,13 +277,18 @@ export async function submitInvoiceForApprovalHandler(req: Request, res: Respons
 
     const auditCtx = buildAuditContextFromRequest(req);
     const updated = await prisma.$transaction(async (tx) => {
+      const initial = await tx.invoice.findUnique({ where: { id: invoiceId }, select: { month: true } });
+      if (!initial) throw new Error('NOT_FOUND: Không tìm thấy hóa đơn.');
+      await assertPeriodOpen(initial.month, tx);
       await tx.$queryRaw`SELECT "id" FROM "Invoice" WHERE "id" = ${invoiceId} FOR UPDATE`;
       const existing = await tx.invoice.findUnique({ where: { id: invoiceId } });
       if (!existing) throw new Error('NOT_FOUND: Không tìm thấy hóa đơn.');
+      if (existing.month !== initial.month) {
+        throw new Error('CONFLICT: Kỳ hóa đơn vừa thay đổi đồng thời. Vui lòng thử lại.');
+      }
       if (existing.workflowStatus !== InvoiceWorkflowStatus.DRAFT) {
         throw new Error(`CONFLICT: Chỉ hóa đơn DRAFT mới có thể trình duyệt (hiện tại: ${existing.workflowStatus}).`);
       }
-      await assertPeriodOpen(existing.month, tx);
 
       const next = await tx.invoice.update({
         where: { id: invoiceId },
@@ -328,13 +338,18 @@ export async function approveInvoiceHandler(req: Request, res: Response) {
 
     const auditCtx = buildAuditContextFromRequest(req);
     const updated = await prisma.$transaction(async (tx) => {
+      const initial = await tx.invoice.findUnique({ where: { id: invoiceId }, select: { month: true } });
+      if (!initial) throw new Error('NOT_FOUND: Không tìm thấy hóa đơn.');
+      await assertPeriodOpen(initial.month, tx);
       await tx.$queryRaw`SELECT "id" FROM "Invoice" WHERE "id" = ${invoiceId} FOR UPDATE`;
       const existing = await tx.invoice.findUnique({ where: { id: invoiceId } });
       if (!existing) throw new Error('NOT_FOUND: Không tìm thấy hóa đơn.');
+      if (existing.month !== initial.month) {
+        throw new Error('CONFLICT: Kỳ hóa đơn vừa thay đổi đồng thời. Vui lòng thử lại.');
+      }
       if (existing.workflowStatus !== InvoiceWorkflowStatus.PENDING_APPROVAL) {
         throw new Error(`CONFLICT: Chỉ hóa đơn PENDING_APPROVAL mới có thể phê duyệt phát hành (hiện tại: ${existing.workflowStatus}).`);
       }
-      await assertPeriodOpen(existing.month, tx);
       await assertMakerChecker({
         createdById: existing.createdById,
         approverUser: req.user!,
@@ -429,16 +444,21 @@ export async function voidInvoiceHandler(req: Request, res: Response) {
 
     const auditCtx = buildAuditContextFromRequest(req);
     const updated = await prisma.$transaction(async (tx) => {
+      const initial = await tx.invoice.findUnique({ where: { id: invoiceId }, select: { month: true } });
+      if (!initial) throw new Error('NOT_FOUND: Không tìm thấy hóa đơn.');
+      await assertPeriodOpen(initial.month, tx);
       await tx.$queryRaw`SELECT "id" FROM "Invoice" WHERE "id" = ${invoiceId} FOR UPDATE`;
       const existing = await tx.invoice.findUnique({ where: { id: invoiceId } });
       if (!existing) throw new Error('NOT_FOUND: Không tìm thấy hóa đơn.');
+      if (existing.month !== initial.month) {
+        throw new Error('CONFLICT: Kỳ hóa đơn vừa thay đổi đồng thời. Vui lòng thử lại.');
+      }
       if (existing.workflowStatus === InvoiceWorkflowStatus.VOIDED) {
         throw new Error('CONFLICT: Hóa đơn đã ở trạng thái VOIDED.');
       }
       if (new Prisma.Decimal(existing.paidAmount).gt(0)) {
         throw new Error('CONFLICT: Không thể hủy (VOID) hóa đơn đã có tiền thực thu. Vui lòng đảo giao dịch thanh toán trước.');
       }
-      await assertPeriodOpen(existing.month, tx);
 
       const next = await tx.invoice.update({
         where: { id: invoiceId },
@@ -518,10 +538,20 @@ export async function updateInvoicePaymentHandler(req: Request, res: Response) {
         note,
       },
       runInTransaction: async (tx) => {
+        const currentPeriod = dateToPeriod(new Date());
         try {
+          await assertPeriodOpen(currentPeriod, tx);
           await tx.$queryRaw`SELECT "id" FROM "Invoice" WHERE "id" = ${invoiceId} FOR UPDATE`;
         } catch (lockError: any) {
-          console.error('[Invoices Controller - Concurrency Lock Error]:', sanitizeForLog(String(lockError?.message || lockError)));
+          const lockMsg = String(lockError?.message || lockError);
+          if (
+            lockMsg.startsWith('PERIOD_LOCKED:') ||
+            lockMsg.startsWith('INVALID_PERIOD:') ||
+            lockMsg.startsWith('PERIOD_LOCK_REQUIRED:')
+          ) {
+            throw lockError;
+          }
+          console.error('[Invoices Controller - Concurrency Lock Error]:', sanitizeForLog(lockMsg));
           throw new Error('LOCK_FAILED: Không thể thiết lập khóa an toàn cho hóa đơn. Vui lòng thử lại.');
         }
 
@@ -543,9 +573,6 @@ export async function updateInvoicePaymentHandler(req: Request, res: Response) {
             `INVOICE_NOT_ISSUED: Chỉ hóa đơn đã phát hành (ISSUED) mới được phép ghi nhận thanh toán (hiện tại: ${invoice.workflowStatus}).`
           );
         }
-
-        const currentPeriod = dateToPeriod(new Date());
-        await assertPeriodOpen(currentPeriod, tx);
 
         const cfg = await getOrCreateBuildingConfig(tx);
         const allowPartialPayment = Boolean(cfg?.allowPartialPayment);

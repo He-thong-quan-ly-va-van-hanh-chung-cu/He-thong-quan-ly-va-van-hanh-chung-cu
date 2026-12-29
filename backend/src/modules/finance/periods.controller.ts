@@ -16,7 +16,166 @@ import {
 import { invoicesRateLimiter } from '../../common/middleware/rate-limit';
 import { sanitizeForLog } from '../../common/middleware/error-handler';
 import { buildAuditContextFromRequest, writeAuditLog } from '../audit/audit.service';
-import { assertMakerChecker, isValidPeriod } from './finance.policy';
+import { assertMakerChecker, isValidPeriod, lockAccountingPeriodTx } from './finance.policy';
+
+export interface PeriodTransitionOptions {
+  period: string;
+  user: NonNullable<Express.Request['user']>;
+  reason: string | null;
+  auditCtx: Record<string, any>;
+  prismaClient?: any;
+  /** Internal hook for deterministic concurrency tests (invoked while holding advisory lock). */
+  onLockAcquired?: (tx: any, period: string) => Promise<void>;
+}
+
+export async function lockAccountingPeriod(opts: PeriodTransitionOptions) {
+  const { period, user, reason, auditCtx, prismaClient = prisma, onLockAcquired } = opts;
+  return prismaClient.$transaction(async (tx: any) => {
+    await lockAccountingPeriodTx(tx, period);
+    if (onLockAcquired) await onLockAcquired(tx, period);
+
+    const existing = await tx.accountingPeriod.findUnique({ where: { period } });
+    if (existing && existing.status === AccountingPeriodStatus.CLOSED) {
+      throw new Error(`INVALID_STATE: Kỳ kế toán ${period} đã CLOSED, không thể chuyển về LOCKED.`);
+    }
+    if (existing && existing.status === AccountingPeriodStatus.LOCKED) {
+      return existing;
+    }
+
+    const row = existing
+      ? await tx.accountingPeriod.update({
+          where: { period },
+          data: {
+            status: AccountingPeriodStatus.LOCKED,
+            lockedById: user.id,
+            lockedAt: new Date(),
+            reason: reason ?? existing.reason,
+          },
+        })
+      : await tx.accountingPeriod.create({
+          data: {
+            period,
+            status: AccountingPeriodStatus.LOCKED,
+            lockedById: user.id,
+            lockedAt: new Date(),
+            reason,
+          },
+        });
+
+    await writeAuditLog(
+      {
+        ...auditCtx,
+        action: 'ACCOUNTING_PERIOD_LOCKED',
+        entityType: 'AccountingPeriod',
+        entityId: period,
+        severity: AuditSeverity.WARNING,
+        reason,
+        beforeData: { status: existing?.status ?? AccountingPeriodStatus.OPEN },
+        afterData: { status: row.status, lockedById: row.lockedById },
+      },
+      tx
+    );
+    return row;
+  });
+}
+
+export async function closeAccountingPeriod(opts: PeriodTransitionOptions) {
+  const { period, user, reason, auditCtx, prismaClient = prisma, onLockAcquired } = opts;
+  return prismaClient.$transaction(async (tx: any) => {
+    await lockAccountingPeriodTx(tx, period);
+    if (onLockAcquired) await onLockAcquired(tx, period);
+
+    const existing = await tx.accountingPeriod.findUnique({ where: { period } });
+    if (existing && existing.status === AccountingPeriodStatus.CLOSED) {
+      return existing;
+    }
+
+    const row = existing
+      ? await tx.accountingPeriod.update({
+          where: { period },
+          data: {
+            status: AccountingPeriodStatus.CLOSED,
+            lockedById: user.id,
+            lockedAt: new Date(),
+            reason: reason ?? existing.reason,
+          },
+        })
+      : await tx.accountingPeriod.create({
+          data: {
+            period,
+            status: AccountingPeriodStatus.CLOSED,
+            lockedById: user.id,
+            lockedAt: new Date(),
+            reason,
+          },
+        });
+
+    await writeAuditLog(
+      {
+        ...auditCtx,
+        action: 'ACCOUNTING_PERIOD_CLOSED',
+        entityType: 'AccountingPeriod',
+        entityId: period,
+        severity: AuditSeverity.CRITICAL,
+        reason,
+        beforeData: { status: existing?.status ?? AccountingPeriodStatus.OPEN },
+        afterData: { status: row.status, lockedById: row.lockedById },
+      },
+      tx
+    );
+    return row;
+  });
+}
+
+export async function reopenAccountingPeriod(
+  opts: PeriodTransitionOptions & { reason: string }
+) {
+  const { period, user, reason, auditCtx, prismaClient = prisma, onLockAcquired } = opts;
+  return prismaClient.$transaction(async (tx: any) => {
+    await lockAccountingPeriodTx(tx, period);
+    if (onLockAcquired) await onLockAcquired(tx, period);
+
+    const existing = await tx.accountingPeriod.findUnique({ where: { period } });
+    if (!existing) {
+      throw new Error(`NOT_FOUND: Kỳ kế toán ${period} chưa từng bị khóa.`);
+    }
+    if (existing.status === AccountingPeriodStatus.OPEN) {
+      throw new Error(`INVALID_STATE: Kỳ kế toán ${period} đang ở trạng thái OPEN.`);
+    }
+
+    await assertMakerChecker({
+      createdById: existing.lockedById,
+      approverUser: user,
+      entityLabel: `mở lại kỳ kế toán ${period}`,
+      dbClient: tx,
+    });
+
+    const row = await tx.accountingPeriod.update({
+      where: { period },
+      data: {
+        status: AccountingPeriodStatus.OPEN,
+        unlockedById: user.id,
+        unlockedAt: new Date(),
+        reason: reason.slice(0, 500),
+      },
+    });
+
+    await writeAuditLog(
+      {
+        ...auditCtx,
+        action: 'ACCOUNTING_PERIOD_REOPENED',
+        entityType: 'AccountingPeriod',
+        entityId: period,
+        severity: AuditSeverity.CRITICAL,
+        reason,
+        beforeData: { status: existing.status, lockedById: existing.lockedById },
+        afterData: { status: row.status, unlockedById: row.unlockedById },
+      },
+      tx
+    );
+    return row;
+  });
+}
 
 const router = Router();
 router.use(extractUser);
@@ -50,49 +209,12 @@ router.post('/:period/lock', requirePermissions('accounting_periods.manage'), as
     const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 500) : null;
 
     const auditCtx = buildAuditContextFromRequest(req);
-    const result = await prisma.$transaction(async (tx) => {
-      const existing = await tx.accountingPeriod.findUnique({ where: { period } });
-      if (existing && existing.status === AccountingPeriodStatus.CLOSED) {
-        throw new Error(`INVALID_STATE: Kỳ kế toán ${period} đã CLOSED, không thể chuyển về LOCKED.`);
-      }
-      if (existing && existing.status === AccountingPeriodStatus.LOCKED) {
-        return existing;
-      }
-
-      const row = existing
-        ? await tx.accountingPeriod.update({
-            where: { period },
-            data: {
-              status: AccountingPeriodStatus.LOCKED,
-              lockedById: req.user!.id,
-              lockedAt: new Date(),
-              reason: reason ?? existing.reason,
-            },
-          })
-        : await tx.accountingPeriod.create({
-            data: {
-              period,
-              status: AccountingPeriodStatus.LOCKED,
-              lockedById: req.user!.id,
-              lockedAt: new Date(),
-              reason,
-            },
-          });
-
-      await writeAuditLog(
-        {
-          ...auditCtx,
-          action: 'ACCOUNTING_PERIOD_LOCKED',
-          entityType: 'AccountingPeriod',
-          entityId: period,
-          severity: AuditSeverity.WARNING,
-          reason,
-          beforeData: { status: existing?.status ?? AccountingPeriodStatus.OPEN },
-          afterData: { status: row.status, lockedById: row.lockedById },
-        },
-        tx
-      );
-      return row;
+    const result = await lockAccountingPeriod({
+      period,
+      user: req.user!,
+      reason,
+      auditCtx,
+      prismaClient: prisma,
     });
 
     return res.json({ success: true, data: result, message: `Đã khóa kỳ kế toán ${period}.` });
@@ -114,46 +236,12 @@ router.post('/:period/close', requirePermissions('accounting_periods.manage'), a
     const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 500) : null;
 
     const auditCtx = buildAuditContextFromRequest(req);
-    const result = await prisma.$transaction(async (tx) => {
-      const existing = await tx.accountingPeriod.findUnique({ where: { period } });
-      if (existing && existing.status === AccountingPeriodStatus.CLOSED) {
-        return existing;
-      }
-
-      const row = existing
-        ? await tx.accountingPeriod.update({
-            where: { period },
-            data: {
-              status: AccountingPeriodStatus.CLOSED,
-              lockedById: req.user!.id,
-              lockedAt: new Date(),
-              reason: reason ?? existing.reason,
-            },
-          })
-        : await tx.accountingPeriod.create({
-            data: {
-              period,
-              status: AccountingPeriodStatus.CLOSED,
-              lockedById: req.user!.id,
-              lockedAt: new Date(),
-              reason,
-            },
-          });
-
-      await writeAuditLog(
-        {
-          ...auditCtx,
-          action: 'ACCOUNTING_PERIOD_CLOSED',
-          entityType: 'AccountingPeriod',
-          entityId: period,
-          severity: AuditSeverity.CRITICAL,
-          reason,
-          beforeData: { status: existing?.status ?? AccountingPeriodStatus.OPEN },
-          afterData: { status: row.status, lockedById: row.lockedById },
-        },
-        tx
-      );
-      return row;
+    const result = await closeAccountingPeriod({
+      period,
+      user: req.user!,
+      reason,
+      auditCtx,
+      prismaClient: prisma,
     });
 
     return res.json({ success: true, data: result, message: `Đã chốt (CLOSE) kỳ kế toán ${period}.` });
@@ -180,46 +268,12 @@ router.post('/:period/reopen', requirePermissions('accounting_periods.reopen'), 
     }
 
     const auditCtx = buildAuditContextFromRequest(req);
-    const result = await prisma.$transaction(async (tx) => {
-      const existing = await tx.accountingPeriod.findUnique({ where: { period } });
-      if (!existing) {
-        throw new Error(`NOT_FOUND: Kỳ kế toán ${period} chưa từng bị khóa.`);
-      }
-      if (existing.status === AccountingPeriodStatus.OPEN) {
-        throw new Error(`INVALID_STATE: Kỳ kế toán ${period} đang ở trạng thái OPEN.`);
-      }
-
-      await assertMakerChecker({
-        createdById: existing.lockedById,
-        approverUser: req.user!,
-        entityLabel: `mở lại kỳ kế toán ${period}`,
-        dbClient: tx,
-      });
-
-      const row = await tx.accountingPeriod.update({
-        where: { period },
-        data: {
-          status: AccountingPeriodStatus.OPEN,
-          unlockedById: req.user!.id,
-          unlockedAt: new Date(),
-          reason: reason.slice(0, 500),
-        },
-      });
-
-      await writeAuditLog(
-        {
-          ...auditCtx,
-          action: 'ACCOUNTING_PERIOD_REOPENED',
-          entityType: 'AccountingPeriod',
-          entityId: period,
-          severity: AuditSeverity.CRITICAL,
-          reason,
-          beforeData: { status: existing.status, lockedById: existing.lockedById },
-          afterData: { status: row.status, unlockedById: row.unlockedById },
-        },
-        tx
-      );
-      return row;
+    const result = await reopenAccountingPeriod({
+      period,
+      user: req.user!,
+      reason,
+      auditCtx,
+      prismaClient: prisma,
     });
 
     return res.json({ success: true, data: result, message: `Đã mở lại kỳ kế toán ${period}.` });

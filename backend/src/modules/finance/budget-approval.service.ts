@@ -1,5 +1,10 @@
 // =========================================================================
 // DỊCH VỤ PHÊ DUYỆT NGÂN SÁCH (COMMITTED EXPENSE CHECK + SHARED SCOPE LOCK)
+// THỨ TỰ KHÓA TOÀN CỤC (GLOBAL LOCK ORDERING — CHỐNG DEADLOCK):
+//   Level 1: AccountingPeriod advisory lock (namespace 20260402, nếu thao tác gắn kỳ cụ thể)
+//   Level 2: BudgetScope advisory lock (namespace 20260401, fiscalYear + normalized category)
+//   Level 3: Row locks (Budget FOR UPDATE; luồng này không khóa dòng ExpenseVoucher)
+//
 // Final Finance Consistency Fix:
 //   - Tái sử dụng lockBudgetScopeTx() từ expense-approval.service.ts (namespace 20260401)
 //   - Thứ tự khóa bắt buộc: initial read -> advisory lock (fiscalYear + category)
@@ -38,6 +43,8 @@ export interface ApproveBudgetInput {
   overBudgetReason?: unknown;
   auditCtx: Record<string, any>;
   prisma?: any;
+  /** Internal hook for deterministic concurrency tests (invoked while holding budget scope lock). */
+  onBudgetScopeLocked?: (tx: any) => Promise<void>;
 }
 
 export async function approveBudget(input: ApproveBudgetInput) {
@@ -49,6 +56,7 @@ export async function approveBudget(input: ApproveBudgetInput) {
     overBudgetReason = null,
     auditCtx,
     prisma = defaultPrisma,
+    onBudgetScopeLocked,
   } = input;
 
   return prisma.$transaction(async (tx: any) => {
@@ -70,6 +78,9 @@ export async function approveBudget(input: ApproveBudgetInput) {
     // 2. Lấy advisory transaction lock dùng chung theo (fiscalYear + normalized category)
     const initialCategoryKey = normalizeBudgetCategory(initial.category);
     await lockBudgetScopeTx(tx, initial.fiscalYear, initialCategoryKey);
+    if (onBudgetScopeLocked) {
+      await onBudgetScopeLocked(tx);
+    }
 
     // 3. Khóa dòng Budget bằng SELECT ... FOR UPDATE (sau advisory lock, đúng thứ tự với approveExpenseVoucher)
     if (typeof tx.$queryRaw === 'function') {

@@ -55,7 +55,8 @@ async function findActiveTariff(
 
 async function prepareBatchContext(monthRaw: unknown) {
   const month = normalizeMonth(monthRaw);
-  await assertPeriodOpen(month);
+  // Read-only preview check; execute re-locks & re-verifies inside each per-room transaction.
+  await assertPeriodOpen(month, prisma, { allowReadOnlyOutsideTx: true });
   const { start, end } = periodToBounds(month);
   const cfg = await getOrCreateBuildingConfig();
   const allowNonOccupied = Boolean(cfg?.allowBillingNonOccupiedRooms);

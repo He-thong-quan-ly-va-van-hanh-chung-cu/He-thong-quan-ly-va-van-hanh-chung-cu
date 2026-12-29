@@ -228,6 +228,7 @@ router.get('/export/jobs', async (req: Request, res: Response) => {
         status: true,
         rowCount: true,
         fileName: true,
+        snapshotAt: true,
         expiresAt: true,
         createdAt: true,
         completedAt: true,
@@ -235,7 +236,13 @@ router.get('/export/jobs', async (req: Request, res: Response) => {
         requestedById: true,
       },
     });
-    return res.json({ success: true, data: jobs, message: 'Lấy danh sách tác vụ xuất báo cáo thành công.' });
+    const normalizedJobs = jobs.map((job) => ({
+      ...job,
+      // Only expose snapshotAt once worker has actually captured the snapshot & completed the job
+      snapshotAt: job.status === ReportExportJobStatus.COMPLETED ? job.snapshotAt : null,
+      requestedAt: job.createdAt,
+    }));
+    return res.json({ success: true, data: normalizedJobs, message: 'Lấy danh sách tác vụ xuất báo cáo thành công.' });
   } catch (err: any) {
     console.error('[List Export Jobs Error]:', sanitizeForLog(err?.message));
     return res.status(500).json({ success: false, data: null, message: 'Lỗi máy chủ khi tải danh sách tác vụ xuất.' });
@@ -255,6 +262,7 @@ router.get('/export/jobs/:jobCode', async (req: Request, res: Response) => {
         status: true,
         rowCount: true,
         fileName: true,
+        snapshotAt: true,
         expiresAt: true,
         createdAt: true,
         completedAt: true,
@@ -268,7 +276,15 @@ router.get('/export/jobs/:jobCode', async (req: Request, res: Response) => {
     if (job.requestedById !== req.user!.id && req.user!.role !== Role.ADMIN) {
       return res.status(403).json({ success: false, data: null, message: 'Bạn không có quyền xem tác vụ xuất này.' });
     }
-    return res.json({ success: true, data: job, message: 'Lấy trạng thái tác vụ thành công.' });
+    return res.json({
+      success: true,
+      data: {
+        ...job,
+        snapshotAt: job.status === ReportExportJobStatus.COMPLETED ? job.snapshotAt : null,
+        requestedAt: job.createdAt,
+      },
+      message: 'Lấy trạng thái tác vụ thành công.',
+    });
   } catch (err: any) {
     console.error('[Get Export Job Error]:', sanitizeForLog(err?.message));
     return res.status(500).json({ success: false, data: null, message: 'Lỗi máy chủ khi tải tác vụ xuất.' });

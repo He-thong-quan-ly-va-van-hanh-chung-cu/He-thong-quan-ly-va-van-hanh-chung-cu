@@ -116,6 +116,7 @@ router.post(
       if (
         msg.startsWith('INVALID_STATE:') ||
         msg.startsWith('PERIOD_LOCKED:') ||
+        msg.startsWith('SCOPE_CHANGED:') ||
         msg.startsWith('BUDGET_EXCEEDED:') ||
         msg.startsWith('BUDGET_REQUIRED:')
       ) {
@@ -153,7 +154,7 @@ router.post(
       if (msg.startsWith('MAKER_CHECKER_VIOLATION:') || msg.startsWith('THRESHOLD_APPROVAL_REQUIRED:')) {
         return res.status(403).json({ success: false, data: null, message: msg.split(':').slice(1).join(':').trim() });
       }
-      if (msg.startsWith('INVALID_STATE:') || msg.startsWith('PERIOD_LOCKED:')) {
+      if (msg.startsWith('INVALID_STATE:') || msg.startsWith('PERIOD_LOCKED:') || msg.startsWith('SCOPE_CHANGED:')) {
         return res.status(409).json({ success: false, data: null, message: msg.split(':').slice(1).join(':').trim() });
       }
       console.error('[BQT Reject Expense Error]:', sanitizeForLog(msg));

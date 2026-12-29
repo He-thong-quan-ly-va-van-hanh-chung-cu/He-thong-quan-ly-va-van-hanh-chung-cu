@@ -285,6 +285,11 @@ async function run() {
       getFinancialReport(validateReportFilters({ period: '2026-12', category: cat }).data, catMockDb)
     )
   );
+  const maintExpenseCats = [...capturedExpenseCats];
+  const maintBudgetCats = [...capturedBudgetCats];
+  capturedExpenseCats.length = 0;
+  capturedBudgetCats.length = 0;
+
   const facVariants = ['Facility   Maintenance', 'FACILITY MAINTENANCE'];
   const facResults = await Promise.all(
     facVariants.map((cat) =>
@@ -292,16 +297,62 @@ async function run() {
     )
   );
   assert(
-    capturedExpenseCats.slice(0, 3).every((c) => c === 'MAINTENANCE') &&
-      capturedBudgetCats.slice(0, 3).every((c) => c === 'MAINTENANCE') &&
+    maintExpenseCats.length > 0 &&
+      maintExpenseCats.every((c) => c === 'MAINTENANCE') &&
+      maintBudgetCats.length > 0 &&
+      maintBudgetCats.every((c) => c === 'MAINTENANCE') &&
       maintResults.every((r) => r.appliedFilters.category === 'MAINTENANCE' && r.summary.paidExpenseTotal === '200000.00' && r.budgetVsActual[0]?.approvedBudget === '500000.00'),
     'Financial report canonicalizes maintenance/MAINTENANCE/ Maintenance  in both ExpenseVoucher & Budget queries'
   );
   assert(
-    capturedExpenseCats.slice(3).every((c) => c === 'FACILITY MAINTENANCE') &&
-      capturedBudgetCats.slice(3).every((c) => c === 'FACILITY MAINTENANCE') &&
+    capturedExpenseCats.length > 0 &&
+      capturedExpenseCats.every((c) => c === 'FACILITY MAINTENANCE') &&
+      capturedBudgetCats.length > 0 &&
+      capturedBudgetCats.every((c) => c === 'FACILITY MAINTENANCE') &&
       facResults.every((r) => r.appliedFilters.category === 'FACILITY MAINTENANCE' && r.summary.paidExpenseTotal === '350000.00' && r.budgetVsActual[0]?.approvedBudget === '600000.00'),
     'Financial report canonicalizes Facility   Maintenance and FACILITY MAINTENANCE identically'
+  );
+
+  // 7b. P1-03 Unit Test: Budget vs Actual scope (Annual vs Monthly override + DRAFT non-override + Decimal)
+  const scopeMockDb = {
+    buildingConfig: { findUnique: async () => ({ timezone: 'Asia/Ho_Chi_Minh' }) },
+    invoice: { aggregate: async () => ({ _count: { id: 0 }, _sum: {} }), groupBy: async () => [] },
+    invoiceLineItem: { groupBy: async () => [] },
+    payment: { aggregate: async () => ({ _count: { id: 0 }, _sum: {} }), groupBy: async () => [], findMany: async () => [] },
+    paymentReversal: { aggregate: async () => ({ _count: { id: 0 }, _sum: {} }), groupBy: async () => [], findMany: async () => [] },
+    expenseVoucher: {
+      groupBy: async ({ by }: any) => {
+        if (by.includes('period') && by.includes('category')) {
+          return [
+            { category: 'MAINTENANCE', period: '2026-03', status: 'APPROVED', _sum: { amount: new Prisma.Decimal('80000000.00') } },
+            { category: 'MAINTENANCE', period: '2026-12', status: 'PAID', _sum: { amount: new Prisma.Decimal('5000000.00') } },
+            { category: 'MAINTENANCE', period: '2027-01', status: 'PAID', _sum: { amount: new Prisma.Decimal('9000000.00') } },
+          ];
+        }
+        return [];
+      },
+    },
+    budget: {
+      findMany: async ({ where }: any) => {
+        if (where?.period?.not === 'ANNUAL') {
+          return [{ fiscalYear: 2026, period: '2026-12', category: 'MAINTENANCE' }];
+        }
+        return [
+          { id: 10, fiscalYear: 2026, period: 'ANNUAL', category: 'MAINTENANCE', allocatedAmount: new Prisma.Decimal('100000000.00'), approvedAmount: new Prisma.Decimal('100000000.00') },
+          { id: 11, fiscalYear: 2026, period: '2026-12', category: 'MAINTENANCE', allocatedAmount: new Prisma.Decimal('10000000.00'), approvedAmount: new Prisma.Decimal('10000000.00') },
+        ];
+      },
+    },
+  };
+  const scopeRep = await getFinancialReport(validateReportFilters({ year: '2026' }).data, scopeMockDb);
+  const annRow = scopeRep.budgetVsActual.find((b: any) => b.period === 'ANNUAL');
+  const decRow = scopeRep.budgetVsActual.find((b: any) => b.period === '2026-12');
+  assert(
+    annRow?.committedExpense === '80000000.00' &&
+      annRow?.paidExpense === '0.00' &&
+      decRow?.committedExpense === '5000000.00' &&
+      decRow?.paidExpense === '5000000.00',
+    'Budget vs Actual isolates Annual (80M) from APPROVED Monthly 2026-12 (5M) and excludes 2027-01'
   );
 
   // 8. RBAC endpoint isolation (mock DB principal sync for unit test)

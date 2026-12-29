@@ -190,6 +190,52 @@ export async function getApprovedMonthlyPeriodsForAnnualScope(
 }
 
 /**
+ * Lấy bản đồ các kỳ tháng (YYYY-MM) có ngân sách APPROVED theo khóa `${fiscalYear}:${canonicalCategory}`
+ * bằng 1 truy vấn duy nhất (tránh N+1 khi dựng báo cáo Budget vs Actual).
+ * TUYỆT ĐỐI chỉ lọc status === APPROVED; DRAFT, PENDING_APPROVAL, REJECTED không ghi đè ANNUAL.
+ */
+export async function getApprovedMonthlyPeriodsMapTx(
+  tx: any,
+  fiscalYears: number[]
+): Promise<Map<string, string[]>> {
+  const result = new Map<string, string[]>();
+  const uniqueYears = Array.from(new Set(fiscalYears.filter((y) => Number.isInteger(y) && y > 0)));
+  if (uniqueYears.length === 0 || typeof tx?.budget?.findMany !== 'function') {
+    return result;
+  }
+
+  const rows = await tx.budget.findMany({
+    where: {
+      fiscalYear: { in: uniqueYears },
+      status: BudgetStatus.APPROVED,
+      period: { not: 'ANNUAL' },
+    },
+    select: { fiscalYear: true, period: true, category: true },
+  });
+  if (!Array.isArray(rows) || rows.length === 0) {
+    return result;
+  }
+
+  const tempSets = new Map<string, Set<string>>();
+  for (const r of rows) {
+    if (typeof r?.period !== 'string' || r.period === 'ANNUAL') continue;
+    if (r.fiscalYear === undefined || r.category === undefined) continue;
+    const key = `${r.fiscalYear}:${normalizeBudgetCategory(r.category)}`;
+    let set = tempSets.get(key);
+    if (!set) {
+      set = new Set<string>();
+      tempSets.set(key, set);
+    }
+    set.add(r.period);
+  }
+
+  for (const [key, set] of tempSets.entries()) {
+    result.set(key, Array.from(set).sort());
+  }
+  return result;
+}
+
+/**
  * Xây dựng bộ lọc period cho ExpenseVoucher thuộc phạm vi ngân sách ANNUAL,
  * loại trừ toàn bộ các tháng đã có ngân sách tháng APPROVED.
  */

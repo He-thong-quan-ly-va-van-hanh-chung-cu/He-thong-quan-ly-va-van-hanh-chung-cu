@@ -18,6 +18,7 @@ import { buildSafeCsvBuffer, ExportColumn, ExportMetadata } from './export-csv';
 import { buildSafeXlsxBuffer } from './export-xlsx';
 import { ParsedReportFilters, ReportType, serializeAppliedFilters } from './reports.validator';
 import { getDebtAgingReport, getFinancialReport } from './reports.financial.service';
+import { withReportSnapshotTx } from './reports.snapshot.util';
 import {
   getAssetsReport,
   getInventoryReport,
@@ -66,10 +67,12 @@ export interface ExportDataset {
   rows: Array<Record<string, unknown>>;
   timezone: string;
   truncated: boolean;
+  snapshotAt: Date;
 }
 
 /**
- * Thu thập dữ liệu export theo batch (cursor/page <= 100) tôn trọng quyền & PII masking.
+ * Thu thập dữ liệu export theo batch (cursor/page <= 100) bên trong 1 PostgreSQL REPEATABLE READ transaction.
+ * Mọi batch và truy vấn tổng hợp dùng chung 1 MVCC snapshot & snapshotAt duy nhất.
  */
 export async function loadReportExportDataset(
   reportType: ReportType,
@@ -80,204 +83,213 @@ export async function loadReportExportDataset(
 ): Promise<ExportDataset> {
   const effectiveMax = Math.max(1, Math.min(MAX_EXPORT_ROWS, maxRows));
 
-  if (reportType === 'financial') {
-    const fin = await getFinancialReport(filters, prisma);
-    const rows: Array<Record<string, unknown>> = fin.monthlySeries.map((m: any) => ({
-      month: m.month,
-      invoiceCount: m.invoiceCount,
-      totalReceivable: m.totalReceivable,
-      grossCashCollected: m.grossCashCollected,
-      postedReversals: m.postedReversals,
-      netCashCollected: m.netCashCollected,
-      paidExpense: m.paidExpense,
-      committedExpense: m.committedExpense,
-      netCashflow: m.netCashflow,
-    }));
-    return {
-      columns: [
-        { key: 'month', label: 'Kỳ (YYYY-MM)' },
-        { key: 'invoiceCount', label: 'Số hóa đơn ISSUED', isNumeric: true },
-        { key: 'totalReceivable', label: 'Tổng phải thu (VND)', isNumeric: true },
-        { key: 'grossCashCollected', label: 'Thu gộp (VND)', isNumeric: true },
-        { key: 'postedReversals', label: 'Đảo giao dịch POSTED (VND)', isNumeric: true },
-        { key: 'netCashCollected', label: 'Thực thu ròng (VND)', isNumeric: true },
-        { key: 'paidExpense', label: 'Đã chi (VND)', isNumeric: true },
-        { key: 'committedExpense', label: 'Cam kết chi (VND)', isNumeric: true },
-        { key: 'netCashflow', label: 'Dòng tiền ròng (VND)', isNumeric: true },
-      ],
-      rows: rows.slice(0, effectiveMax),
-      timezone: fin.timezone,
-      truncated: rows.length > effectiveMax,
-    };
-  }
-
-  if (reportType === 'operations') {
-    const ops = await getOperationsReport(filters, prisma);
-    const rows: Array<Record<string, unknown>> = [
-      { metric: 'Ticket tổng tạo', value: ops.tickets.totalCreated, note: 'Tất cả trạng thái' },
-      { metric: 'Ticket hoàn thành', value: ops.tickets.completedCount, note: 'COMPLETED + CLOSED' },
-      { metric: 'Ticket đã hủy', value: ops.tickets.cancelledCount, note: 'Không tính vào hoàn thành' },
-      { metric: 'Ticket SLA đạt (%)', value: ops.tickets.slaCompliancePercent ?? 'N/A', note: `Đã đánh giá: ${ops.tickets.slaEvaluatedCount}, thiếu timestamp: ${ops.tickets.slaSkippedNoTimestampCount}` },
-      { metric: 'WorkOrder hoàn thành', value: `${ops.workOrders.completed}/${ops.workOrders.total}`, note: ops.workOrders.completionPercent ? `${ops.workOrders.completionPercent}%` : 'N/A' },
-      { metric: 'PM tuân thủ', value: `${ops.preventiveMaintenance.completed}/${ops.preventiveMaintenance.total}`, note: ops.preventiveMaintenance.compliancePercent ? `${ops.preventiveMaintenance.compliancePercent}%` : 'N/A' },
-      { metric: 'Checklist hoàn tất', value: `${ops.checklists.completed}/${ops.checklists.total}`, note: ops.checklists.completionPercent ? `${ops.checklists.completionPercent}%` : 'N/A' },
-      { metric: 'Bao phủ ca trực', value: `${ops.shifts.coveredAssignments}/${ops.shifts.totalAssignments}`, note: ops.shifts.coveragePercent ? `${ops.shifts.coveragePercent}%` : 'N/A' },
-      { metric: 'Lượt khách ra/vào', value: ops.visitors.totalLogs, note: '' },
-      { metric: 'Cảnh báo khẩn cấp', value: ops.emergencyAlerts.total, note: `Đang mở: ${ops.emergencyAlerts.active}` },
-    ];
-    return {
-      columns: [
-        { key: 'metric', label: 'Chỉ số vận hành' },
-        { key: 'value', label: 'Giá trị' },
-        { key: 'note', label: 'Ghi chú' },
-      ],
-      rows,
-      timezone: 'Asia/Ho_Chi_Minh',
-      truncated: false,
-    };
-  }
-
-  // Paginated batch loaders for debt-aging, tickets, assets, inventory, security
-  const collectBatched = async (
-    fetchPage: (page: number, limit: number) => Promise<{ items: any[]; pagination: { totalPages: number }; timezone?: string }>
-  ) => {
-    const collected: any[] = [];
-    let page = 1;
-    let totalPages = 1;
-    let timezone = 'Asia/Ho_Chi_Minh';
-    let truncated = false;
-    while (page <= totalPages) {
-      const res = await fetchPage(page, 100);
-      if (res.timezone) timezone = res.timezone;
-      totalPages = res.pagination?.totalPages || 1;
-      for (const item of res.items || []) {
-        if (collected.length >= effectiveMax) {
-          truncated = true;
-          break;
-        }
-        collected.push(item);
-      }
-      if (truncated) break;
-      page += 1;
+  return withReportSnapshotTx(prisma, async ({ tx, snapshotAt }) => {
+    if (reportType === 'financial') {
+      const fin = await getFinancialReport(filters, tx, { existingSnapshotAt: snapshotAt });
+      const rows: Array<Record<string, unknown>> = fin.monthlySeries.map((m: any) => ({
+        month: m.month,
+        invoiceCount: m.invoiceCount,
+        totalReceivable: m.totalReceivable,
+        grossCashCollected: m.grossCashCollected,
+        postedReversals: m.postedReversals,
+        netCashCollected: m.netCashCollected,
+        paidExpense: m.paidExpense,
+        committedExpense: m.committedExpense,
+        netCashflow: m.netCashflow,
+      }));
+      return {
+        columns: [
+          { key: 'month', label: 'Kỳ (YYYY-MM)' },
+          { key: 'invoiceCount', label: 'Số hóa đơn ISSUED', isNumeric: true },
+          { key: 'totalReceivable', label: 'Tổng phải thu (VND)', isNumeric: true },
+          { key: 'grossCashCollected', label: 'Thu gộp (VND)', isNumeric: true },
+          { key: 'postedReversals', label: 'Đảo giao dịch POSTED (VND)', isNumeric: true },
+          { key: 'netCashCollected', label: 'Thực thu ròng (VND)', isNumeric: true },
+          { key: 'paidExpense', label: 'Đã chi (VND)', isNumeric: true },
+          { key: 'committedExpense', label: 'Cam kết chi (VND)', isNumeric: true },
+          { key: 'netCashflow', label: 'Dòng tiền ròng (VND)', isNumeric: true },
+        ],
+        rows: rows.slice(0, effectiveMax),
+        timezone: fin.timezone,
+        truncated: rows.length > effectiveMax,
+        snapshotAt,
+      };
     }
-    return { collected, timezone, truncated };
-  };
 
-  if (reportType === 'debt-aging') {
-    const { collected, timezone, truncated } = await collectBatched((p, l) =>
-      getDebtAgingReport({ ...filters, page: p, limit: l }, user, prisma)
-    );
-    const includeContact = Boolean(user && hasRequestPermission(user, 'residents.view_contact'));
-    return {
-      columns: [
-        { key: 'invoiceId', label: 'Mã HĐ', isNumeric: true },
-        { key: 'roomNumber', label: 'Căn hộ' },
-        { key: 'month', label: 'Kỳ' },
-        { key: 'dueDate', label: 'Hạn thanh toán' },
-        { key: 'overdueDays', label: 'Ngày quá hạn', isNumeric: true },
-        { key: 'bucket', label: 'Nhóm tuổi nợ' },
-        { key: 'totalAmount', label: 'Tổng tiền (VND)', isNumeric: true },
-        { key: 'netPaidAtCutoff', label: 'Thực thu tại cutoff (VND)', isNumeric: true },
-        { key: 'outstandingAtCutoff', label: 'Còn nợ tại cutoff (VND)', isNumeric: true },
-        { key: 'residentName', label: 'Cư dân' },
-        ...(includeContact ? [{ key: 'residentPhone', label: 'SĐT' }] : []),
-      ],
-      rows: collected.map((i) => ({
-        ...i,
-        residentName: i.resident?.fullName ?? '',
-        residentPhone: i.resident?.phone ?? '',
-      })),
-      timezone,
-      truncated,
+    if (reportType === 'operations') {
+      const ops = await getOperationsReport(filters, tx);
+      const rows: Array<Record<string, unknown>> = [
+        { metric: 'Ticket tổng tạo', value: ops.tickets.totalCreated, note: 'Tất cả trạng thái' },
+        { metric: 'Ticket hoàn thành', value: ops.tickets.completedCount, note: 'COMPLETED + CLOSED' },
+        { metric: 'Ticket đã hủy', value: ops.tickets.cancelledCount, note: 'Không tính vào hoàn thành' },
+        { metric: 'Ticket SLA đạt (%)', value: ops.tickets.slaCompliancePercent ?? 'N/A', note: `Đã đánh giá: ${ops.tickets.slaEvaluatedCount}, thiếu timestamp: ${ops.tickets.slaSkippedNoTimestampCount}` },
+        { metric: 'WorkOrder hoàn thành', value: `${ops.workOrders.completed}/${ops.workOrders.total}`, note: ops.workOrders.completionPercent ? `${ops.workOrders.completionPercent}%` : 'N/A' },
+        { metric: 'PM tuân thủ', value: `${ops.preventiveMaintenance.completed}/${ops.preventiveMaintenance.total}`, note: ops.preventiveMaintenance.compliancePercent ? `${ops.preventiveMaintenance.compliancePercent}%` : 'N/A' },
+        { metric: 'Checklist hoàn tất', value: `${ops.checklists.completed}/${ops.checklists.total}`, note: ops.checklists.completionPercent ? `${ops.checklists.completionPercent}%` : 'N/A' },
+        { metric: 'Bao phủ ca trực', value: `${ops.shifts.coveredAssignments}/${ops.shifts.totalAssignments}`, note: ops.shifts.coveragePercent ? `${ops.shifts.coveragePercent}%` : 'N/A' },
+        { metric: 'Lượt khách ra/vào', value: ops.visitors.totalLogs, note: '' },
+        { metric: 'Cảnh báo khẩn cấp', value: ops.emergencyAlerts.total, note: `Đang mở: ${ops.emergencyAlerts.active}` },
+      ];
+      return {
+        columns: [
+          { key: 'metric', label: 'Chỉ số vận hành' },
+          { key: 'value', label: 'Giá trị' },
+          { key: 'note', label: 'Ghi chú' },
+        ],
+        rows,
+        timezone: 'Asia/Ho_Chi_Minh',
+        truncated: false,
+        snapshotAt,
+      };
+    }
+
+    // Paginated batch loaders for debt-aging, tickets, assets, inventory, security
+    const collectBatched = async (
+      fetchPage: (page: number, limit: number) => Promise<{ items: any[]; pagination: { totalPages: number }; timezone?: string }>
+    ) => {
+      const collected: any[] = [];
+      let page = 1;
+      let totalPages = 1;
+      let timezone = 'Asia/Ho_Chi_Minh';
+      let truncated = false;
+      while (page <= totalPages) {
+        const res = await fetchPage(page, 100);
+        if (res.timezone) timezone = res.timezone;
+        totalPages = res.pagination?.totalPages || 1;
+        for (const item of res.items || []) {
+          if (collected.length >= effectiveMax) {
+            truncated = true;
+            break;
+          }
+          collected.push(item);
+        }
+        if (truncated) break;
+        page += 1;
+      }
+      return { collected, timezone, truncated };
     };
-  }
 
-  if (reportType === 'tickets') {
+    if (reportType === 'debt-aging') {
+      const { collected, timezone, truncated } = await collectBatched((p, l) =>
+        getDebtAgingReport({ ...filters, page: p, limit: l }, user, tx, { existingSnapshotAt: snapshotAt })
+      );
+      const includeContact = Boolean(user && hasRequestPermission(user, 'residents.view_contact'));
+      return {
+        columns: [
+          { key: 'invoiceId', label: 'Mã HĐ', isNumeric: true },
+          { key: 'roomNumber', label: 'Căn hộ' },
+          { key: 'month', label: 'Kỳ' },
+          { key: 'dueDate', label: 'Hạn thanh toán' },
+          { key: 'overdueDays', label: 'Ngày quá hạn', isNumeric: true },
+          { key: 'bucket', label: 'Nhóm tuổi nợ' },
+          { key: 'totalAmount', label: 'Tổng tiền (VND)', isNumeric: true },
+          { key: 'netPaidAtCutoff', label: 'Thực thu tại cutoff (VND)', isNumeric: true },
+          { key: 'outstandingAtCutoff', label: 'Còn nợ tại cutoff (VND)', isNumeric: true },
+          { key: 'residentName', label: 'Cư dân' },
+          ...(includeContact ? [{ key: 'residentPhone', label: 'SĐT' }] : []),
+        ],
+        rows: collected.map((i) => ({
+          ...i,
+          residentName: i.resident?.fullName ?? '',
+          residentPhone: i.resident?.phone ?? '',
+        })),
+        timezone,
+        truncated,
+        snapshotAt,
+      };
+    }
+
+    if (reportType === 'tickets') {
+      const { collected, timezone, truncated } = await collectBatched((p, l) =>
+        getTicketsReport({ ...filters, page: p, limit: l }, tx)
+      );
+      return {
+        columns: [
+          { key: 'id', label: 'Mã phiếu', isNumeric: true },
+          { key: 'title', label: 'Tiêu đề' },
+          { key: 'category', label: 'Hạng mục' },
+          { key: 'ticketType', label: 'Loại phiếu' },
+          { key: 'priority', label: 'Mức ưu tiên' },
+          { key: 'status', label: 'Trạng thái' },
+          { key: 'roomNumber', label: 'Căn hộ' },
+          { key: 'technicianName', label: 'Kỹ thuật phụ trách' },
+          { key: 'slaDueAt', label: 'Hạn SLA' },
+          { key: 'completedAt', label: 'Hoàn tất lúc' },
+          { key: 'createdAt', label: 'Tạo lúc' },
+        ],
+        rows: collected,
+        timezone,
+        truncated,
+        snapshotAt,
+      };
+    }
+
+    if (reportType === 'assets') {
+      const { collected, timezone, truncated } = await collectBatched((p, l) =>
+        getAssetsReport({ ...filters, page: p, limit: l }, tx)
+      );
+      return {
+        columns: [
+          { key: 'assetCode', label: 'Mã tài sản' },
+          { key: 'name', label: 'Tên tài sản' },
+          { key: 'category', label: 'Nhóm' },
+          { key: 'criticality', label: 'Mức độ quan trọng' },
+          { key: 'status', label: 'Trạng thái' },
+          { key: 'locationType', label: 'Vị trí' },
+          { key: 'vendorName', label: 'Nhà cung cấp' },
+          { key: 'workOrderCount', label: 'Số WorkOrder', isNumeric: true },
+          { key: 'maintenanceRunCount', label: 'Số đợt PM', isNumeric: true },
+        ],
+        rows: collected,
+        timezone,
+        truncated,
+        snapshotAt,
+      };
+    }
+
+    if (reportType === 'inventory') {
+      const { collected, timezone, truncated } = await collectBatched((p, l) =>
+        getInventoryReport({ ...filters, page: p, limit: l }, tx)
+      );
+      return {
+        columns: [
+          { key: 'sku', label: 'SKU' },
+          { key: 'name', label: 'Tên vật tư' },
+          { key: 'category', label: 'Nhóm' },
+          { key: 'unit', label: 'Đơn vị' },
+          { key: 'quantityOnHand', label: 'Tồn kho', isNumeric: true },
+          { key: 'minimumStock', label: 'Tồn tối thiểu', isNumeric: true },
+          { key: 'isLowStock', label: 'Dưới định mức' },
+          { key: 'storageLocation', label: 'Vị trí kho' },
+          { key: 'status', label: 'Trạng thái' },
+        ],
+        rows: collected,
+        timezone,
+        truncated,
+        snapshotAt,
+      };
+    }
+
+    // security
     const { collected, timezone, truncated } = await collectBatched((p, l) =>
-      getTicketsReport({ ...filters, page: p, limit: l }, prisma)
+      getSecurityReport({ ...filters, page: p, limit: l }, user, tx)
     );
     return {
       columns: [
-        { key: 'id', label: 'Mã phiếu', isNumeric: true },
-        { key: 'title', label: 'Tiêu đề' },
-        { key: 'category', label: 'Hạng mục' },
-        { key: 'ticketType', label: 'Loại phiếu' },
-        { key: 'priority', label: 'Mức ưu tiên' },
-        { key: 'status', label: 'Trạng thái' },
-        { key: 'roomNumber', label: 'Căn hộ' },
-        { key: 'technicianName', label: 'Kỹ thuật phụ trách' },
-        { key: 'slaDueAt', label: 'Hạn SLA' },
-        { key: 'completedAt', label: 'Hoàn tất lúc' },
-        { key: 'createdAt', label: 'Tạo lúc' },
+        { key: 'logNumber', label: 'Mã nhật ký' },
+        { key: 'eventType', label: 'Loại sự kiện' },
+        { key: 'severity', label: 'Mức độ' },
+        { key: 'occurredAt', label: 'Thời điểm' },
+        { key: 'location', label: 'Vị trí' },
+        { key: 'isSensitive', label: 'Nhạy cảm' },
+        { key: 'recordedByName', label: 'Người ghi nhận' },
       ],
       rows: collected,
       timezone,
       truncated,
+      snapshotAt,
     };
-  }
-
-  if (reportType === 'assets') {
-    const { collected, timezone, truncated } = await collectBatched((p, l) =>
-      getAssetsReport({ ...filters, page: p, limit: l }, prisma)
-    );
-    return {
-      columns: [
-        { key: 'assetCode', label: 'Mã tài sản' },
-        { key: 'name', label: 'Tên tài sản' },
-        { key: 'category', label: 'Nhóm' },
-        { key: 'criticality', label: 'Mức độ quan trọng' },
-        { key: 'status', label: 'Trạng thái' },
-        { key: 'locationType', label: 'Vị trí' },
-        { key: 'vendorName', label: 'Nhà cung cấp' },
-        { key: 'workOrderCount', label: 'Số WorkOrder', isNumeric: true },
-        { key: 'maintenanceRunCount', label: 'Số đợt PM', isNumeric: true },
-      ],
-      rows: collected,
-      timezone,
-      truncated,
-    };
-  }
-
-  if (reportType === 'inventory') {
-    const { collected, timezone, truncated } = await collectBatched((p, l) =>
-      getInventoryReport({ ...filters, page: p, limit: l }, prisma)
-    );
-    return {
-      columns: [
-        { key: 'sku', label: 'SKU' },
-        { key: 'name', label: 'Tên vật tư' },
-        { key: 'category', label: 'Nhóm' },
-        { key: 'unit', label: 'Đơn vị' },
-        { key: 'quantityOnHand', label: 'Tồn kho', isNumeric: true },
-        { key: 'minimumStock', label: 'Tồn tối thiểu', isNumeric: true },
-        { key: 'isLowStock', label: 'Dưới định mức' },
-        { key: 'storageLocation', label: 'Vị trí kho' },
-        { key: 'status', label: 'Trạng thái' },
-      ],
-      rows: collected,
-      timezone,
-      truncated,
-    };
-  }
-
-  // security
-  const { collected, timezone, truncated } = await collectBatched((p, l) =>
-    getSecurityReport({ ...filters, page: p, limit: l }, user, prisma)
-  );
-  return {
-    columns: [
-      { key: 'logNumber', label: 'Mã nhật ký' },
-      { key: 'eventType', label: 'Loại sự kiện' },
-      { key: 'severity', label: 'Mức độ' },
-      { key: 'occurredAt', label: 'Thời điểm' },
-      { key: 'location', label: 'Vị trí' },
-      { key: 'isSensitive', label: 'Nhạy cảm' },
-      { key: 'recordedByName', label: 'Người ghi nhận' },
-    ],
-    rows: collected,
-    timezone,
-    truncated,
-  };
+  });
 }
 
 async function estimateReportRowCount(
@@ -326,7 +338,7 @@ export async function generateExportFile(opts: {
   syncThreshold?: number;
 }) {
   const prisma = opts.prismaClient ?? defaultPrisma;
-  const snapshotAt = new Date();
+  const requestedAt = new Date();
   const appliedFilters = serializeAppliedFilters(opts.filters);
   const threshold = opts.syncThreshold ?? SYNC_EXPORT_THRESHOLD;
 
@@ -335,10 +347,12 @@ export async function generateExportFile(opts: {
   const shouldEnqueueAsync = opts.mode === 'async' || estimatedRows > threshold;
 
   // Real async export: create ONLY a PENDING job row (NO sync dataset load or buffer build!)
+  // NOTE: `createdAt` = request time; `snapshotAt` column is updated atomically by worker on COMPLETED
+  // to the actual REPEATABLE READ capture timestamp (API returns snapshotAt: null until COMPLETED).
   if (shouldEnqueueAsync && typeof prisma.reportExportJob?.create === 'function') {
-    const jobCode = `EXP-${snapshotAt.getUTCFullYear()}${String(snapshotAt.getUTCMonth() + 1).padStart(2, '0')}${String(snapshotAt.getUTCDate()).padStart(2, '0')}-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
-    const expiresAt = new Date(snapshotAt.getTime() + EXPORT_JOB_TTL_MS);
-    const fileName = buildSafeFileName(opts.reportType, opts.format, snapshotAt);
+    const jobCode = `EXP-${requestedAt.getUTCFullYear()}${String(requestedAt.getUTCMonth() + 1).padStart(2, '0')}${String(requestedAt.getUTCDate()).padStart(2, '0')}-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+    const expiresAt = new Date(requestedAt.getTime() + EXPORT_JOB_TTL_MS);
+    const fileName = buildSafeFileName(opts.reportType, opts.format, requestedAt);
     const contentType = getContentType(opts.format);
 
     const job = await prisma.reportExportJob.create({
@@ -354,7 +368,7 @@ export async function generateExportFile(opts: {
         payloadBytes: null,
         attemptCount: 0,
         maxAttempts: 3,
-        snapshotAt,
+        snapshotAt: requestedAt,
         requestedById: opts.user!.id,
         expiresAt,
       },
@@ -385,22 +399,27 @@ export async function generateExportFile(opts: {
         status: ReportExportJobStatus.PENDING,
         estimatedRows,
         filters: appliedFilters,
-        requestedAt: snapshotAt.toISOString(),
+        requestedAt: requestedAt.toISOString(),
         expiresAt: expiresAt.toISOString(),
       },
     });
 
     return {
       isAsyncJob: true as const,
-      job,
+      job: {
+        ...job,
+        snapshotAt: null,
+        requestedAt: job.createdAt,
+      },
       truncated: false,
     };
   }
 
   const dataset = await loadReportExportDataset(opts.reportType, opts.filters, opts.user, prisma);
+  const capturedSnapshotAt = dataset.snapshotAt;
   const metadata: ExportMetadata = {
     reportType: opts.reportType,
-    snapshotAt: snapshotAt.toISOString(),
+    snapshotAt: capturedSnapshotAt.toISOString(),
     timezone: dataset.timezone,
     filters: appliedFilters,
     rowCount: dataset.rows.length,
@@ -410,7 +429,7 @@ export async function generateExportFile(opts: {
     opts.format === 'xlsx'
       ? buildSafeXlsxBuffer({ columns: dataset.columns, rows: dataset.rows, metadata })
       : buildSafeCsvBuffer({ columns: dataset.columns, rows: dataset.rows, metadata });
-  const fileName = buildSafeFileName(opts.reportType, opts.format, snapshotAt);
+  const fileName = buildSafeFileName(opts.reportType, opts.format, capturedSnapshotAt);
   const contentType = getContentType(opts.format);
 
   await writeAuditLogSafe({
@@ -424,7 +443,8 @@ export async function generateExportFile(opts: {
       exportedRowCount: dataset.rows.length,
       truncated: dataset.truncated,
       filters: appliedFilters,
-      requestedAt: snapshotAt.toISOString(),
+      requestedAt: requestedAt.toISOString(),
+      snapshotAt: capturedSnapshotAt.toISOString(),
     },
   });
 
@@ -434,7 +454,7 @@ export async function generateExportFile(opts: {
     contentType,
     buffer,
     rowCount: dataset.rows.length,
-    snapshotAt: snapshotAt.toISOString(),
+    snapshotAt: capturedSnapshotAt.toISOString(),
     truncated: dataset.truncated,
   };
 }

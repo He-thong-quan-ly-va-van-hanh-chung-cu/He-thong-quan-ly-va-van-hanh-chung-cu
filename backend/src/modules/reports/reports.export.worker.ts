@@ -267,10 +267,11 @@ export async function processNextReportExportJob(
       loadReportExportDataset(job.reportType as ReportType, parsed.data, liveUser, prisma),
       timeoutMs
     );
+    const capturedSnapshotAt = dataset.snapshotAt;
 
     const metadata: ExportMetadata = {
       reportType: job.reportType,
-      snapshotAt: new Date(job.snapshotAt).toISOString(),
+      snapshotAt: capturedSnapshotAt.toISOString(),
       timezone: dataset.timezone,
       filters: job.filters || {},
       rowCount: dataset.rows.length,
@@ -282,7 +283,7 @@ export async function processNextReportExportJob(
         : buildSafeCsvBuffer({ columns: dataset.columns, rows: dataset.rows, metadata });
     const compressed = zlib.gzipSync(rawBuf);
 
-    // Owner-guarded CAS completion: NEVER overwrite if lease was lost to another worker
+    // Owner-guarded CAS completion: atomically record captured REPEATABLE READ snapshotAt
     const casRes = await prisma.reportExportJob.updateMany({
       where: {
         id: job.id,
@@ -293,6 +294,7 @@ export async function processNextReportExportJob(
         status: ReportExportJobStatus.COMPLETED,
         rowCount: dataset.rows.length,
         payloadBytes: compressed,
+        snapshotAt: capturedSnapshotAt,
         completedAt: new Date(),
         leaseOwnerId: null,
         leaseExpiresAt: null,
@@ -324,6 +326,7 @@ export async function processNextReportExportJob(
         exportedRowCount: dataset.rows.length,
         truncated: dataset.truncated,
         compressedBytes: compressed.length,
+        snapshotAt: capturedSnapshotAt.toISOString(),
       },
     });
 

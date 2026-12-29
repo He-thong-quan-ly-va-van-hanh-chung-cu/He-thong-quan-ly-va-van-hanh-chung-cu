@@ -230,14 +230,70 @@ export function isValidPeriod(period: unknown): period is string {
   return typeof period === 'string' && PERIOD_REGEX.test(period.trim());
 }
 
+export const ACCOUNTING_PERIOD_LOCK_NAMESPACE = 20260402;
+
 /**
- * Chặn mọi thao tác ghi tài chính vào kỳ kế toán LOCKED hoặc CLOSED.
+ * Khóa kỳ kế toán mức transaction bằng PostgreSQL advisory lock (hoạt động cả khi chưa có dòng AccountingPeriod).
+ * Khóa được giữ đến khi transaction COMMIT hoặc ROLLBACK.
+ * Không được truyền root PrismaClient (có $transaction) — bắt buộc gọi bên trong interactive transaction.
  */
-export async function assertPeriodOpen(period: string, dbClient: any = prisma): Promise<void> {
+export async function lockAccountingPeriodTx(tx: any, period: string): Promise<void> {
   if (!isValidPeriod(period)) {
     throw new Error(`INVALID_PERIOD: Kỳ kế toán không hợp lệ (${period}). Định dạng chuẩn: YYYY-MM.`);
   }
+  if (typeof tx?.$transaction === 'function') {
+    throw new Error(
+      `PERIOD_LOCK_REQUIRED: Phải khóa kỳ kế toán ${period} bên trong PostgreSQL transaction.`
+    );
+  }
+  if (typeof tx?.$queryRaw === 'function') {
+    await tx.$queryRaw<Array<{ locked: number }>>`
+      SELECT 1 AS locked
+      FROM (
+        SELECT pg_advisory_xact_lock(${ACCOUNTING_PERIOD_LOCK_NAMESPACE}::int, hashtext(${period}))
+      ) AS period_lock
+    `;
+    return;
+  }
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error(
+      `PERIOD_LOCK_REQUIRED: Không thể thiết lập transaction lock cho kỳ kế toán ${period} trong môi trường production.`
+    );
+  }
+}
+
+export interface AssertPeriodOpenOptions {
+  /** Chỉ dùng cho truy vấn xem trước read-only (không ghi dữ liệu). */
+  allowReadOnlyOutsideTx?: boolean;
+}
+
+/**
+ * Chặn mọi thao tác ghi tài chính vào kỳ kế toán LOCKED hoặc CLOSED.
+ * Với thao tác ghi: bắt buộc lấy transaction-level advisory lock trước rồi mới đọc lại trạng thái AccountingPeriod.
+ */
+export async function assertPeriodOpen(
+  period: string,
+  dbClient: any = prisma,
+  options?: AssertPeriodOpenOptions
+): Promise<void> {
+  if (!isValidPeriod(period)) {
+    throw new Error(`INVALID_PERIOD: Kỳ kế toán không hợp lệ (${period}). Định dạng chuẩn: YYYY-MM.`);
+  }
+  const allowReadOnly = options?.allowReadOnlyOutsideTx === true;
+  if (!allowReadOnly) {
+    if (typeof dbClient?.$transaction === 'function') {
+      throw new Error(
+        `PERIOD_LOCK_REQUIRED: Kiểm tra kỳ kế toán ${period} cho thao tác ghi bắt buộc chạy trong PostgreSQL transaction.`
+      );
+    }
+    await lockAccountingPeriodTx(dbClient, period);
+  }
   if (typeof dbClient?.accountingPeriod?.findUnique !== 'function') {
+    if (process.env.NODE_ENV === 'production') {
+      throw new Error(
+        `PERIOD_LOCK_REQUIRED: Không thể xác minh trạng thái kỳ kế toán ${period} trong môi trường production.`
+      );
+    }
     return;
   }
   const row = await dbClient.accountingPeriod.findUnique({
@@ -248,6 +304,18 @@ export async function assertPeriodOpen(period: string, dbClient: any = prisma): 
     throw new Error(
       `PERIOD_LOCKED: Kỳ kế toán ${period} đang ở trạng thái [${row.status}]. Không được phép tạo hoặc sửa đổi giao dịch tài chính.`
     );
+  }
+}
+
+/**
+ * Khóa và kiểm tra nhiều kỳ kế toán theo thứ tự tăng dần lexicographical để ngăn deadlock.
+ */
+export async function assertPeriodsOpen(periods: string[], tx: any): Promise<void> {
+  const uniqueSorted = Array.from(new Set(periods.map((p) => String(p ?? '').trim()))).sort((a, b) =>
+    a.localeCompare(b)
+  );
+  for (const period of uniqueSorted) {
+    await assertPeriodOpen(period, tx);
   }
 }
 

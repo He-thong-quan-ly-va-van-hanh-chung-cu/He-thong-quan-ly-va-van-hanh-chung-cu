@@ -59,14 +59,13 @@ export async function createInvoiceAdjustmentHandler(req: Request, res: Response
 
     const auditCtx = buildAuditContextFromRequest(req);
     const created = await prisma.$transaction(async (tx) => {
+      await assertPeriodOpen(dateToPeriod(new Date()), tx);
       await tx.$queryRaw`SELECT "id" FROM "Invoice" WHERE "id" = ${invoiceId} FOR UPDATE`;
       const invoice = await tx.invoice.findUnique({ where: { id: invoiceId } });
       if (!invoice) throw new Error('NOT_FOUND: Không tìm thấy hóa đơn.');
       if (invoice.workflowStatus !== InvoiceWorkflowStatus.ISSUED) {
         throw new Error(`CONFLICT: Chỉ có thể lập điều chỉnh cho hóa đơn đã phát hành (ISSUED). Hiện tại: ${invoice.workflowStatus}.`);
       }
-
-      await assertPeriodOpen(dateToPeriod(new Date()), tx);
 
       if (rawType === InvoiceAdjustmentType.CREDIT) {
         const nextTotal = new Prisma.Decimal(invoice.totalAmount).minus(amount);
@@ -140,6 +139,7 @@ export async function approveInvoiceAdjustmentHandler(req: Request, res: Respons
 
     const auditCtx = buildAuditContextFromRequest(req);
     const result = await prisma.$transaction(async (tx) => {
+      await assertPeriodOpen(dateToPeriod(new Date()), tx);
       await tx.$queryRaw`SELECT "id" FROM "Invoice" WHERE "id" = ${invoiceId} FOR UPDATE`;
       await tx.$queryRaw`SELECT "id" FROM "InvoiceAdjustment" WHERE "id" = ${adjId} AND "invoiceId" = ${invoiceId} FOR UPDATE`;
 
@@ -155,7 +155,6 @@ export async function approveInvoiceAdjustmentHandler(req: Request, res: Respons
         throw new Error(`CONFLICT: Hóa đơn không ở trạng thái ISSUED (${invoice.workflowStatus}).`);
       }
 
-      await assertPeriodOpen(dateToPeriod(new Date()), tx);
       await assertMakerChecker({
         createdById: adj.createdById,
         approverUser: req.user!,

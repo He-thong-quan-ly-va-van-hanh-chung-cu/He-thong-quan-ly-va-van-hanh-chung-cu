@@ -124,6 +124,21 @@ async function runTests() {
   await assertPeriodOpen('2026-11', openDb);
   assert(true, 'assertPeriodOpen allows OPEN period');
 
+  // 4b. assertPeriodOpen rejects root client (with $transaction) unless allowReadOnlyOutsideTx=true
+  const rootLikeDb = {
+    $transaction: async (fn: any) => fn(openDb),
+    accountingPeriod: openDb.accountingPeriod,
+  };
+  let rootBlocked = false;
+  try {
+    await assertPeriodOpen('2026-11', rootLikeDb);
+  } catch (err: any) {
+    rootBlocked = String(err.message).startsWith('PERIOD_LOCK_REQUIRED:');
+  }
+  assert(rootBlocked, 'assertPeriodOpen rejects root PrismaClient outside tx');
+  await assertPeriodOpen('2026-11', rootLikeDb, { allowReadOnlyOutsideTx: true });
+  assert(true, 'assertPeriodOpen permits read-only preview outside tx');
+
   // 5. Maker-Checker & threshold approval
   const mockDb = {
     buildingConfig: {

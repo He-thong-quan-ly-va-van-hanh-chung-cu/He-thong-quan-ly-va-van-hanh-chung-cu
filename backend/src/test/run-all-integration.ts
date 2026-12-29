@@ -182,7 +182,7 @@ async function main() {
     totalFailed += ecResult.failed;
 
     // BƯỚC 2S: DYNAMIC IMPORT VÀ CHẠY ONE-PASS FINAL HARDENING (GROUPS 1–9)
-    console.log('📦 BƯỚC 2S: Nạp và chạy Suite 19/19 (One-Pass Final Hardening)...');
+    console.log('📦 BƯỚC 2S: Nạp và chạy Suite 19/20 (One-Pass Final Hardening)...');
     const { runOnePassHardeningIntegrationTests } = await import(
       '../modules/finance/one-pass-hardening.integration.test'
     );
@@ -190,6 +190,16 @@ async function main() {
 
     totalPassed += ophResult.passed;
     totalFailed += ophResult.failed;
+
+    // BƯỚC 2T: MAINTENANCE BATCH 1 — CONCURRENCY & REPORT SNAPSHOT HARDENING
+    console.log('📦 BƯỚC 2T: Nạp và chạy Suite 20/20 (Maintenance Batch 1 — P1-01..P1-04)...');
+    const { runBatch1FinancialHardeningIntegrationTests } = await import(
+      '../modules/finance/batch1-financial-hardening.integration.test'
+    );
+    const b1Result = await runBatch1FinancialHardeningIntegrationTests(prisma, tracker);
+
+    totalPassed += b1Result.passed;
+    totalFailed += b1Result.failed;
   } catch (testError: any) {
     console.error('❌ Ngoại lệ nghiêm trọng trong quá trình chạy test:', testError);
     totalFailed++;
