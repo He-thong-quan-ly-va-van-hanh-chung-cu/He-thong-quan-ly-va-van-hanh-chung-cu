@@ -16,7 +16,17 @@ import {
 import defaultPrisma from '../../database/prisma';
 import { getOrCreateBuildingConfig } from '../settings/settings.service';
 import { hasRequestPermission } from '../../common/middleware/auth';
-import { ParsedReportFilters, periodBoundsUtc, serializeAppliedFilters } from './reports.validator';
+import {
+  ParsedReportFilters,
+  periodBoundsUtc,
+  resolveReportDateBoundsForTimezone,
+  serializeAppliedFilters,
+} from './reports.validator';
+import {
+  dateToPeriod,
+  DEFAULT_BUILDING_TIMEZONE,
+  isValidIanaTimezone,
+} from '../finance/finance.policy';
 import {
   canonicalCategorySql,
   getApprovedMonthlyPeriodsMapTx,
@@ -56,12 +66,17 @@ export function computeDebtAgingBucket(
   return 'over90';
 }
 
-function buildPeriodConstraint(filters: ParsedReportFilters): Prisma.StringFilter | string | undefined {
+function buildPeriodConstraint(
+  filters: ParsedReportFilters,
+  timezone: string = DEFAULT_BUILDING_TIMEZONE,
+  effectiveFrom: Date | null = filters.from,
+  effectiveTo: Date | null = filters.to
+): Prisma.StringFilter | string | undefined {
   if (filters.period) return filters.period;
   if (filters.month) return filters.month;
-  if (filters.from && filters.to) {
-    const startP = `${filters.from.getUTCFullYear()}-${String(filters.from.getUTCMonth() + 1).padStart(2, '0')}`;
-    const endP = `${filters.to.getUTCFullYear()}-${String(filters.to.getUTCMonth() + 1).padStart(2, '0')}`;
+  if (effectiveFrom && effectiveTo) {
+    const startP = dateToPeriod(effectiveFrom, timezone);
+    const endP = dateToPeriod(effectiveTo, timezone);
     return { gte: startP, lte: endP };
   }
   if (filters.year !== null) {
@@ -86,15 +101,17 @@ export async function getFinancialReport(
   snapshotOptions?: WithReportSnapshotOptions
 ) {
   return withReportSnapshotTx(prisma, async ({ tx, snapshotAt }) => {
-  const cfg = await getOrCreateBuildingConfig(tx).catch(() => ({ timezone: 'Asia/Ho_Chi_Minh' }));
-  const timezone = (cfg as any)?.timezone || 'Asia/Ho_Chi_Minh';
+  const cfg = await getOrCreateBuildingConfig(tx).catch(() => ({ timezone: DEFAULT_BUILDING_TIMEZONE }));
+  const rawTimezone = (cfg as any)?.timezone;
+  const timezone = isValidIanaTimezone(rawTimezone) ? rawTimezone.trim() : DEFAULT_BUILDING_TIMEZONE;
 
-  const periodFilter = buildPeriodConstraint(filters);
+  const { from: effectiveFrom, to: effectiveTo } = resolveReportDateBoundsForTimezone(filters, timezone);
+  const periodFilter = buildPeriodConstraint(filters, timezone, effectiveFrom, effectiveTo);
   const dateFilter: Prisma.DateTimeFilter | undefined =
-    filters.from || filters.to
+    effectiveFrom || effectiveTo
       ? {
-          ...(filters.from ? { gte: filters.from } : {}),
-          ...(filters.to ? { lte: filters.to } : {}),
+          ...(effectiveFrom ? { gte: effectiveFrom } : {}),
+          ...(effectiveTo ? { lte: effectiveTo } : {}),
         }
       : undefined;
 
@@ -181,8 +198,8 @@ export async function getFinancialReport(
 
   const monthlyPaymentConds: Prisma.Sql[] = [Prisma.sql`i."workflowStatus" = 'ISSUED'`];
   if (filters.roomId) monthlyPaymentConds.push(Prisma.sql`i."roomId" = ${filters.roomId}`);
-  if (filters.from) monthlyPaymentConds.push(Prisma.sql`p."paidAt" >= ${filters.from}`);
-  if (filters.to) monthlyPaymentConds.push(Prisma.sql`p."paidAt" <= ${filters.to}`);
+  if (effectiveFrom) monthlyPaymentConds.push(Prisma.sql`p."paidAt" >= ${effectiveFrom}`);
+  if (effectiveTo) monthlyPaymentConds.push(Prisma.sql`p."paidAt" <= ${effectiveTo}`);
 
   const monthlyRevConds: Prisma.Sql[] = [
     Prisma.sql`pr."status" = 'POSTED'`,
@@ -190,8 +207,8 @@ export async function getFinancialReport(
     Prisma.sql`i."workflowStatus" = 'ISSUED'`,
   ];
   if (filters.roomId) monthlyRevConds.push(Prisma.sql`i."roomId" = ${filters.roomId}`);
-  if (filters.from) monthlyRevConds.push(Prisma.sql`pr."postedAt" >= ${filters.from}`);
-  if (filters.to) monthlyRevConds.push(Prisma.sql`pr."postedAt" <= ${filters.to}`);
+  if (effectiveFrom) monthlyRevConds.push(Prisma.sql`pr."postedAt" >= ${effectiveFrom}`);
+  if (effectiveTo) monthlyRevConds.push(Prisma.sql`pr."postedAt" <= ${effectiveTo}`);
 
   const budgetExpenseConds: Prisma.Sql[] = [
     Prisma.sql`"status"::text IN ('APPROVED', 'PAID')`,
@@ -331,9 +348,11 @@ export async function getFinancialReport(
     },
     _sum: { amount: true },
   });
+  // Payment.paidAt & PaymentReversal.postedAt are PostgreSQL `timestamp without time zone`
+  // storing UTC wall timestamps written by Prisma. Convert UTC -> BuildingConfig.timezone safely via bound param.
   const monthlyPayments = hasRawSql
     ? await tx.$queryRaw(Prisma.sql`
-        SELECT to_char(p."paidAt" AT TIME ZONE 'UTC', 'YYYY-MM') AS "month",
+        SELECT to_char((p."paidAt" AT TIME ZONE 'UTC') AT TIME ZONE ${timezone}, 'YYYY-MM') AS "month",
                COALESCE(SUM(p."amount"), 0)::numeric(18,2)::text AS "total"
         FROM "Payment" p
         INNER JOIN "Invoice" i ON i."id" = p."invoiceId"
@@ -347,7 +366,7 @@ export async function getFinancialReport(
       });
   const monthlyReversals = hasRawSql
     ? await tx.$queryRaw(Prisma.sql`
-        SELECT to_char(pr."postedAt" AT TIME ZONE 'UTC', 'YYYY-MM') AS "month",
+        SELECT to_char((pr."postedAt" AT TIME ZONE 'UTC') AT TIME ZONE ${timezone}, 'YYYY-MM') AS "month",
                COALESCE(SUM(pr."amount"), 0)::numeric(18,2)::text AS "total"
         FROM "PaymentReversal" pr
         INNER JOIN "Payment" p ON p."id" = pr."paymentId"
@@ -550,8 +569,7 @@ export async function getFinancialReport(
       ensureMonth(p.month).paidCash = ensureMonth(p.month).paidCash.plus(toDec(p.total));
       continue;
     }
-    const d = new Date(p.paidAt);
-    const m = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+    const m = dateToPeriod(new Date(p.paidAt), timezone);
     ensureMonth(m).paidCash = ensureMonth(m).paidCash.plus(toDec(p.amount));
   }
   for (const r of monthlyReversals || []) {
@@ -560,8 +578,7 @@ export async function getFinancialReport(
       continue;
     }
     if (!r.postedAt) continue;
-    const d = new Date(r.postedAt);
-    const m = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+    const m = dateToPeriod(new Date(r.postedAt), timezone);
     ensureMonth(m).reversedCash = ensureMonth(m).reversedCash.plus(toDec(r.amount));
   }
 

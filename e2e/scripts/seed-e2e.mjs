@@ -116,14 +116,25 @@ async function main() {
   await upsertUser('e2e_unapproved', 'E2E Unapproved', Role.RESIDENT, null, null, true, false);
 
   // Public published building document for Resident E2E
-  const existingDoc = await prisma.buildingDocument.findFirst({ where: { title: 'Noi quy toa nha E2E' } });
+  // Explicitly assert valid Prisma enums so undefined never silently falls back to schema defaults.
+  if (
+    typeof DocumentCategory?.REGULATIONS !== 'string' ||
+    typeof DocumentVisibility?.RESIDENTS !== 'string' ||
+    typeof DocumentStatus?.PUBLISHED !== 'string'
+  ) {
+    throw new Error(
+      `Invalid BuildingDocument enum values: category=${DocumentCategory?.REGULATIONS}, visibility=${DocumentVisibility?.RESIDENTS}, status=${DocumentStatus?.PUBLISHED}`
+    );
+  }
+  const e2eDocTitle = 'Noi quy toa nha E2E';
+  const existingDoc = await prisma.buildingDocument.findFirst({ where: { title: e2eDocTitle } });
   if (!existingDoc) {
     await prisma.buildingDocument.create({
       data: {
-        title: 'Noi quy toa nha E2E',
-        category: DocumentCategory.HOUSE_RULES,
+        title: e2eDocTitle,
+        category: DocumentCategory.REGULATIONS,
         description: 'Tai lieu noi quy danh cho kiem thu E2E.',
-        visibility: DocumentVisibility.RESIDENTS_AND_STAFF,
+        visibility: DocumentVisibility.RESIDENTS,
         status: DocumentStatus.PUBLISHED,
         effectiveFrom: new Date('2025-01-01T00:00:00.000Z'),
         createdById: admin.id,
@@ -131,6 +142,39 @@ async function main() {
         publishedAt: new Date('2025-01-01T00:00:00.000Z'),
       },
     });
+  } else if (
+    existingDoc.category !== DocumentCategory.REGULATIONS ||
+    existingDoc.visibility !== DocumentVisibility.RESIDENTS ||
+    existingDoc.status !== DocumentStatus.PUBLISHED
+  ) {
+    // Idempotently repair ONLY this E2E fixture if previously seeded with legacy/invalid enum values.
+    await prisma.buildingDocument.update({
+      where: { id: existingDoc.id },
+      data: {
+        category: DocumentCategory.REGULATIONS,
+        visibility: DocumentVisibility.RESIDENTS,
+        status: DocumentStatus.PUBLISHED,
+        effectiveFrom: existingDoc.effectiveFrom || new Date('2025-01-01T00:00:00.000Z'),
+        publishedById: existingDoc.publishedById || admin.id,
+        publishedAt: existingDoc.publishedAt || new Date('2025-01-01T00:00:00.000Z'),
+      },
+    });
+  }
+
+  // Post-seed assertion verifying persisted enum values in PostgreSQL
+  const verifiedDoc = await prisma.buildingDocument.findFirst({
+    where: { title: e2eDocTitle },
+    select: { id: true, category: true, visibility: true, status: true },
+  });
+  if (
+    !verifiedDoc ||
+    verifiedDoc.category !== 'REGULATIONS' ||
+    verifiedDoc.visibility !== 'RESIDENTS' ||
+    verifiedDoc.status !== 'PUBLISHED'
+  ) {
+    throw new Error(
+      `Post-seed BuildingDocument assertion failed for "${e2eDocTitle}": ${JSON.stringify(verifiedDoc)}`
+    );
   }
 
   // Ensure an active management tariff exists for batch billing E2E

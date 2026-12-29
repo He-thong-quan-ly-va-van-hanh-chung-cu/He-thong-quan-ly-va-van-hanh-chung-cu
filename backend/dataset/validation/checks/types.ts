@@ -157,6 +157,25 @@ export interface SnapshotMediaAsset {
   updatedAt?: Date;
 }
 
+export interface PersistedModelCounts {
+  invoiceLineItems: number;
+  budgets: number;
+  expenseVouchers: number;
+  invoiceAdjustments: number;
+  paymentReversals: number;
+  accountingPeriods: number;
+  reportExportJobs: number;
+  vendors: number;
+  contracts: number;
+  assets: number;
+  maintenancePlans: number;
+  maintenanceRuns: number;
+  workOrders: number;
+  inventoryItems: number;
+  stockTransactions: number;
+  auditLogs: number;
+}
+
 export interface DatasetSnapshot {
   rooms: SnapshotRoom[];
   users: SnapshotUser[];

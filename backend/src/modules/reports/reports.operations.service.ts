@@ -22,6 +22,7 @@ import defaultPrisma from '../../database/prisma';
 import { getOrCreateBuildingConfig } from '../settings/settings.service';
 import { hasRequestPermission } from '../../common/middleware/auth';
 import { ParsedReportFilters, serializeAppliedFilters } from './reports.validator';
+import { withReportSnapshotTx, WithReportSnapshotOptions } from './reports.snapshot.util';
 
 function buildDateWhere(filters: ParsedReportFilters): Prisma.DateTimeFilter | undefined {
   if (!filters.from && !filters.to) return undefined;
@@ -38,10 +39,11 @@ function roundHours(msSum: number, count: number): number | null {
 
 export async function getTicketsReport(
   filters: ParsedReportFilters,
-  prisma: any = defaultPrisma
+  prisma: any = defaultPrisma,
+  snapshotOptions?: WithReportSnapshotOptions
 ) {
-  const snapshotAt = new Date();
-  const cfg = await getOrCreateBuildingConfig(prisma).catch(() => ({ timezone: 'Asia/Ho_Chi_Minh' }));
+  return withReportSnapshotTx(prisma, async ({ tx, snapshotAt }) => {
+  const cfg = await getOrCreateBuildingConfig(tx).catch(() => ({ timezone: 'Asia/Ho_Chi_Minh' }));
   const dateWhere = buildDateWhere(filters);
 
   const ticketWhere: Prisma.TicketWhereInput = {
@@ -57,7 +59,7 @@ export async function getTicketsReport(
 
   const skip = (filters.page - 1) * filters.limit;
 
-  const hasRawSql = typeof prisma.$queryRaw === 'function';
+  const hasRawSql = typeof tx.$queryRaw === 'function';
   const ticketSqlConds: Prisma.Sql[] = [Prisma.sql`t."status" <> 'CANCELLED'`];
   if (filters.from) ticketSqlConds.push(Prisma.sql`t."createdAt" >= ${filters.from}`);
   if (filters.to) ticketSqlConds.push(Prisma.sql`t."createdAt" <= ${filters.to}`);
@@ -69,100 +71,89 @@ export async function getTicketsReport(
     ticketSqlConds.push(Prisma.sql`t."status"::text = ${filters.status}`);
   }
 
-  const [
-    totalCreated,
-    byStatus,
-    byCategory,
-    byPriority,
-    byType,
-    reopenedDistinct,
-    slaAggOrCandidates,
-    pageItems,
-  ] = await Promise.all([
-    prisma.ticket.count({ where: ticketWhere }),
-    prisma.ticket.groupBy({ by: ['status'], where: ticketWhere, _count: { id: true } }),
-    prisma.ticket.groupBy({ by: ['category'], where: ticketWhere, _count: { id: true } }),
-    prisma.ticket.groupBy({ by: ['priority'], where: ticketWhere, _count: { id: true } }),
-    prisma.ticket.groupBy({ by: ['ticketType'], where: ticketWhere, _count: { id: true } }),
-    prisma.ticketHistory.findMany({
-      where: {
-        fromStatus: { in: [TicketStatus.CLOSED, TicketStatus.COMPLETED] },
-        toStatus: { in: [TicketStatus.PENDING, TicketStatus.ASSIGNED, TicketStatus.IN_PROGRESS] },
-        ticket: ticketWhere,
-      },
-      select: { ticketId: true },
-      distinct: ['ticketId'],
-    }),
-    hasRawSql
-      ? prisma.$queryRaw(Prisma.sql`
-          SELECT
-            COUNT(*) FILTER (
-              WHERE t."slaDueAt" IS NOT NULL
-                AND (t."status" NOT IN ('COMPLETED', 'CLOSED') OR t."completedAt" IS NOT NULL)
-            )::int AS "slaEvaluatedCount",
-            COUNT(*) FILTER (
-              WHERE t."slaDueAt" IS NOT NULL
-                AND (
-                  (t."status" IN ('COMPLETED', 'CLOSED') AND t."completedAt" IS NOT NULL AND t."completedAt" <= t."slaDueAt")
-                  OR (t."status" NOT IN ('COMPLETED', 'CLOSED') AND ${filters.cutoffDate} <= t."slaDueAt")
-                )
-            )::int AS "slaMetCount",
-            COUNT(*) FILTER (
-              WHERE t."slaDueAt" IS NOT NULL
-                AND (
-                  (t."status" IN ('COMPLETED', 'CLOSED') AND t."completedAt" IS NOT NULL AND t."completedAt" > t."slaDueAt")
-                  OR (t."status" NOT IN ('COMPLETED', 'CLOSED') AND ${filters.cutoffDate} > t."slaDueAt")
-                )
-            )::int AS "slaBreachedCount",
-            COUNT(*) FILTER (
-              WHERE t."slaDueAt" IS NULL
-                OR (t."status" IN ('COMPLETED', 'CLOSED') AND t."completedAt" IS NULL)
-            )::int AS "slaSkippedNoTimestampCount",
-            AVG(EXTRACT(EPOCH FROM (t."firstResponseAt" - t."createdAt")) / 3600.0) FILTER (
-              WHERE t."firstResponseAt" IS NOT NULL AND t."firstResponseAt" >= t."createdAt"
-            )::double precision AS "avgResponseHours",
-            AVG(EXTRACT(EPOCH FROM (t."completedAt" - t."createdAt")) / 3600.0) FILTER (
-              WHERE t."status" IN ('COMPLETED', 'CLOSED') AND t."completedAt" IS NOT NULL AND t."completedAt" >= t."createdAt"
-            )::double precision AS "avgResolutionHours"
-          FROM "Ticket" t
-          WHERE ${Prisma.join(ticketSqlConds, ' AND ')}
-        `)
-      : prisma.ticket.findMany({
-          where: { ...ticketWhere, status: { not: TicketStatus.CANCELLED } },
-          select: {
-            id: true,
-            status: true,
-            slaDueAt: true,
-            firstResponseAt: true,
-            completedAt: true,
-            createdAt: true,
-          },
-        }),
-    prisma.ticket.findMany({
-      where: ticketWhere,
-      skip,
-      take: filters.limit,
-      orderBy: [{ createdAt: filters.sortOrder }, { id: filters.sortOrder }],
-      select: {
-        id: true,
-        title: true,
-        category: true,
-        ticketType: true,
-        priority: true,
-        status: true,
-        roomId: true,
-        room: { select: { roomNumber: true } },
-        technicianId: true,
-        technician: { select: { fullName: true, department: true } },
-        slaDueAt: true,
-        firstResponseAt: true,
-        completedAt: true,
-        closedAt: true,
-        cancelledAt: true,
-        createdAt: true,
-      },
-    }),
-  ]);
+  const totalCreated = await tx.ticket.count({ where: ticketWhere });
+  const byStatus = await tx.ticket.groupBy({ by: ['status'], where: ticketWhere, _count: { id: true } });
+  const byCategory = await tx.ticket.groupBy({ by: ['category'], where: ticketWhere, _count: { id: true } });
+  const byPriority = await tx.ticket.groupBy({ by: ['priority'], where: ticketWhere, _count: { id: true } });
+  const byType = await tx.ticket.groupBy({ by: ['ticketType'], where: ticketWhere, _count: { id: true } });
+  const reopenedDistinct = await tx.ticketHistory.findMany({
+    where: {
+      fromStatus: { in: [TicketStatus.CLOSED, TicketStatus.COMPLETED] },
+      toStatus: { in: [TicketStatus.PENDING, TicketStatus.ASSIGNED, TicketStatus.IN_PROGRESS] },
+      ticket: ticketWhere,
+    },
+    select: { ticketId: true },
+    distinct: ['ticketId'],
+  });
+  const slaAggOrCandidates = hasRawSql
+    ? await tx.$queryRaw(Prisma.sql`
+        SELECT
+          COUNT(*) FILTER (
+            WHERE t."slaDueAt" IS NOT NULL
+              AND (t."status" NOT IN ('COMPLETED', 'CLOSED') OR t."completedAt" IS NOT NULL)
+          )::int AS "slaEvaluatedCount",
+          COUNT(*) FILTER (
+            WHERE t."slaDueAt" IS NOT NULL
+              AND (
+                (t."status" IN ('COMPLETED', 'CLOSED') AND t."completedAt" IS NOT NULL AND t."completedAt" <= t."slaDueAt")
+                OR (t."status" NOT IN ('COMPLETED', 'CLOSED') AND ${filters.cutoffDate} <= t."slaDueAt")
+              )
+          )::int AS "slaMetCount",
+          COUNT(*) FILTER (
+            WHERE t."slaDueAt" IS NOT NULL
+              AND (
+                (t."status" IN ('COMPLETED', 'CLOSED') AND t."completedAt" IS NOT NULL AND t."completedAt" > t."slaDueAt")
+                OR (t."status" NOT IN ('COMPLETED', 'CLOSED') AND ${filters.cutoffDate} > t."slaDueAt")
+              )
+          )::int AS "slaBreachedCount",
+          COUNT(*) FILTER (
+            WHERE t."slaDueAt" IS NULL
+              OR (t."status" IN ('COMPLETED', 'CLOSED') AND t."completedAt" IS NULL)
+          )::int AS "slaSkippedNoTimestampCount",
+          AVG(EXTRACT(EPOCH FROM (t."firstResponseAt" - t."createdAt")) / 3600.0) FILTER (
+            WHERE t."firstResponseAt" IS NOT NULL AND t."firstResponseAt" >= t."createdAt"
+          )::double precision AS "avgResponseHours",
+          AVG(EXTRACT(EPOCH FROM (t."completedAt" - t."createdAt")) / 3600.0) FILTER (
+            WHERE t."status" IN ('COMPLETED', 'CLOSED') AND t."completedAt" IS NOT NULL AND t."completedAt" >= t."createdAt"
+          )::double precision AS "avgResolutionHours"
+        FROM "Ticket" t
+        WHERE ${Prisma.join(ticketSqlConds, ' AND ')}
+      `)
+    : await tx.ticket.findMany({
+        where: { ...ticketWhere, status: { not: TicketStatus.CANCELLED } },
+        select: {
+          id: true,
+          status: true,
+          slaDueAt: true,
+          firstResponseAt: true,
+          completedAt: true,
+          createdAt: true,
+        },
+      });
+  const pageItems = await tx.ticket.findMany({
+    where: ticketWhere,
+    skip,
+    take: filters.limit,
+    orderBy: [{ createdAt: filters.sortOrder }, { id: filters.sortOrder }],
+    select: {
+      id: true,
+      title: true,
+      category: true,
+      ticketType: true,
+      priority: true,
+      status: true,
+      roomId: true,
+      room: { select: { roomNumber: true } },
+      technicianId: true,
+      technician: { select: { fullName: true, department: true } },
+      slaDueAt: true,
+      firstResponseAt: true,
+      completedAt: true,
+      closedAt: true,
+      cancelledAt: true,
+      createdAt: true,
+    },
+  });
 
   let completedCount = 0;
   let cancelledCount = 0;
@@ -296,54 +287,54 @@ export async function getTicketsReport(
       totalPages: Math.ceil(totalCreated / filters.limit) || 1,
     },
   };
+  }, snapshotOptions);
 }
 
 export async function getOperationsReport(
   filters: ParsedReportFilters,
-  prisma: any = defaultPrisma
+  prisma: any = defaultPrisma,
+  snapshotOptions?: WithReportSnapshotOptions
 ) {
+  return withReportSnapshotTx(prisma, async ({ tx, snapshotAt }) => {
   const dateWhere = buildDateWhere(filters);
-  const [ticketReport, woGroups, pmGroups, checklistGroups, shiftAssignments, visitorTotal, emergencyGroups] =
-    await Promise.all([
-      getTicketsReport({ ...filters, page: 1, limit: 1 }, prisma),
-      prisma.workOrder.groupBy({
-        by: ['status'],
-        where: {
-          ...(dateWhere ? { createdAt: dateWhere } : {}),
-          ...(filters.department ? { assignedDepartment: filters.department } : {}),
-        },
-        _count: { id: true },
-      }),
-      prisma.preventiveMaintenanceRun.groupBy({
-        by: ['status'],
-        where: dateWhere ? { scheduledFor: dateWhere } : {},
-        _count: { id: true },
-      }),
-      prisma.checklistRun.groupBy({
-        by: ['status'],
-        where: {
-          ...(dateWhere ? { scheduledFor: dateWhere } : {}),
-          ...(filters.department ? { assignedDepartment: filters.department } : {}),
-        },
-        _count: { id: true },
-      }),
-      prisma.shiftAssignment.groupBy({
-        by: ['status'],
-        where: {
-          ...(dateWhere ? { shiftSchedule: { shiftDate: dateWhere } } : {}),
-          ...(filters.department ? { shiftSchedule: { department: filters.department } } : {}),
-        },
-        _count: { id: true },
-      }),
-      prisma.visitorLog.count({
-        where: dateWhere ? { createdAt: dateWhere } : {},
-      }),
-      prisma.emergencyAlert.groupBy({
-        by: ['type', 'status'],
-        where: dateWhere ? { createdAt: dateWhere } : {},
-        _count: { id: true },
-      }),
-    ]);
+  const ticketReport = await getTicketsReport({ ...filters, page: 1, limit: 1 }, tx, { existingSnapshotAt: snapshotAt });
+  const woGroups = await tx.workOrder.groupBy({
+    by: ['status'],
+    where: {
+      ...(dateWhere ? { createdAt: dateWhere } : {}),
+      ...(filters.department ? { assignedDepartment: filters.department } : {}),
+    },
+    _count: { id: true },
+  });
+  const pmGroups = await tx.preventiveMaintenanceRun.groupBy({
+    by: ['status'],
+    where: dateWhere ? { scheduledFor: dateWhere } : {},
+    _count: { id: true },
+  });
+  const checklistGroups = await tx.checklistRun.groupBy({
+    by: ['status'],
+    where: {
+      ...(dateWhere ? { scheduledFor: dateWhere } : {}),
+      ...(filters.department ? { assignedDepartment: filters.department } : {}),
+    },
+    _count: { id: true },
+  });
+  const shiftAssignments = await tx.shiftAssignment.groupBy({
+    by: ['status'],
+    where: {
+      ...(dateWhere ? { shiftSchedule: { shiftDate: dateWhere } } : {}),
+      ...(filters.department ? { shiftSchedule: { department: filters.department } } : {}),
+    },
+    _count: { id: true },
+  });
+  const visitorTotal = await tx.visitorLog.count({
+    where: dateWhere ? { createdAt: dateWhere } : {},
+  });
+  const emergencyGroups = await tx.emergencyAlert.groupBy({
+    by: ['type', 'status'],
+    where: dateWhere ? { createdAt: dateWhere } : {},
+    _count: { id: true },
+  });
 
   const sumBy = (rows: any[]) => rows.reduce((acc, r) => acc + (r._count?.id || 0), 0);
   const countStatus = (rows: any[], statuses: string[]) =>
@@ -360,7 +351,7 @@ export async function getOperationsReport(
 
   return {
     reportType: 'operations',
-    snapshotAt: new Date().toISOString(),
+    snapshotAt: snapshotAt.toISOString(),
     appliedFilters: serializeAppliedFilters(filters),
     tickets: ticketReport.summary,
     workOrders: {
@@ -396,13 +387,15 @@ export async function getOperationsReport(
       byTypeAndStatus: emergencyGroups,
     },
   };
+  }, snapshotOptions);
 }
 
 export async function getAssetsReport(
   filters: ParsedReportFilters,
-  prisma: any = defaultPrisma
+  prisma: any = defaultPrisma,
+  snapshotOptions?: WithReportSnapshotOptions
 ) {
-  const snapshotAt = new Date();
+  return withReportSnapshotTx(prisma, async ({ tx, snapshotAt }) => {
   const cutoff = filters.cutoffDate;
   const in30Days = new Date(cutoff.getTime() + 30 * 24 * 60 * 60 * 1000);
   const in60Days = new Date(cutoff.getTime() + 60 * 24 * 60 * 60 * 1000);
@@ -417,66 +410,55 @@ export async function getAssetsReport(
 
   const skip = (filters.page - 1) * filters.limit;
 
-  const [
-    totalAssets,
-    activeAssets,
-    byCategory,
-    byStatus,
-    pmDueCount,
-    pmOverdueRuns,
-    expiringContracts,
-    items,
-  ] = await Promise.all([
-    prisma.asset.count({ where: assetWhere }),
-    prisma.asset.count({ where: { ...assetWhere, status: { not: AssetStatus.RETIRED } } }),
-    prisma.asset.groupBy({ by: ['category'], where: assetWhere, _count: { id: true } }),
-    prisma.asset.groupBy({ by: ['status'], where: assetWhere, _count: { id: true } }),
-    prisma.preventiveMaintenancePlan.count({
-      where: { status: MaintenancePlanStatus.ACTIVE, nextRunAt: { lte: in30Days } },
-    }),
-    prisma.preventiveMaintenanceRun.count({
-      where: {
-        status: { in: [MaintenanceRunStatus.SCHEDULED, MaintenanceRunStatus.PENDING] },
-        scheduledFor: { lt: cutoff },
-      },
-    }),
-    prisma.contract.findMany({
-      where: {
-        status: ContractStatus.ACTIVE,
-        endDate: { lte: in60Days },
-        ...(filters.vendorId ? { vendorId: filters.vendorId } : {}),
-      },
-      select: {
-        id: true,
-        contractNumber: true,
-        name: true,
-        endDate: true,
-        contractValue: true,
-        vendor: { select: { id: true, vendorCode: true, legalName: true } },
-      },
-      orderBy: [{ endDate: 'asc' }, { id: 'asc' }],
-      take: 100,
-    }),
-    prisma.asset.findMany({
-      where: assetWhere,
-      skip,
-      take: filters.limit,
-      orderBy: [{ id: 'desc' }],
-      select: {
-        id: true,
-        assetCode: true,
-        name: true,
-        category: true,
-        criticality: true,
-        status: true,
-        locationType: true,
-        roomId: true,
-        warrantyExpiresAt: true,
-        vendor: { select: { legalName: true } },
-        _count: { select: { workOrders: true, maintenanceRuns: true } },
-      },
-    }),
-  ]);
+  const totalAssets = await tx.asset.count({ where: assetWhere });
+  const activeAssets = await tx.asset.count({ where: { ...assetWhere, status: { not: AssetStatus.RETIRED } } });
+  const byCategory = await tx.asset.groupBy({ by: ['category'], where: assetWhere, _count: { id: true } });
+  const byStatus = await tx.asset.groupBy({ by: ['status'], where: assetWhere, _count: { id: true } });
+  const pmDueCount = await tx.preventiveMaintenancePlan.count({
+    where: { status: MaintenancePlanStatus.ACTIVE, nextRunAt: { lte: in30Days } },
+  });
+  const pmOverdueRuns = await tx.preventiveMaintenanceRun.count({
+    where: {
+      status: { in: [MaintenanceRunStatus.SCHEDULED, MaintenanceRunStatus.PENDING] },
+      scheduledFor: { lt: cutoff },
+    },
+  });
+  const expiringContracts = await tx.contract.findMany({
+    where: {
+      status: ContractStatus.ACTIVE,
+      endDate: { lte: in60Days },
+      ...(filters.vendorId ? { vendorId: filters.vendorId } : {}),
+    },
+    select: {
+      id: true,
+      contractNumber: true,
+      name: true,
+      endDate: true,
+      contractValue: true,
+      vendor: { select: { id: true, vendorCode: true, legalName: true } },
+    },
+    orderBy: [{ endDate: 'asc' }, { id: 'asc' }],
+    take: 100,
+  });
+  const items = await tx.asset.findMany({
+    where: assetWhere,
+    skip,
+    take: filters.limit,
+    orderBy: [{ id: 'desc' }],
+    select: {
+      id: true,
+      assetCode: true,
+      name: true,
+      category: true,
+      criticality: true,
+      status: true,
+      locationType: true,
+      roomId: true,
+      warrantyExpiresAt: true,
+      vendor: { select: { legalName: true } },
+      _count: { select: { workOrders: true, maintenanceRuns: true } },
+    },
+  });
 
   return {
     reportType: 'assets',
@@ -519,13 +501,15 @@ export async function getAssetsReport(
       totalPages: Math.ceil(totalAssets / filters.limit) || 1,
     },
   };
+  }, snapshotOptions);
 }
 
 export async function getInventoryReport(
   filters: ParsedReportFilters,
-  prisma: any = defaultPrisma
+  prisma: any = defaultPrisma,
+  snapshotOptions?: WithReportSnapshotOptions
 ) {
-  const snapshotAt = new Date();
+  return withReportSnapshotTx(prisma, async ({ tx, snapshotAt }) => {
   const dateWhere = buildDateWhere(filters);
   const itemWhere: Prisma.InventoryItemWhereInput = {
     ...(filters.category ? { category: filters.category } : {}),
@@ -534,39 +518,37 @@ export async function getInventoryReport(
 
   const skip = (filters.page - 1) * filters.limit;
 
-  const [allItemsForCount, stockTxGroups, pageItems] = await Promise.all([
-    prisma.inventoryItem.findMany({
-      where: itemWhere,
-      select: { id: true, status: true, quantityOnHand: true, minimumStock: true },
-    }),
-    prisma.stockTransaction.groupBy({
-      by: ['transactionType'],
-      where: {
-        ...(dateWhere ? { createdAt: dateWhere } : {}),
-        ...(filters.vendorId ? { vendorId: filters.vendorId } : {}),
-      },
-      _count: { id: true },
-      _sum: { quantity: true },
-    }),
-    prisma.inventoryItem.findMany({
-      where: itemWhere,
-      skip,
-      take: filters.limit,
-      orderBy: [{ sku: 'asc' }, { id: 'asc' }],
-      select: {
-        id: true,
-        sku: true,
-        name: true,
-        category: true,
-        unit: true,
-        quantityOnHand: true,
-        minimumStock: true,
-        storageLocation: true,
-        status: true,
-        preferredVendor: { select: { legalName: true } },
-      },
-    }),
-  ]);
+  const allItemsForCount = await tx.inventoryItem.findMany({
+    where: itemWhere,
+    select: { id: true, status: true, quantityOnHand: true, minimumStock: true },
+  });
+  const stockTxGroups = await tx.stockTransaction.groupBy({
+    by: ['transactionType'],
+    where: {
+      ...(dateWhere ? { createdAt: dateWhere } : {}),
+      ...(filters.vendorId ? { vendorId: filters.vendorId } : {}),
+    },
+    _count: { id: true },
+    _sum: { quantity: true },
+  });
+  const pageItems = await tx.inventoryItem.findMany({
+    where: itemWhere,
+    skip,
+    take: filters.limit,
+    orderBy: [{ sku: 'asc' }, { id: 'asc' }],
+    select: {
+      id: true,
+      sku: true,
+      name: true,
+      category: true,
+      unit: true,
+      quantityOnHand: true,
+      minimumStock: true,
+      storageLocation: true,
+      status: true,
+      preferredVendor: { select: { legalName: true } },
+    },
+  });
 
   let activeCount = 0;
   let lowStockCount = 0;
@@ -622,14 +604,16 @@ export async function getInventoryReport(
       totalPages: Math.ceil((allItemsForCount || []).length / filters.limit) || 1,
     },
   };
+  }, snapshotOptions);
 }
 
 export async function getSecurityReport(
   filters: ParsedReportFilters,
   user: Express.Request['user'],
-  prisma: any = defaultPrisma
+  prisma: any = defaultPrisma,
+  snapshotOptions?: WithReportSnapshotOptions
 ) {
-  const snapshotAt = new Date();
+  return withReportSnapshotTx(prisma, async ({ tx, snapshotAt }) => {
   const dateWhere = buildDateWhere(filters);
   const canViewSensitive = Boolean(user && hasRequestPermission(user, 'security_logs.view_sensitive'));
   const canViewVisitorContact = Boolean(user && hasRequestPermission(user, 'visitors.view_contact'));
@@ -651,55 +635,45 @@ export async function getSecurityReport(
 
   const skip = (filters.page - 1) * filters.limit;
 
-  const [
-    secByEvent,
-    secBySeverity,
-    secTotal,
-    secItems,
-    visitorByStatus,
-    emergencyRows,
-    recentVisitors,
-  ] = await Promise.all([
-    prisma.securityLog.groupBy({ by: ['eventType'], where: secLogWhere, _count: { id: true } }),
-    prisma.securityLog.groupBy({ by: ['severity'], where: secLogWhere, _count: { id: true } }),
-    prisma.securityLog.count({ where: secLogWhere }),
-    prisma.securityLog.findMany({
-      where: secLogWhere,
-      skip,
-      take: filters.limit,
-      orderBy: [{ occurredAt: 'desc' }, { id: 'desc' }],
-      select: {
-        id: true,
-        logNumber: true,
-        eventType: true,
-        severity: true,
-        occurredAt: true,
-        location: true,
-        isSensitive: true,
-        recordedBy: { select: { fullName: true } },
-      },
-    }),
-    prisma.visitorLog.groupBy({ by: ['status'], where: visitorWhere, _count: { id: true } }),
-    prisma.emergencyAlert.findMany({
-      where: emergencyWhere,
-      select: { type: true, status: true, createdAt: true, acknowledgedAt: true, resolvedAt: true },
-    }),
-    prisma.visitorLog.findMany({
-      where: visitorWhere,
-      take: 20,
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      select: {
-        id: true,
-        visitorCode: true,
-        fullName: true,
-        phone: true,
-        status: true,
-        hostRoom: { select: { roomNumber: true } },
-        checkedInAt: true,
-        checkedOutAt: true,
-      },
-    }),
-  ]);
+  const secByEvent = await tx.securityLog.groupBy({ by: ['eventType'], where: secLogWhere, _count: { id: true } });
+  const secBySeverity = await tx.securityLog.groupBy({ by: ['severity'], where: secLogWhere, _count: { id: true } });
+  const secTotal = await tx.securityLog.count({ where: secLogWhere });
+  const secItems = await tx.securityLog.findMany({
+    where: secLogWhere,
+    skip,
+    take: filters.limit,
+    orderBy: [{ occurredAt: 'desc' }, { id: 'desc' }],
+    select: {
+      id: true,
+      logNumber: true,
+      eventType: true,
+      severity: true,
+      occurredAt: true,
+      location: true,
+      isSensitive: true,
+      recordedBy: { select: { fullName: true } },
+    },
+  });
+  const visitorByStatus = await tx.visitorLog.groupBy({ by: ['status'], where: visitorWhere, _count: { id: true } });
+  const emergencyRows = await tx.emergencyAlert.findMany({
+    where: emergencyWhere,
+    select: { type: true, status: true, createdAt: true, acknowledgedAt: true, resolvedAt: true },
+  });
+  const recentVisitors = await tx.visitorLog.findMany({
+    where: visitorWhere,
+    take: 20,
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    select: {
+      id: true,
+      visitorCode: true,
+      fullName: true,
+      phone: true,
+      status: true,
+      hostRoom: { select: { roomNumber: true } },
+      checkedInAt: true,
+      checkedOutAt: true,
+    },
+  });
 
   let ackMsSum = 0;
   let ackCount = 0;
@@ -765,4 +739,5 @@ export async function getSecurityReport(
       totalPages: Math.ceil(secTotal / filters.limit) || 1,
     },
   };
+  }, snapshotOptions);
 }

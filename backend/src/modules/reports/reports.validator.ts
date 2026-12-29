@@ -8,6 +8,12 @@ import {
   TicketPriority,
 } from '@prisma/client';
 import {
+  assertValidIanaTimezone,
+  dateBoundsInTimezone,
+  DEFAULT_BUILDING_TIMEZONE,
+  periodBoundsInTimezone,
+} from '../finance/finance.policy';
+import {
   CANONICAL_CATEGORY_WHITESPACE_RE,
   normalizeBudgetCategory,
 } from '../finance/budget-scope.util';
@@ -35,6 +41,12 @@ export const VALID_REPORT_TYPES: Set<string> = new Set<ReportType>([
 export interface ParsedReportFilters {
   from: Date | null;
   to: Date | null;
+  /** Raw YYYY-MM-DD when client passed a date-only `from` (no time/offset); aligned to BuildingConfig.timezone at query time. */
+  rawFromDateOnly?: string | null;
+  /** Raw YYYY-MM-DD when client passed a date-only `to` (no time/offset); aligned to BuildingConfig.timezone at query time. */
+  rawToDateOnly?: string | null;
+  /** True when `from`/`to` were derived automatically from `period`/`month`/`quarter`/`year`. */
+  dateRangeDerivedFromPeriod?: boolean;
   month: string | null;
   quarter: number | null;
   year: number | null;
@@ -71,20 +83,29 @@ function parsePositiveIntStrict(raw: unknown, fieldName: string): { value: numbe
   return { value: num };
 }
 
-function parseDateStrict(raw: unknown, fieldName: string, endOfDay = false): { value: Date | null; error?: string } {
-  if (raw === undefined || raw === null || raw === '') return { value: null };
+function parseDateStrict(
+  raw: unknown,
+  fieldName: string,
+  endOfDay = false
+): { value: Date | null; rawDateOnly: string | null; error?: string } {
+  if (raw === undefined || raw === null || raw === '') return { value: null, rawDateOnly: null };
   const str = String(raw).trim();
   if (!/^\d{4}-\d{2}-\d{2}/.test(str)) {
-    return { value: null, error: `Tham số ${fieldName} phải theo định dạng YYYY-MM-DD hoặc ISO-8601.` };
+    return {
+      value: null,
+      rawDateOnly: null,
+      error: `Tham số ${fieldName} phải theo định dạng YYYY-MM-DD hoặc ISO-8601.`,
+    };
   }
-  const iso = /^\d{4}-\d{2}-\d{2}$/.test(str)
+  const isDateOnly = /^\d{4}-\d{2}-\d{2}$/.test(str);
+  const iso = isDateOnly
     ? `${str}T${endOfDay ? '23:59:59.999' : '00:00:00.000'}Z`
     : str;
   const parsed = new Date(iso);
   if (Number.isNaN(parsed.getTime())) {
-    return { value: null, error: `Tham số ${fieldName} không phải ngày hợp lệ.` };
+    return { value: null, rawDateOnly: null, error: `Tham số ${fieldName} không phải ngày hợp lệ.` };
   }
-  return { value: parsed };
+  return { value: parsed, rawDateOnly: isDateOnly ? str : null };
 }
 
 export function periodBoundsUtc(period: string): { start: Date; end: Date } {
@@ -94,6 +115,51 @@ export function periodBoundsUtc(period: string): { start: Date; end: Date } {
   const start = new Date(Date.UTC(year, monthIdx, 1, 0, 0, 0, 0));
   const end = new Date(Date.UTC(year, monthIdx + 1, 0, 23, 59, 59, 999));
   return { start, end };
+}
+
+/**
+ * Hợp đồng timezone thống nhất cho bộ lọc báo cáo tài chính:
+ *   - Nếu `from`/`to` được suy ra từ `period`/`month`/`quarter`/`year` -> tính lại biên [start, end] theo BuildingConfig.timezone.
+ *   - Nếu người dùng truyền ngày không kèm giờ (`YYYY-MM-DD`) -> hiểu là đầu ngày / cuối ngày tại BuildingConfig.timezone.
+ *   - Nếu người dùng truyền timestamp ISO-8601 có offset/`Z` -> giữ nguyên thời điểm tuyệt đối.
+ */
+export function resolveReportDateBoundsForTimezone(
+  filters: ParsedReportFilters,
+  timezone: string = DEFAULT_BUILDING_TIMEZONE
+): { from: Date | null; to: Date | null } {
+  const tz = assertValidIanaTimezone(timezone);
+  const effectivePeriod = filters.period || filters.month;
+
+  if (filters.dateRangeDerivedFromPeriod) {
+    if (effectivePeriod) {
+      const b = periodBoundsInTimezone(effectivePeriod, tz);
+      return { from: b.start, to: b.end };
+    }
+    if (filters.year !== null && filters.quarter !== null) {
+      const startMonth = (filters.quarter - 1) * 3 + 1;
+      const endMonth = startMonth + 2;
+      const startP = `${filters.year}-${String(startMonth).padStart(2, '0')}`;
+      const endP = `${filters.year}-${String(endMonth).padStart(2, '0')}`;
+      return {
+        from: periodBoundsInTimezone(startP, tz).start,
+        to: periodBoundsInTimezone(endP, tz).end,
+      };
+    }
+    if (filters.year !== null) {
+      return {
+        from: periodBoundsInTimezone(`${filters.year}-01`, tz).start,
+        to: periodBoundsInTimezone(`${filters.year}-12`, tz).end,
+      };
+    }
+  }
+
+  const from = filters.rawFromDateOnly
+    ? dateBoundsInTimezone(filters.rawFromDateOnly, false, tz)
+    : filters.from;
+  const to = filters.rawToDateOnly
+    ? dateBoundsInTimezone(filters.rawToDateOnly, true, tz)
+    : filters.to;
+  return { from, to };
 }
 
 export function validateReportFilters(
@@ -114,10 +180,12 @@ export function validateReportFilters(
   const fromRes = parseDateStrict(q.from, 'from', false);
   if (fromRes.error) errors.push(fromRes.error);
   else from = fromRes.value;
+  const rawFromDateOnly = fromRes.error ? null : fromRes.rawDateOnly;
 
   const toRes = parseDateStrict(q.to, 'to', true);
   if (toRes.error) errors.push(toRes.error);
   else to = toRes.value;
+  const rawToDateOnly = toRes.error ? null : toRes.rawDateOnly;
 
   if (q.period !== undefined && q.period !== null && q.period !== '') {
     const p = String(q.period).trim();
@@ -152,18 +220,22 @@ export function validateReportFilters(
   }
 
   // Derive date range cleanly if from/to omitted
+  let dateRangeDerivedFromPeriod = false;
   const effectivePeriod = period || month;
   if (!from && !to && effectivePeriod) {
     const b = periodBoundsUtc(effectivePeriod);
     from = b.start;
     to = b.end;
+    dateRangeDerivedFromPeriod = true;
   } else if (!from && !to && year !== null && quarter !== null) {
     const startMonth = (quarter - 1) * 3;
     from = new Date(Date.UTC(year, startMonth, 1, 0, 0, 0, 0));
     to = new Date(Date.UTC(year, startMonth + 3, 0, 23, 59, 59, 999));
+    dateRangeDerivedFromPeriod = true;
   } else if (!from && !to && year !== null) {
     from = new Date(Date.UTC(year, 0, 1, 0, 0, 0, 0));
     to = new Date(Date.UTC(year, 11, 31, 23, 59, 59, 999));
+    dateRangeDerivedFromPeriod = true;
   }
 
   if (from && to && from.getTime() > to.getTime()) {
@@ -256,6 +328,9 @@ export function validateReportFilters(
     data: {
       from,
       to,
+      rawFromDateOnly,
+      rawToDateOnly,
+      dateRangeDerivedFromPeriod,
       month,
       quarter,
       year,

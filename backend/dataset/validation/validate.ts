@@ -25,12 +25,19 @@ import {
   maskCCCD,
   maskBankAccount,
 } from './checks/privacy.check';
-import { CheckResult, DatasetSnapshot, ModelCounts } from './checks/types';
+import { CheckResult, DatasetSnapshot, ModelCounts, PersistedModelCounts } from './checks/types';
+import {
+  emptyPersistedModelCounts,
+  PERSISTED_DB_CHECK_NAMES,
+  runPersistedDatabaseChecksTx,
+} from './checks/persisted-db.check';
 
 export {
   CheckResult,
   DatasetSnapshot,
   ModelCounts,
+  PersistedModelCounts,
+  PERSISTED_DB_CHECK_NAMES,
   checkCounts,
   checkRelationalIntegrity,
   checkFinancialIntegrity,
@@ -48,11 +55,13 @@ export interface DatasetValidationReport {
   timestamp: string;
   mode: 'IN_MEMORY' | 'DATABASE';
   targetDatabase?: string;
+  databaseReadOnlyEnforced?: boolean;
   totalChecks: number;
   passedChecks: number;
   failedChecks: number;
   overallStatus: 'PASS' | 'FAIL';
   modelCounts: ModelCounts;
+  persistedModelCounts?: PersistedModelCounts;
   results: CheckResult[];
 }
 
@@ -240,7 +249,7 @@ export function assertSafeDatabaseValidation(
 }
 
 /**
- * Danh sách 8 tên tiêu chuẩn kiểm định chính thức
+ * Danh sách 8 tên tiêu chuẩn kiểm định chính thức cho chế độ IN_MEMORY
  */
 export const VALIDATION_CHECK_NAMES = [
   'Counts Integrity Check',
@@ -251,6 +260,14 @@ export const VALIDATION_CHECK_NAMES = [
   'Notification Integrity Check',
   'Media Integrity Check',
   'Privacy & PII Integrity Check',
+] as const;
+
+/**
+ * Danh sách 12 tên tiêu chuẩn kiểm định chính thức cho chế độ DATABASE (8 cốt lõi + 4 persisted SQL invariants)
+ */
+export const DATABASE_VALIDATION_CHECK_NAMES = [
+  ...VALIDATION_CHECK_NAMES,
+  ...PERSISTED_DB_CHECK_NAMES,
 ] as const;
 
 /**
@@ -391,12 +408,20 @@ export function validateDatabase(
 
   return (async () => {
     try {
-      // 2. Đọc toàn bộ snapshot dữ liệu trong một Transaction Read-Only nhất quán
-      // Sử dụng Prisma.TransactionIsolationLevel.RepeatableRead (Blocker D)
-      // TUYỆT ĐỐI CHỈ DÙNG findMany, KHÔNG dùng write/update/delete/mutation
+      // 2. Đọc toàn bộ snapshot dữ liệu trong một Transaction Read-Only + RepeatableRead nhất quán
+      // Bắt buộc SET TRANSACTION READ ONLY ở đầu transaction (cấp PostgreSQL) để đảm bảo 0 ghi/sửa/xóa.
+      let databaseReadOnlyEnforced = false;
+      let persistedModelCounts: PersistedModelCounts = emptyPersistedModelCounts();
+      let persistedResults: CheckResult[] = [];
+
       const [rooms, users, invoices, payments, tickets, feedbacks, notifications, mediaAssets] =
         await prisma.$transaction(
           async (tx: any) => {
+            if (typeof tx.$executeRawUnsafe === 'function') {
+              await tx.$executeRawUnsafe('SET TRANSACTION READ ONLY');
+              databaseReadOnlyEnforced = true;
+            }
+
             const r = await tx.room.findMany();
             const u = await tx.user.findMany();
             const inv = await tx.invoice.findMany();
@@ -405,6 +430,20 @@ export function validateDatabase(
             const f = await tx.feedback.findMany();
             const n = await tx.notification.findMany();
             const ma = await tx.mediaAsset.findMany();
+
+            if (typeof tx.$queryRaw === 'function') {
+              const persisted = await runPersistedDatabaseChecksTx(tx);
+              persistedModelCounts = persisted.persistedModelCounts;
+              persistedResults = persisted.results;
+            } else {
+              persistedResults = PERSISTED_DB_CHECK_NAMES.map((name) => ({
+                name,
+                passed: false,
+                message: 'Persisted database validation requires PostgreSQL $queryRaw support.',
+                violationsCount: 1,
+                errors: [`Không thể chạy '${name}' vì transaction client thiếu $queryRaw.`],
+              }));
+            }
 
             return [r, u, inv, p, t, f, n, ma];
           },
@@ -415,7 +454,11 @@ export function validateDatabase(
           }
         );
 
-      // 3. Nếu database rỗng: Báo cáo FAIL với cấu trúc nhất quán 8 kết quả (Blocker E Fix)
+      // 3. Nếu database rỗng: Báo cáo FAIL với cấu trúc nhất quán 12 kết quả (8 cốt lõi + 4 persisted)
+      const persistedTotalRecords = Object.values(persistedModelCounts).reduce(
+        (acc, v) => acc + (Number(v) || 0),
+        0
+      );
       const totalRecords =
         rooms.length +
         users.length +
@@ -424,10 +467,11 @@ export function validateDatabase(
         tickets.length +
         feedbacks.length +
         notifications.length +
-        mediaAssets.length;
+        mediaAssets.length +
+        persistedTotalRecords;
 
       if (totalRecords === 0) {
-        const emptyResults: CheckResult[] = VALIDATION_CHECK_NAMES.map((name) => ({
+        const emptyResults: CheckResult[] = DATABASE_VALIDATION_CHECK_NAMES.map((name) => ({
           name,
           passed: false,
           message:
@@ -440,9 +484,10 @@ export function validateDatabase(
           timestamp: new Date().toISOString(),
           mode: 'DATABASE',
           targetDatabase: targetStr,
-          totalChecks: 8,
+          databaseReadOnlyEnforced,
+          totalChecks: emptyResults.length,
           passedChecks: 0,
-          failedChecks: 8,
+          failedChecks: emptyResults.length,
           overallStatus: 'FAIL',
           modelCounts: {
             rooms: 0,
@@ -454,11 +499,12 @@ export function validateDatabase(
             notifications: 0,
             mediaAssets: 0,
           },
+          persistedModelCounts,
           results: emptyResults,
         };
       }
 
-      // 4. Chạy bộ kiểm định trên snapshot đã đọc
+      // 4. Chạy 8 kiểm định cốt lõi + nối 4 kiểm định persisted PostgreSQL
       const snapshot: DatasetSnapshot = {
         rooms,
         users,
@@ -470,7 +516,21 @@ export function validateDatabase(
         mediaAssets,
       };
 
-      return validateDataset(snapshot, 'DATABASE', targetStr);
+      const coreReport = validateDataset(snapshot, 'DATABASE', targetStr);
+      const allResults = [...coreReport.results, ...persistedResults];
+      const passedChecks = allResults.filter((r) => r.passed).length;
+      const failedChecks = allResults.length - passedChecks;
+
+      return {
+        ...coreReport,
+        databaseReadOnlyEnforced,
+        totalChecks: allResults.length,
+        passedChecks,
+        failedChecks,
+        overallStatus: failedChecks === 0 ? 'PASS' : 'FAIL',
+        persistedModelCounts,
+        results: allResults,
+      };
     } finally {
       // 5. Luôn đóng Prisma connection trong mọi trường hợp
       if (prisma && typeof prisma.$disconnect === 'function') {
@@ -723,7 +783,7 @@ export function saveValidationReport(
   });
 
   // 4. Allowlist serializer cho báo cáo tổng thể
-  const sanitizedReport = {
+  const sanitizedReport: Record<string, any> = {
     timestamp: safeTimestamp,
     mode: report?.mode === 'DATABASE' ? 'DATABASE' : 'IN_MEMORY',
     targetDatabase: safeTargetDatabase,
@@ -749,6 +809,31 @@ export function saveValidationReport(
     },
     results: sanitizedResults,
   };
+
+  if (report?.mode === 'DATABASE') {
+    sanitizedReport.databaseReadOnlyEnforced = Boolean(report?.databaseReadOnlyEnforced);
+    if (report?.persistedModelCounts && typeof report.persistedModelCounts === 'object') {
+      const pmc = report.persistedModelCounts;
+      sanitizedReport.persistedModelCounts = {
+        invoiceLineItems: Number(pmc.invoiceLineItems ?? 0),
+        budgets: Number(pmc.budgets ?? 0),
+        expenseVouchers: Number(pmc.expenseVouchers ?? 0),
+        invoiceAdjustments: Number(pmc.invoiceAdjustments ?? 0),
+        paymentReversals: Number(pmc.paymentReversals ?? 0),
+        accountingPeriods: Number(pmc.accountingPeriods ?? 0),
+        reportExportJobs: Number(pmc.reportExportJobs ?? 0),
+        vendors: Number(pmc.vendors ?? 0),
+        contracts: Number(pmc.contracts ?? 0),
+        assets: Number(pmc.assets ?? 0),
+        maintenancePlans: Number(pmc.maintenancePlans ?? 0),
+        maintenanceRuns: Number(pmc.maintenanceRuns ?? 0),
+        workOrders: Number(pmc.workOrders ?? 0),
+        inventoryItems: Number(pmc.inventoryItems ?? 0),
+        stockTransactions: Number(pmc.stockTransactions ?? 0),
+        auditLogs: Number(pmc.auditLogs ?? 0),
+      };
+    }
+  }
 
   const reportFilePath = path.join(outputDir, 'validation-report.json');
   fs.writeFileSync(reportFilePath, JSON.stringify(sanitizedReport, null, 2), 'utf-8');
@@ -1212,6 +1297,27 @@ export function printValidationReport(report: DatasetValidationReport): void {
   console.log(`  - Feedback:         ${Number(report?.modelCounts?.feedbacks ?? 0)}`);
   console.log(`  - Notification:     ${Number(report?.modelCounts?.notifications ?? 0)}`);
   console.log(`  - MediaAsset:       ${Number(report?.modelCounts?.mediaAssets ?? 0)} (Zero-Asset Policy)`);
+  if (report?.mode === 'DATABASE') {
+    console.log(
+      `  - Read-Only Tx:     ${report?.databaseReadOnlyEnforced ? 'ENFORCED (SET TRANSACTION READ ONLY)' : 'NOT_ENFORCED'}`
+    );
+    if (report?.persistedModelCounts) {
+      const pmc = report.persistedModelCounts;
+      console.log('📊 THỐNG KÊ BẢNG PERSISTED (FINANCE / VENDOR / OPERATIONS / AUDIT):');
+      console.log(`  - InvoiceLineItem:  ${Number(pmc.invoiceLineItems ?? 0)}`);
+      console.log(`  - Budget:           ${Number(pmc.budgets ?? 0)}`);
+      console.log(`  - ExpenseVoucher:   ${Number(pmc.expenseVouchers ?? 0)}`);
+      console.log(`  - InvoiceAdjustment:${Number(pmc.invoiceAdjustments ?? 0)}`);
+      console.log(`  - PaymentReversal:  ${Number(pmc.paymentReversals ?? 0)}`);
+      console.log(`  - AccountingPeriod: ${Number(pmc.accountingPeriods ?? 0)}`);
+      console.log(`  - ReportExportJob:  ${Number(pmc.reportExportJobs ?? 0)}`);
+      console.log(`  - Vendor/Contract:  ${Number(pmc.vendors ?? 0)} / ${Number(pmc.contracts ?? 0)}`);
+      console.log(`  - Asset/PM Plan/Run:${Number(pmc.assets ?? 0)} / ${Number(pmc.maintenancePlans ?? 0)} / ${Number(pmc.maintenanceRuns ?? 0)}`);
+      console.log(`  - WorkOrder:        ${Number(pmc.workOrders ?? 0)}`);
+      console.log(`  - Inventory/StockTx:${Number(pmc.inventoryItems ?? 0)} / ${Number(pmc.stockTransactions ?? 0)}`);
+      console.log(`  - AuditLog:         ${Number(pmc.auditLogs ?? 0)}`);
+    }
+  }
   console.log('----------------------------------------------------------------');
   console.log('📝 CHI TIẾT KẾT QUẢ TỪNG TIÊU CHUẨN:');
 
@@ -1239,7 +1345,9 @@ export function printValidationReport(report: DatasetValidationReport): void {
 
   console.log('\n================================================================');
   if (report?.overallStatus === 'PASS') {
-    console.log('🎉 TẤT CẢ 8 TIÊU CHUẨN ĐÃ ĐƯỢC XÁC THỰC TOÀN VẸN VÀ AN TOÀN!');
+    console.log(
+      `🎉 TẤT CẢ ${totalChecks} TIÊU CHUẨN (${report?.mode === 'DATABASE' ? 'DATABASE' : 'IN_MEMORY'}) ĐÃ ĐƯỢC XÁC THỰC TOÀN VẸN VÀ AN TOÀN!`
+    );
   } else {
     console.log('⚠️  CẢNH BÁO: PHÁT HIỆN LỖI TOÀN VẸN HOẶC BẢO MẬT TRONG DATASET!');
   }

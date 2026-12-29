@@ -46,6 +46,10 @@ export interface ProcessExportJobOptions {
   timeoutMs?: number;
   maxBatch?: number;
   now?: Date;
+  /** Optional hook for deterministic PG16 lease-loss concurrency tests. */
+  onAfterClaim?: (job: ClaimedExportJob) => Promise<void>;
+  /** Optional hook invoked right before failJob attempts its CAS transition. */
+  onBeforeFailJob?: (job: ClaimedExportJob, err: unknown) => Promise<void>;
 }
 
 export interface ProcessExportResult {
@@ -55,7 +59,14 @@ export interface ProcessExportResult {
   finalStatus?: ReportExportJobStatus;
   rowCount?: number;
   truncated?: boolean;
+  leaseLost?: boolean;
   error?: string;
+}
+
+export interface ReapExportJobsResult {
+  expiredCount: number;
+  failedStaleRunningCount: number;
+  failedExhaustedPendingCount: number;
 }
 
 const DEFAULT_LEASE_MS = 60_000;
@@ -64,6 +75,237 @@ const DEFAULT_TIMEOUT_MS = 30_000;
 function computeRetryDelayMs(attemptCount: number): number {
   const baseMs = 30_000;
   return Math.min(30 * 60_000, baseMs * Math.pow(2, Math.max(0, attemptCount - 1)));
+}
+
+/**
+ * Multi-worker-safe reaper using FOR UPDATE SKIP LOCKED + CAS updateMany.
+ * Handles:
+ *   1. Expired jobs (expiresAt <= now) -> EXPIRED (clears lease & payloadBytes)
+ *   2. Stale RUNNING jobs that reached maxAttempts -> FAILED (prevents stuck RUNNING forever)
+ *   3. Exhausted PENDING jobs (attemptCount >= maxAttempts) -> FAILED (prevents infinite retries)
+ * Emits AuditLog ONLY when the CAS update succeeds (count === 1).
+ */
+export async function reapStaleAndExpiredExportJobs(
+  opts: Pick<ProcessExportJobOptions, 'prismaClient' | 'now'> & { limit?: number } = {}
+): Promise<ReapExportJobsResult> {
+  const prisma = opts.prismaClient ?? defaultPrisma;
+  const now = opts.now ?? new Date();
+  const limit = Math.max(1, Math.min(200, Math.floor(opts.limit ?? 50)));
+
+  let expiredCount = 0;
+  let failedStaleRunningCount = 0;
+  let failedExhaustedPendingCount = 0;
+
+  // 1. Reap expired jobs
+  const expiredJobs: Array<{
+    id: number;
+    jobCode: string;
+    reportType: string;
+    format: string;
+    status: ReportExportJobStatus;
+    requestedById: number;
+    attemptCount: number;
+    maxAttempts: number;
+  }> = await prisma.$transaction(async (tx: any) => {
+    const rows: any[] = await tx.$queryRaw(Prisma.sql`
+      SELECT "id", "jobCode", "reportType", "format", "status"::text AS "status",
+             "requestedById", "attemptCount", "maxAttempts"
+      FROM "ReportExportJob"
+      WHERE "expiresAt" <= ${now}
+        AND "status" IN ('PENDING', 'RUNNING', 'COMPLETED')
+      ORDER BY "expiresAt" ASC, "id" ASC
+      FOR UPDATE SKIP LOCKED
+      LIMIT ${limit}
+    `);
+    const transitioned: any[] = [];
+    for (const r of rows || []) {
+      const id = Number(r.id);
+      const cas = await tx.reportExportJob.updateMany({
+        where: {
+          id,
+          status: r.status as ReportExportJobStatus,
+          expiresAt: { lte: now },
+        },
+        data: {
+          status: ReportExportJobStatus.EXPIRED,
+          payloadBytes: null,
+          leaseOwnerId: null,
+          leaseExpiresAt: null,
+          nextRetryAt: null,
+          errorMessage:
+            r.status === ReportExportJobStatus.COMPLETED
+              ? null
+              : 'JOB_EXPIRED: Tác vụ xuất báo cáo đã hết hạn trước khi hoàn tất.',
+        },
+      });
+      if (cas?.count === 1) transitioned.push(r);
+    }
+    return transitioned;
+  });
+
+  for (const job of expiredJobs) {
+    expiredCount += 1;
+    await writeAuditLogSafe({
+      actorUserId: job.requestedById,
+      requestId: `export-reaper:${job.jobCode}`,
+      userAgent: 'system-job/report-export-reaper',
+      action: 'REPORT_EXPORT_JOB_EXPIRED',
+      entityType: 'ReportExportJob',
+      entityId: job.id,
+      severity: AuditSeverity.INFO,
+      beforeData: { status: job.status },
+      afterData: {
+        jobCode: job.jobCode,
+        reportType: job.reportType,
+        exportedFormat: job.format,
+        status: ReportExportJobStatus.EXPIRED,
+        attemptCount: job.attemptCount,
+        maxAttempts: job.maxAttempts,
+      },
+    });
+  }
+
+  // 2. Reap stale RUNNING jobs at final attempt (attemptCount >= maxAttempts)
+  const staleRunningJobs: Array<{
+    id: number;
+    jobCode: string;
+    reportType: string;
+    format: string;
+    requestedById: number;
+    attemptCount: number;
+    maxAttempts: number;
+    leaseOwnerId: string | null;
+  }> = await prisma.$transaction(async (tx: any) => {
+    const rows: any[] = await tx.$queryRaw(Prisma.sql`
+      SELECT "id", "jobCode", "reportType", "format",
+             "requestedById", "attemptCount", "maxAttempts", "leaseOwnerId"
+      FROM "ReportExportJob"
+      WHERE "status" = 'RUNNING'
+        AND "expiresAt" > ${now}
+        AND "attemptCount" >= "maxAttempts"
+        AND "leaseExpiresAt" IS NOT NULL
+        AND "leaseExpiresAt" <= ${now}
+      ORDER BY "leaseExpiresAt" ASC, "id" ASC
+      FOR UPDATE SKIP LOCKED
+      LIMIT ${limit}
+    `);
+    const transitioned: any[] = [];
+    for (const r of rows || []) {
+      const id = Number(r.id);
+      const cas = await tx.reportExportJob.updateMany({
+        where: {
+          id,
+          status: ReportExportJobStatus.RUNNING,
+          leaseOwnerId: r.leaseOwnerId ?? null,
+          leaseExpiresAt: { lte: now },
+        },
+        data: {
+          status: ReportExportJobStatus.FAILED,
+          leaseOwnerId: null,
+          leaseExpiresAt: null,
+          nextRetryAt: null,
+          errorMessage: 'LEASE_EXPIRED_MAX_ATTEMPTS: Worker mất lease ở lần thử cuối cùng.',
+        },
+      });
+      if (cas?.count === 1) transitioned.push(r);
+    }
+    return transitioned;
+  });
+
+  for (const job of staleRunningJobs) {
+    failedStaleRunningCount += 1;
+    await writeAuditLogSafe({
+      actorUserId: job.requestedById,
+      requestId: `export-reaper:${job.jobCode}`,
+      userAgent: 'system-job/report-export-reaper',
+      action: 'REPORT_EXPORT_JOB_FAILED',
+      entityType: 'ReportExportJob',
+      entityId: job.id,
+      severity: AuditSeverity.CRITICAL,
+      beforeData: { status: ReportExportJobStatus.RUNNING },
+      afterData: {
+        jobCode: job.jobCode,
+        reportType: job.reportType,
+        exportedFormat: job.format,
+        status: ReportExportJobStatus.FAILED,
+        attemptCount: job.attemptCount,
+        maxAttempts: job.maxAttempts,
+        errorMessage: 'LEASE_EXPIRED_MAX_ATTEMPTS',
+      },
+    });
+  }
+
+  // 3. Reap exhausted PENDING jobs (attemptCount >= maxAttempts)
+  const exhaustedPendingJobs: Array<{
+    id: number;
+    jobCode: string;
+    reportType: string;
+    format: string;
+    requestedById: number;
+    attemptCount: number;
+    maxAttempts: number;
+  }> = await prisma.$transaction(async (tx: any) => {
+    const rows: any[] = await tx.$queryRaw(Prisma.sql`
+      SELECT "id", "jobCode", "reportType", "format",
+             "requestedById", "attemptCount", "maxAttempts"
+      FROM "ReportExportJob"
+      WHERE "status" = 'PENDING'
+        AND "expiresAt" > ${now}
+        AND "attemptCount" >= "maxAttempts"
+      ORDER BY "createdAt" ASC, "id" ASC
+      FOR UPDATE SKIP LOCKED
+      LIMIT ${limit}
+    `);
+    const transitioned: any[] = [];
+    for (const r of rows || []) {
+      const id = Number(r.id);
+      const cas = await tx.reportExportJob.updateMany({
+        where: {
+          id,
+          status: ReportExportJobStatus.PENDING,
+          attemptCount: { gte: Number(r.maxAttempts) },
+        },
+        data: {
+          status: ReportExportJobStatus.FAILED,
+          leaseOwnerId: null,
+          leaseExpiresAt: null,
+          nextRetryAt: null,
+          errorMessage: 'MAX_ATTEMPTS_EXCEEDED: Đã hết số lần thử lại.',
+        },
+      });
+      if (cas?.count === 1) transitioned.push(r);
+    }
+    return transitioned;
+  });
+
+  for (const job of exhaustedPendingJobs) {
+    failedExhaustedPendingCount += 1;
+    await writeAuditLogSafe({
+      actorUserId: job.requestedById,
+      requestId: `export-reaper:${job.jobCode}`,
+      userAgent: 'system-job/report-export-reaper',
+      action: 'REPORT_EXPORT_JOB_FAILED',
+      entityType: 'ReportExportJob',
+      entityId: job.id,
+      severity: AuditSeverity.CRITICAL,
+      beforeData: { status: ReportExportJobStatus.PENDING },
+      afterData: {
+        jobCode: job.jobCode,
+        reportType: job.reportType,
+        exportedFormat: job.format,
+        status: ReportExportJobStatus.FAILED,
+        attemptCount: job.attemptCount,
+        maxAttempts: job.maxAttempts,
+        errorMessage: 'MAX_ATTEMPTS_EXCEEDED',
+      },
+    });
+  }
+
+  return {
+    expiredCount,
+    failedStaleRunningCount,
+    failedExhaustedPendingCount,
+  };
 }
 
 /**
@@ -77,6 +319,9 @@ export async function claimNextExportJob(
   const leaseMs = Math.max(1000, Math.floor(opts.leaseMs ?? DEFAULT_LEASE_MS));
   const now = opts.now ?? new Date();
   const leaseExpiresAt = new Date(now.getTime() + leaseMs);
+
+  // Reap expired & max-attempt-exhausted jobs atomically before claiming next runnable job
+  await reapStaleAndExpiredExportJobs({ prismaClient: prisma, now });
 
   return prisma.$transaction(async (tx: any) => {
     const rows: any[] = await tx.$queryRaw(Prisma.sql`
@@ -156,6 +401,10 @@ export async function processNextReportExportJob(
   const job = await claimNextExportJob({ ...opts, workerId, now });
   if (!job) return { claimed: false };
 
+  if (opts.onAfterClaim) {
+    await opts.onAfterClaim(job);
+  }
+
   const auditBase = {
     actorUserId: job.requestedById,
     requestId: `export-worker:${job.jobCode}`,
@@ -163,12 +412,15 @@ export async function processNextReportExportJob(
   };
 
   const failJob = async (rawErr: unknown, forcePermanent = false): Promise<ProcessExportResult> => {
+    if (opts.onBeforeFailJob) {
+      await opts.onBeforeFailJob(job, rawErr);
+    }
     const safeMsg = sanitizeForLog(String((rawErr as any)?.message || rawErr || 'Unknown export error')).slice(0, 400);
     const shouldRetry = !forcePermanent && job.attemptCount < job.maxAttempts;
     const nextStatus = shouldRetry ? ReportExportJobStatus.PENDING : ReportExportJobStatus.FAILED;
     const nextRetryAt = shouldRetry ? new Date(Date.now() + computeRetryDelayMs(job.attemptCount)) : null;
 
-    await prisma.reportExportJob.updateMany({
+    const casFail = await prisma.reportExportJob.updateMany({
       where: {
         id: job.id,
         status: ReportExportJobStatus.RUNNING,
@@ -182,6 +434,18 @@ export async function processNextReportExportJob(
         errorMessage: safeMsg,
       },
     });
+
+    // CRITICAL: NEVER emit RETRY/FAILED AuditLog if another worker already reclaimed or completed this job!
+    if (!casFail || casFail.count !== 1) {
+      return {
+        claimed: true,
+        jobId: job.id,
+        jobCode: job.jobCode,
+        finalStatus: ReportExportJobStatus.RUNNING,
+        leaseLost: true,
+        error: 'LEASE_LOST',
+      };
+    }
 
     await writeAuditLogSafe({
       ...auditBase,
@@ -309,6 +573,7 @@ export async function processNextReportExportJob(
         jobId: job.id,
         jobCode: job.jobCode,
         finalStatus: ReportExportJobStatus.RUNNING,
+        leaseLost: true,
         error: 'LEASE_LOST',
       };
     }

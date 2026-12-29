@@ -9,7 +9,8 @@ import prisma from '../../database/prisma';
 import { installUnitTestRbacStubs, signMockSessionJwt } from '../../test/mock-rbac';
 installUnitTestRbacStubs(prisma);
 import { getJwtSecret } from '../../common/middleware/auth';
-import { validateReportFilters } from './reports.validator';
+import { resolveReportDateBoundsForTimezone, validateReportFilters } from './reports.validator';
+import { dateBoundsInTimezone, periodBoundsInTimezone } from '../finance/finance.policy';
 import {
   computeCollectionRatePercent,
   computeDebtAgingBucket,
@@ -353,6 +354,38 @@ async function run() {
       decRow?.committedExpense === '5000000.00' &&
       decRow?.paidExpense === '5000000.00',
     'Budget vs Actual isolates Annual (80M) from APPROVED Monthly 2026-12 (5M) and excludes 2027-01'
+  );
+
+  // 7c. P2-01 Unit Tests: Timezone-aligned period & date-only bounds (Asia/Ho_Chi_Minh & America/New_York DST)
+  const decIct = periodBoundsInTimezone('2026-12', 'Asia/Ho_Chi_Minh');
+  assert(
+    decIct.start.toISOString() === '2026-11-30T17:00:00.000Z' &&
+      decIct.end.toISOString() === '2026-12-31T16:59:59.999Z',
+    'periodBoundsInTimezone(2026-12, Asia/Ho_Chi_Minh) aligns to [2026-11-30T17:00Z, 2026-12-31T16:59:59.999Z]'
+  );
+  const novNy = periodBoundsInTimezone('2026-11', 'America/New_York');
+  assert(
+    novNy.start.toISOString() === '2026-11-01T04:00:00.000Z' &&
+      novNy.end.toISOString() === '2026-12-01T04:59:59.999Z',
+    'periodBoundsInTimezone(2026-11, America/New_York) handles DST fall-back (EDT UTC-4 start -> EST UTC-5 end)'
+  );
+  const dateOnlyFilter = validateReportFilters({ from: '2026-12-01', to: '2026-12-31' }).data;
+  const resolvedIct = resolveReportDateBoundsForTimezone(dateOnlyFilter, 'Asia/Ho_Chi_Minh');
+  assert(
+    resolvedIct.from?.toISOString() === '2026-11-30T17:00:00.000Z' &&
+      resolvedIct.to?.toISOString() === '2026-12-31T16:59:59.999Z',
+    'resolveReportDateBoundsForTimezone aligns date-only from/to to BuildingConfig.timezone'
+  );
+  const explicitIsoFilter = validateReportFilters({ from: '2026-12-01T08:00:00.000Z', to: '2026-12-31T12:00:00.000Z' }).data;
+  const resolvedIso = resolveReportDateBoundsForTimezone(explicitIsoFilter, 'Asia/Ho_Chi_Minh');
+  assert(
+    resolvedIso.from?.toISOString() === '2026-12-01T08:00:00.000Z' &&
+      resolvedIso.to?.toISOString() === '2026-12-31T12:00:00.000Z',
+    'resolveReportDateBoundsForTimezone preserves explicit ISO-8601 timestamps verbatim'
+  );
+  assert(
+    dateBoundsInTimezone('2026-12-31', true, 'Asia/Ho_Chi_Minh').toISOString() === '2026-12-31T16:59:59.999Z',
+    'dateBoundsInTimezone(2026-12-31, endOfDay=true, Asia/Ho_Chi_Minh) equals 16:59:59.999Z'
   );
 
   // 8. RBAC endpoint isolation (mock DB principal sync for unit test)

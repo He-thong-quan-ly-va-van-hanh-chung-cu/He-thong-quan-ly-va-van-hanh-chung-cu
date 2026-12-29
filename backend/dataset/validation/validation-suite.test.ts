@@ -755,7 +755,7 @@ async function runAllTests() {
   // -------------------------------------------------------------------
   console.log('\n--- 4. BLOCKER D: DATABASE VALIDATION SNAPSHOT & REPEATABLEREAD ISOLATION ---');
 
-  await runTest('4.1 validateDatabase truyền chính xác RepeatableRead isolationLevel vào transaction', async () => {
+  await runTest('4.1 validateDatabase truyền chính xác RepeatableRead isolationLevel và SET TRANSACTION READ ONLY', async () => {
     restoreEnv();
     process.env.NODE_ENV = 'development';
     process.env.ALLOW_DATASET_VALIDATION = 'true';
@@ -767,11 +767,26 @@ async function runAllTests() {
     let findManyCalls = 0;
     let writeCalls = 0;
     let disconnectCalls = 0;
+    let readOnlySqlCalled = false;
 
     const mockPrisma: any = {
       $transaction: async (callback: any, options: any) => {
         capturedOptions = options;
-        const tx: any = {};
+        const tx: any = {
+          $executeRawUnsafe: async (sql: string) => {
+            if (sql.toUpperCase().includes('SET TRANSACTION READ ONLY')) {
+              readOnlySqlCalled = true;
+            }
+          },
+          $queryRaw: async (sqlObj: any) => {
+            const sqlText = String(sqlObj?.sql ?? '');
+            if (sqlText.includes('invoiceLineItems')) {
+              return [{ invoiceLineItems: 0, budgets: 0, expenseVouchers: 0, invoiceAdjustments: 0, paymentReversals: 0, accountingPeriods: 0, reportExportJobs: 0, vendors: 0, contracts: 0, assets: 0, maintenancePlans: 0, maintenanceRuns: 0, workOrders: 0, inventoryItems: 0, stockTransactions: 0, auditLogs: 0 }];
+            }
+            if (sqlText.includes('AS "cnt"')) return [{ cnt: 0 }];
+            return [];
+          },
+        };
         const models = ['room', 'user', 'invoice', 'payment', 'ticket', 'feedback', 'notification', 'mediaAsset'];
         for (const m of models) {
           tx[m] = {
@@ -806,10 +821,43 @@ async function runAllTests() {
       Prisma.TransactionIsolationLevel.RepeatableRead,
       'Transaction bắt buộc phải sử dụng isolationLevel RepeatableRead'
     );
-    assert.strictEqual(findManyCalls, 8, 'Phải gọi đủ 8 findMany');
+    assert.strictEqual(readOnlySqlCalled, true, 'Phải chạy SET TRANSACTION READ ONLY');
+    assert.strictEqual(report.databaseReadOnlyEnforced, true);
+    assert.strictEqual(findManyCalls, 8, 'Phải gọi đủ 8 findMany cốt lõi');
     assert.strictEqual(writeCalls, 0, 'Tuyệt đối 0 write methods được gọi');
     assert.strictEqual(disconnectCalls, 1, '$disconnect bắt buộc phải được gọi');
+    assert.strictEqual(report.totalChecks, 12, 'DATABASE mode phải báo cáo đủ 12 checks');
+    assert.strictEqual(report.passedChecks, 12);
     assert.strictEqual(report.overallStatus, 'PASS');
+  });
+
+  await runTest('4.1b validateDatabase không báo 8/8 PASS giả nếu tx thiếu $queryRaw cho persisted checks', async () => {
+    restoreEnv();
+    process.env.NODE_ENV = 'development';
+    process.env.ALLOW_DATASET_VALIDATION = 'true';
+    process.env.DATABASE_URL = 'postgresql://user:pass@localhost:5432/apartment_sandbox';
+    process.env.DATASET_DB_ALLOWLIST = 'localhost:5432/apartment_sandbox';
+
+    const baseSnapshot = createBaseValidSnapshot();
+    const mockPrismaNoRaw: any = {
+      $transaction: async (callback: any) => {
+        const tx: any = {};
+        for (const m of ['room', 'user', 'invoice', 'payment', 'ticket', 'feedback', 'notification', 'mediaAsset']) {
+          tx[m] = { findMany: async () => (baseSnapshot as any)[m + 's'] ?? (baseSnapshot as any)[m] };
+        }
+        return callback(tx);
+      },
+      $disconnect: async () => {},
+    };
+
+    const report = await validateDatabase({
+      prismaClient: mockPrismaNoRaw,
+      databaseUrl: process.env.DATABASE_URL,
+      allowlist: process.env.DATASET_DB_ALLOWLIST,
+    });
+    assert.strictEqual(report.totalChecks, 12);
+    assert.strictEqual(report.failedChecks, 4);
+    assert.strictEqual(report.overallStatus, 'FAIL');
   });
 
   await runTest('4.2 Lỗi trong transaction vẫn bảo đảm đóng Prisma connection ($disconnect)', async () => {
@@ -848,7 +896,7 @@ async function runAllTests() {
   // -------------------------------------------------------------------
   console.log('\n--- 5. BLOCKER E: TÍNH NHẤT QUÁN CỦA BÁO CÁO (REPORT CONSISTENCY) ---');
 
-  await runTest('5.1 Database rỗng: Báo cáo trả về đủ 8 kết quả, passedChecks + failedChecks === 8', async () => {
+  await runTest('5.1 Database rỗng: Báo cáo trả về đủ 12 kết quả (8 cốt lõi + 4 persisted)', async () => {
     restoreEnv();
     process.env.NODE_ENV = 'development';
     process.env.ALLOW_DATASET_VALIDATION = 'true';
@@ -857,7 +905,17 @@ async function runAllTests() {
 
     const emptyMockPrisma: any = {
       $transaction: async (cb: any) => {
-        const tx: any = {};
+        const tx: any = {
+          $executeRawUnsafe: async () => {},
+          $queryRaw: async (sqlObj: any) => {
+            const sqlText = String(sqlObj?.sql ?? '');
+            if (sqlText.includes('invoiceLineItems')) {
+              return [{ invoiceLineItems: 0, budgets: 0, expenseVouchers: 0, invoiceAdjustments: 0, paymentReversals: 0, accountingPeriods: 0, reportExportJobs: 0, vendors: 0, contracts: 0, assets: 0, maintenancePlans: 0, maintenanceRuns: 0, workOrders: 0, inventoryItems: 0, stockTransactions: 0, auditLogs: 0 }];
+            }
+            if (sqlText.includes('AS "cnt"')) return [{ cnt: 0 }];
+            return [];
+          },
+        };
         for (const m of ['room', 'user', 'invoice', 'payment', 'ticket', 'feedback', 'notification', 'mediaAsset']) {
           tx[m] = { findMany: async () => [] };
         }
@@ -872,10 +930,10 @@ async function runAllTests() {
       allowlist: process.env.DATASET_DB_ALLOWLIST,
     });
 
-    assert.strictEqual(report.totalChecks, 8, 'totalChecks phải bằng 8');
+    assert.strictEqual(report.totalChecks, 12, 'totalChecks phải bằng 12');
     assert.strictEqual(report.passedChecks, 0, 'passedChecks phải bằng 0');
-    assert.strictEqual(report.failedChecks, 8, 'failedChecks phải bằng 8');
-    assert.strictEqual(report.results.length, 8, 'results.length bắt buộc phải bằng 8 (khắc phục Blocker E)');
+    assert.strictEqual(report.failedChecks, 12, 'failedChecks phải bằng 12');
+    assert.strictEqual(report.results.length, 12, 'results.length bắt buộc phải bằng 12');
     assert.strictEqual(report.passedChecks + report.failedChecks, report.totalChecks);
     assert.strictEqual(report.overallStatus, 'FAIL');
   });

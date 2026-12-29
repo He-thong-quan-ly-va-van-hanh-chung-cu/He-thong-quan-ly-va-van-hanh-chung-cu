@@ -117,7 +117,7 @@ export async function loadReportExportDataset(
     }
 
     if (reportType === 'operations') {
-      const ops = await getOperationsReport(filters, tx);
+      const ops = await getOperationsReport(filters, tx, { existingSnapshotAt: snapshotAt });
       const rows: Array<Record<string, unknown>> = [
         { metric: 'Ticket tổng tạo', value: ops.tickets.totalCreated, note: 'Tất cả trạng thái' },
         { metric: 'Ticket hoàn thành', value: ops.tickets.completedCount, note: 'COMPLETED + CLOSED' },
@@ -201,7 +201,7 @@ export async function loadReportExportDataset(
 
     if (reportType === 'tickets') {
       const { collected, timezone, truncated } = await collectBatched((p, l) =>
-        getTicketsReport({ ...filters, page: p, limit: l }, tx)
+        getTicketsReport({ ...filters, page: p, limit: l }, tx, { existingSnapshotAt: snapshotAt })
       );
       return {
         columns: [
@@ -226,7 +226,7 @@ export async function loadReportExportDataset(
 
     if (reportType === 'assets') {
       const { collected, timezone, truncated } = await collectBatched((p, l) =>
-        getAssetsReport({ ...filters, page: p, limit: l }, tx)
+        getAssetsReport({ ...filters, page: p, limit: l }, tx, { existingSnapshotAt: snapshotAt })
       );
       return {
         columns: [
@@ -249,7 +249,7 @@ export async function loadReportExportDataset(
 
     if (reportType === 'inventory') {
       const { collected, timezone, truncated } = await collectBatched((p, l) =>
-        getInventoryReport({ ...filters, page: p, limit: l }, tx)
+        getInventoryReport({ ...filters, page: p, limit: l }, tx, { existingSnapshotAt: snapshotAt })
       );
       return {
         columns: [
@@ -272,7 +272,7 @@ export async function loadReportExportDataset(
 
     // security
     const { collected, timezone, truncated } = await collectBatched((p, l) =>
-      getSecurityReport({ ...filters, page: p, limit: l }, user, tx)
+      getSecurityReport({ ...filters, page: p, limit: l }, user, tx, { existingSnapshotAt: snapshotAt })
     );
     return {
       columns: [

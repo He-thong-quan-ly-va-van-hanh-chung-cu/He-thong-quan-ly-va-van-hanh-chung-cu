@@ -86,8 +86,21 @@ test.describe('E2E-02: Resident Lifecycle (Register -> Approve -> Room -> Househ
     });
     expect([200, 201]).toContain(tkt.status);
 
+    const docsRes = await apiCall(request, 'GET', '/api/documents', resTok);
+    expect(docsRes.status).toBe(200);
+    const docsList = Array.isArray(docsRes.body?.data?.items)
+      ? docsRes.body.data.items
+      : Array.isArray(docsRes.body?.data)
+        ? docsRes.body.data
+        : [];
+    const e2eRuleDoc = docsList.find((d: any) => d?.title === 'Noi quy toa nha E2E');
+    expect(e2eRuleDoc).toBeTruthy();
+    expect(e2eRuleDoc.category).toBe('REGULATIONS');
+    expect(e2eRuleDoc.visibility).toBe('RESIDENTS');
+    expect(e2eRuleDoc.status).toBe('PUBLISHED');
+
     await page.goto('/resident/documents');
-    await expect(page.locator('body')).toContainText(/Nội quy|Tài liệu/i);
+    await expect(page.locator('body')).toContainText(/Noi quy toa nha E2E|Nội quy|Tài liệu/i);
 
     await page.goto('/resident/apartment');
     await expect(page.locator('body')).toContainText(roomNumber);

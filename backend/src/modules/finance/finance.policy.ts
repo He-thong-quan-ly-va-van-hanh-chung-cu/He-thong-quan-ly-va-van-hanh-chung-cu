@@ -226,6 +226,117 @@ export function defaultDateForPeriod(
   return candidate;
 }
 
+/**
+ * Chuyển đổi thời điểm wall-clock (year, month 1..12, day, hour, minute, second, ms)
+ * tại múi giờ IANA `timezone` sang UTC Date (DST-safe qua Intl.DateTimeFormat).
+ */
+export function zonedWallTimeToUtc(
+  year: number,
+  month: number,
+  day: number,
+  hour = 0,
+  minute = 0,
+  second = 0,
+  ms = 0,
+  timezone: string = DEFAULT_BUILDING_TIMEZONE
+): Date {
+  const tz = assertValidIanaTimezone(timezone);
+  const targetWallUtcMs = Date.UTC(year, month - 1, day, hour, minute, second, ms);
+  const formatter = new Intl.DateTimeFormat('en-US', {
+    timeZone: tz,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  });
+
+  let candidateMs = targetWallUtcMs;
+  for (let i = 0; i < 4; i++) {
+    const parts = formatter.formatToParts(new Date(candidateMs));
+    const getPart = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? 0);
+    const localYear = getPart('year');
+    const localMonth = getPart('month');
+    const localDay = getPart('day');
+    const localHourRaw = getPart('hour');
+    const localHour = localHourRaw === 24 ? 0 : localHourRaw;
+    const localMinute = getPart('minute');
+    const localSecond = getPart('second');
+
+    const observedWallUtcMs = Date.UTC(
+      localYear,
+      localMonth - 1,
+      localDay,
+      localHour,
+      localMinute,
+      localSecond,
+      ms
+    );
+    const diffMs = targetWallUtcMs - observedWallUtcMs;
+    if (diffMs === 0) break;
+    candidateMs += diffMs;
+  }
+
+  return new Date(candidateMs);
+}
+
+/**
+ * Biên thời gian [start, end] UTC tương ứng với tháng lịch `YYYY-MM` tại múi giờ tòa nhà.
+ * `end` được tính là `(00:00:00.000 ngày 1 tháng sau tại timezone) - 1ms` để bao quát chính xác DST 23h/25h.
+ */
+export function periodBoundsInTimezone(
+  period: string,
+  timezone: string = DEFAULT_BUILDING_TIMEZONE
+): { start: Date; end: Date } {
+  if (!isValidPeriod(period)) {
+    throw new Error(`INVALID_PERIOD: Kỳ kế toán không hợp lệ (${period}). Định dạng chuẩn: YYYY-MM.`);
+  }
+  const tz = assertValidIanaTimezone(timezone);
+  const [yStr, mStr] = period.split('-');
+  const year = Number(yStr);
+  const month = Number(mStr);
+  const nextYear = month === 12 ? year + 1 : year;
+  const nextMonth = month === 12 ? 1 : month + 1;
+  const start = zonedWallTimeToUtc(year, month, 1, 0, 0, 0, 0, tz);
+  const nextStart = zonedWallTimeToUtc(nextYear, nextMonth, 1, 0, 0, 0, 0, tz);
+  return { start, end: new Date(nextStart.getTime() - 1) };
+}
+
+/**
+ * Chuyển đổi ngày không kèm giờ (`YYYY-MM-DD`) sang đầu ngày hoặc cuối ngày (inclusive) theo múi giờ tòa nhà.
+ */
+export function dateBoundsInTimezone(
+  dateStr: string,
+  endOfDay: boolean,
+  timezone: string = DEFAULT_BUILDING_TIMEZONE
+): Date {
+  const m = String(dateStr || '').trim().match(/^(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/);
+  if (!m) {
+    throw new Error(`INVALID_DATE: Ngày không hợp lệ (${dateStr}). Định dạng chuẩn: YYYY-MM-DD.`);
+  }
+  const tz = assertValidIanaTimezone(timezone);
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  if (!endOfDay) {
+    return zonedWallTimeToUtc(year, month, day, 0, 0, 0, 0, tz);
+  }
+  const nextUtc = new Date(Date.UTC(year, month - 1, day + 1));
+  const nextStart = zonedWallTimeToUtc(
+    nextUtc.getUTCFullYear(),
+    nextUtc.getUTCMonth() + 1,
+    nextUtc.getUTCDate(),
+    0,
+    0,
+    0,
+    0,
+    tz
+  );
+  return new Date(nextStart.getTime() - 1);
+}
+
 export function isValidPeriod(period: unknown): period is string {
   return typeof period === 'string' && PERIOD_REGEX.test(period.trim());
 }
