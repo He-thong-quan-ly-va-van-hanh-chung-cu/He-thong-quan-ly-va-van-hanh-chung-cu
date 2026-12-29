@@ -89,8 +89,6 @@ export async function runBatch2HardeningIntegrationTests(
   const createdExpenseIds: number[] = [];
   const createdWorkOrderIds: number[] = [];
   const createdAssetIds: number[] = [];
-  const createdStockTxIds: number[] = [];
-  const createdInventoryItemIds: number[] = [];
   let origConfig: any = null;
 
   try {
@@ -222,7 +220,11 @@ export async function runBatch2HardeningIntegrationTests(
     createdReversalIds.push(revJan.id);
 
     // Asia/Ho_Chi_Minh check
-    await prisma.buildingConfig.update({ where: { id: 1 }, data: { timezone: 'Asia/Ho_Chi_Minh' } });
+    await prisma.buildingConfig.upsert({
+      where: { id: 1 },
+      update: { timezone: 'Asia/Ho_Chi_Minh' },
+      create: { id: 1, buildingName: 'Batch2 Test Building', timezone: 'Asia/Ho_Chi_Minh' },
+    });
     const repIctAll = await getFinancialReport(
       validateReportFilters({ roomId: String(room.id) }, undefined, { reportType: 'financial' }).data,
       prisma
@@ -251,7 +253,11 @@ export async function runBatch2HardeningIntegrationTests(
     );
 
     // DST Timezone check: America/New_York (EDT UTC-4 in Aug -> Sep boundary is 04:00Z; EST UTC-5 in Dec -> Jan boundary is 05:00Z)
-    await prisma.buildingConfig.update({ where: { id: 1 }, data: { timezone: 'America/New_York' } });
+    await prisma.buildingConfig.upsert({
+      where: { id: 1 },
+      update: { timezone: 'America/New_York' },
+      create: { id: 1, buildingName: 'Batch2 Test Building', timezone: 'America/New_York' },
+    });
     const payNyAug = await prisma.payment.create({
       data: {
         invoiceId: inv26.id,
@@ -291,7 +297,11 @@ export async function runBatch2HardeningIntegrationTests(
     );
 
     // Restore Asia/Ho_Chi_Minh for remaining checks
-    await prisma.buildingConfig.update({ where: { id: 1 }, data: { timezone: 'Asia/Ho_Chi_Minh' } });
+    await prisma.buildingConfig.upsert({
+      where: { id: 1 },
+      update: { timezone: 'Asia/Ho_Chi_Minh' },
+      create: { id: 1, buildingName: 'Batch2 Test Building', timezone: 'Asia/Ho_Chi_Minh' },
+    });
 
     // =========================================================================
     // P2-03: PERSISTED DATABASE VALIDATION (READ ONLY + INVARIANT DETECTION)
@@ -416,6 +426,7 @@ export async function runBatch2HardeningIntegrationTests(
         },
       });
       createdJobIds.push(j.id);
+      tracker.trackReportExportJob(j.id);
       return j;
     };
 
@@ -554,7 +565,7 @@ export async function runBatch2HardeningIntegrationTests(
         createdById: adminDb.id,
       },
     });
-    createdInventoryItemIds.push(invItem.id);
+    tracker.trackInventoryItem(invItem.id);
 
     // Pause getTicketsReport inside REPEATABLE READ tx, insert new ticket on separate connection, verify snapshot isolation
     {
@@ -619,6 +630,7 @@ export async function runBatch2HardeningIntegrationTests(
         },
       });
       createdAssetIds.push(asset.id);
+      tracker.trackAsset(asset.id);
 
       const wo = await prisma.workOrder.create({
         data: {
@@ -632,6 +644,7 @@ export async function runBatch2HardeningIntegrationTests(
         },
       });
       createdWorkOrderIds.push(wo.id);
+      tracker.trackWorkOrder(wo.id);
 
       release.resolve();
       const midOps = await repPromise;
@@ -670,7 +683,7 @@ export async function runBatch2HardeningIntegrationTests(
           reason: 'Concurrent stock receipt test',
         },
       });
-      createdStockTxIds.push(st.id);
+      tracker.trackStockTransaction(st.id);
       await prisma.inventoryItem.update({
         where: { id: invItem.id },
         data: { quantityOnHand: new Prisma.Decimal('15.000') },
@@ -690,12 +703,8 @@ export async function runBatch2HardeningIntegrationTests(
       );
     }
   } finally {
-    if (createdStockTxIds.length > 0) {
-      await prisma.stockTransaction.deleteMany({ where: { id: { in: createdStockTxIds } } }).catch(() => {});
-    }
-    if (createdInventoryItemIds.length > 0) {
-      await prisma.inventoryItem.deleteMany({ where: { id: { in: createdInventoryItemIds } } }).catch(() => {});
-    }
+    // StockTransaction (append-only, DELETE revoked from test_app_user) and InventoryItem
+    // are tracked on ResourceTracker and cleaned up via isolated test_cleanup_user role.
     if (createdWorkOrderIds.length > 0) {
       await prisma.workOrder.deleteMany({ where: { id: { in: createdWorkOrderIds } } }).catch(() => {});
     }
