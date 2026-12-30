@@ -1,19 +1,19 @@
 {
   "schemaVersion": "1.1.0",
-  "updatedAt": "2026-12-30T14:15:26Z",
+  "updatedAt": "2026-12-30T19:55:42Z",
   "asOfDate": "2026-12-30",
   "corpusStatus": "INCOMPLETE_MISSING_BUILDING_SOURCES",
   "approvedSourceCount": 0,
   "summary": {
-    "checkedOfficialUrls": 14,
-    "downloadedSourceCount": 9,
-    "downloadedFileCount": 17,
-    "totalDownloadedBytes": 62557877,
-    "verifiedOriginCount": 9,
-    "pendingReviewCount": 9,
+    "checkedOfficialUrls": 15,
+    "downloadedSourceCount": 10,
+    "downloadedFileCount": 18,
+    "totalDownloadedBytes": 66800865,
+    "verifiedOriginCount": 10,
+    "pendingReviewCount": 10,
     "amendingLawReferenceCount": 7,
     "unavailableOrExcludedCount": 1,
-    "confirmedScannedPdfFiles": 3,
+    "confirmedScannedPdfFiles": 4,
     "wordAlternativeFiles": 4,
     "exceedsWave1Max100PagesFiles": 2
   },
@@ -22,7 +22,7 @@
     "autoApproveAllowed": false,
     "buildingConfigAddressStatus": "UNCONFIGURED_NULL",
     "consolidationDateRule": "Ngày consolidatedAt là ngày lập Văn bản hợp nhất (VBHN), KHÔNG mặc định là ngày hiệu lực của toàn bộ điều khoản bên trong. Mọi VBHN đặt effectiveFrom = null và ghi rõ consolidatedInstruments[].",
-    "futureEffectiveRule": "Văn bản có legalStatus = FUTURE_EFFECTIVE (ví dụ 56/2026/QH16 hiệu lực 01/07/2027) tuyệt đối KHÔNG được dùng để khẳng định quy định đang có hiệu lực tại ngày 30/12/2026.",
+    "futureEffectiveRule": "Văn bản có legalStatus = FUTURE_EFFECTIVE (ví dụ 56/2026/QH16 hiệu lực 01/07/2027 và 42/2026/QH16 hiệu lực 01/03/2027) tuyệt đối KHÔNG được dùng để khẳng định quy định đang có hiệu lực tại ngày 30/12/2026.",
     "notes": "Mọi tài liệu pháp luật tải về chỉ phục vụ đối chiếu và chuẩn bị Knowledge Corpus; tuyệt đối không tự động sử dụng để trả lời cư dân trước khi có phê duyệt chính thức và nạp vào PostgreSQL BuildingDocument (PUBLISHED, RESIDENTS, != INTERNAL_SOP, còn hiệu lực UTC)."
   },
   "sources": [
@@ -405,6 +405,47 @@
         }
       ],
       "applicabilityNotes": "Áp dụng toàn quốc. Ngày lập VBHN (23/03/2026) KHÔNG phải ngày hiệu lực chung — 55/2024/QH15 hiệu lực 01/07/2025, 118/2025/QH15 & 135/2025/QH15 hiệu lực 01/07/2026. Không thay thế phương án PCCC và sơ đồ thoát hiểm riêng của tòa nhà.",
+      "reviewStatus": "PENDING_REVIEW"
+    },
+    {
+      "sourceId": "SRC-LAW-PCCC-42-2026",
+      "title": "Luật sửa đổi, bổ sung một số điều của Luật Quản lý, sử dụng vũ khí, vật liệu nổ và công cụ hỗ trợ, Luật Phòng cháy, chữa cháy và cứu nạn, cứu hộ",
+      "documentNumber": "42/2026/QH16",
+      "issuingAuthority": "Quốc hội",
+      "issuedAt": "2026-11-20",
+      "consolidatedAt": null,
+      "effectiveFrom": "2027-03-01",
+      "effectiveTo": null,
+      "legalStatus": "FUTURE_EFFECTIVE",
+      "jurisdiction": "NATIONAL",
+      "category": "fire-safety-emergency",
+      "officialSourceUrl": "https://vanban.chinhphu.vn/?pageid=27160&docid=220655&classid=1&orggroupid=1",
+      "downloadedAt": "2026-12-30T19:55:42Z",
+      "localFilePath": "backend/dataset/knowledge-base/sources/raw/luat-42-2026-qh16.signed.pdf",
+      "sha256": "f3cedc6d3a545b84f2bbdafaa611b5b95e8326eaec705526a7a29292b64684c7",
+      "supersedes": [],
+      "amends": [
+        "SRC-VBHN-VPQH-58-2026"
+      ],
+      "amendedBy": [],
+      "transitionalRules": "Các quy định sửa đổi, bổ sung Luật PCCC & CNCH (55/2024/QH15, hợp nhất tại 58/VBHN-VPQH) có hiệu lực từ 01/03/2027; bản PDF ký số không có lớp văn bản (9/9 trang 0 ký tự) nên cần đối chiếu toàn văn pháp lý/OCR hoặc bản Word chính thức trước mốc 01/03/2027.",
+      "files": [
+        {
+          "part": 1,
+          "fileName": "luat-42-2026-qh16.signed.pdf",
+          "localFilePath": "backend/dataset/knowledge-base/sources/raw/luat-42-2026-qh16.signed.pdf",
+          "downloadUrl": "https://datafiles.chinhphu.vn/cpp/files/vbpq/2026/12/luat42-2026-qh16_0003.signed.pdf",
+          "bytes": 4242988,
+          "sha256": "f3cedc6d3a545b84f2bbdafaa611b5b95e8326eaec705526a7a29292b64684c7",
+          "pageCount": 9,
+          "pagesWithText": 0,
+          "totalNonWsChars": 0,
+          "fullInspection": "CONFIRMED_SCANNED_IMAGE_PDF_ZERO_TEXT",
+          "notes": "Bản PDF gốc ký số từ datafiles.chinhphu.vn (9 trang, 4.24 MB) không có lớp văn bản ở toàn bộ 9/9 trang (đã xác minh bằng unpdf). Chưa có bản Word/DOCX chính thức kèm theo."
+        }
+      ],
+      "alternateRepresentations": [],
+      "applicabilityNotes": "NOT_YET_IN_FORCE tại ngày 30/12/2026. Ban hành 20/11/2026, có hiệu lực từ 01/03/2027. TUYỆT ĐỐI KHÔNG dùng để khẳng định quy định PCCC & CNCH đang có hiệu lực vào ngày 30/12/2026.",
       "reviewStatus": "PENDING_REVIEW"
     },
     {

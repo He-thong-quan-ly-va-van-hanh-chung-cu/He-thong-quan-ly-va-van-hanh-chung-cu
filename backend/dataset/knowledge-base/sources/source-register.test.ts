@@ -128,7 +128,7 @@ for (const s of reg.sources || []) {
 assert(allFieldsOk, 'SR-04: All source records contain the 21 standardized metadata fields');
 assert(allPendingOk, 'SR-05: Every source record stays reviewStatus=PENDING_REVIEW');
 assert(allUrlsGovOk, 'SR-06: Every officialSourceUrl resolves to an official *.gov.vn or *.chinhphu.vn domain');
-assert(allFilesValid, 'SR-07: All 17 local files exist, match exact bytes, magic bytes & SHA-256');
+assert(allFilesValid, 'SR-07: All 18 local files exist, match exact bytes, magic bytes & SHA-256');
 assert(noDupHash, 'SR-08: Zero accidental duplicate SHA-256 hashes across stored files');
 assert(consolidatedOk, 'SR-09: Consolidated texts separate consolidatedAt from effectiveFrom=null');
 assert(futureOk, 'SR-10: FUTURE_EFFECTIVE statutes have effectiveFrom > asOfDate');

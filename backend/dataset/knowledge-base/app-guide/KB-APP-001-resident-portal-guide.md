@@ -42,7 +42,7 @@ sections:
 ---
 
 > **CẢNH BÁO BẢN NHÁP (`status: DRAFT`, `doNotIndex: true`):**
-> Tài liệu này được biên soạn trực tiếp từ mã nguồn thực tế tại commit `6953abc247cb60f26a4a96de018cc72f809967da` và đã đối chiếu lại tại `0b1125f53e7e763568d8ba04b7a2101cda891b25` (ngày `2026-12-30`), **CHƯA được phê duyệt** và **KHÔNG được đưa vào resident retrieval**. Tài liệu **phải được rà soát và cập nhật lại mỗi khi tuyến đường, quyền truy cập, giới hạn validation hoặc luồng API của Resident Web Portal thay đổi**. Không mô tả các chức năng chưa triển khai như đã hoạt động.
+> Tài liệu này được biên soạn trực tiếp từ mã nguồn thực tế tại commit `6953abc247cb60f26a4a96de018cc72f809967da` và đã đối chiếu lại qua `0b1125f53e7e763568d8ba04b7a2101cda891b25` đến `f28ae9f3b91dacf4680050a2ca6a83fd542dad8b` (ngày `2026-12-30`), **CHƯA được phê duyệt** và **KHÔNG được đưa vào resident retrieval**. Tài liệu **phải được rà soát và cập nhật lại mỗi khi tuyến đường, quyền truy cập, giới hạn validation hoặc luồng API của Resident Web Portal thay đổi**. Không mô tả các chức năng chưa triển khai như đã hoạt động.
 
 ## 1. Phạm vi tài liệu và điều kiện truy cập
 
@@ -92,7 +92,11 @@ Màn hình **Hỗ trợ sửa chữa (`/resident/tickets`)** gồm 3 phần thao
    - Endpoint cập nhật trạng thái thực tế là **`PUT /api/tickets/:id/status`** *(không phải `PATCH`)* — cư dân tạo phiếu **không được đổi trạng thái tùy ý**. Theo state machine trong `tickets.validator.ts`, cư dân chỉ được phép thực hiện đúng **3 bước chuyển**:
      1. **`PENDING → CANCELLED`** (tự hủy phiếu chưa xử lý).
      2. **`COMPLETED → CLOSED`** (xác nhận nghiệm thu/đóng phiếu — hoặc dùng `POST /api/tickets/:id/rate` kèm điểm `1–5` và nhận xét tối đa `500` ký tự).
-     3. **`COMPLETED → IN_PROGRESS`** (từ chối nghiệm thu, yêu cầu sửa lại).
+     3. **`COMPLETED → IN_PROGRESS`** (từ chối nghiệm thu, yêu cầu sửa lại qua giao diện).
+   - **Thao tác “Yêu cầu sửa lại” trên giao diện:** Trong tab **`"Nghiệm thu & đánh giá"`** (`TicketRatingTab.tsx`), khi mở chi tiết phiếu đang ở trạng thái **`COMPLETED` (Chờ nghiệm thu)**, cư dân bấm nút **`"Yêu cầu sửa lại"`** và xác nhận trên hộp thoại **`"Từ Chối Nghiệm Thu & Yêu Cầu Sửa Lại"`**. Thao tác gửi **`PUT /api/tickets/:id/status`** với payload `{ "status": "IN_PROGRESS" }`, trả phiếu về trạng thái **`Đang xử lý` (`IN_PROGRESS`)** với kỹ thuật viên đang được phân công (`technicianId` giữ nguyên), ghi nhận `TicketHistory` (`STATUS_CHANGED`) và `AuditLog` (`TICKET_STATUS_UPDATE`), đồng thời đưa phiếu ra khỏi tab **`"Nghiệm thu & đánh giá"`** để hiển thị lại ở tab **`"Lịch sử"`** với trạng thái `IN_PROGRESS`.
+   - **Giới hạn đã xác minh của luồng “Yêu cầu sửa lại”:**
+     - Giao diện và API `PUT /api/tickets/:id/status` **không yêu cầu và không lưu lý do/nhận xét sửa lại** (ô `"Nhận xét nghiệm thu"` trong modal chỉ áp dụng khi nghiệm thu đóng phiếu qua `POST /api/tickets/:id/rate`).
+     - Backend chỉ phát sự kiện realtime tạm thời qua **Socket.IO (`activity:new`)** và **KHÔNG tạo bản ghi `Notification` bền vững trong cơ sở dữ liệu** — không khẳng định kỹ thuật viên ngoại tuyến sẽ nhận được thông báo bền vững trong trung tâm thông báo.
    - Cư dân **không** được gán thợ, bắt đầu thi công (`ASSIGNED → IN_PROGRESS`), tự báo `COMPLETED` hoặc mở lại phiếu `CLOSED`.
 
 ## 6. Cảnh báo khẩn cấp, góp ý, bảng tin và tài liệu tòa nhà

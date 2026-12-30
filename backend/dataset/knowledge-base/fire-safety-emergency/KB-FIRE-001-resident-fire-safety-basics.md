@@ -112,3 +112,7 @@ Pháp luật PCCC & CNCH hiện hành phân biệt **ba tầng quy định** kh�
   - Sơ đồ thoát hiểm từng tầng, vị trí bình chữa cháy/họng nước/nút ấn báo cháy và vị trí điểm tập kết an toàn.
   - Danh sách đầu mối trực PCCC nội bộ và quy định khu vực sạc/đổi pin xe điện tại bãi xe tòa nhà.
 - **Lưu ý tính năng trên Web Portal:** Nút **Báo cháy nội bộ** tại `/resident/emergency` **chỉ gửi cảnh báo nội bộ trong tòa nhà và KHÔNG tự động gọi `114`**. Cư dân phải trực tiếp gọi **`114`** khi có cháy thật.
+
+### 6.1. Ghi chú văn bản chưa có hiệu lực (`FUTURE_EFFECTIVE`)
+- **Luật số `42/2026/QH16`** (`SRC-LAW-PCCC-42-2026`, *Luật sửa đổi, bổ sung một số điều của Luật Quản lý, sử dụng vũ khí, vật liệu nổ và công cụ hỗ trợ, Luật Phòng cháy, chữa cháy và cứu nạn, cứu hộ*, ban hành `20/11/2026`) **CHƯA có hiệu lực** tại ngày `2026-12-30`; văn bản có hiệu lực từ **`01/03/2027`** và sửa đổi, bổ sung một số điều của Luật PCCC & CNCH (`55/2024/QH15`, hợp nhất tại `58/VBHN-VPQH`). Tuyệt đối không dùng `42/2026/QH16` để khẳng định quy định đang áp dụng tại ngày `2026-12-30`; cần rà soát cập nhật tài liệu này trước mốc `01/03/2027`.
+- **Luật Nhà ở `56/2026/QH16`** (`SRC-LAW-HOUSING-56-2026`, ban hành `21/11/2026`, hiệu lực từ **`01/07/2027`**) cũng **CHƯA có hiệu lực** tại ngày `2026-12-30` (thay thế Luật Nhà ở `27/2023/QH15` trừ điều khoản chuyển tiếp Điều 129).
