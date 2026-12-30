@@ -138,9 +138,17 @@ describe('3. Phân hệ Billing Manager (Quản lý hóa đơn & đối soát)',
   });
 
   test('BM-03: Giới hạn tính toán an toàn Decimal (MAX_INVOICE_CENTS & MAX_PAYMENT_CENTS)', () => {
-    assert.ok(billingSource.includes('MAX_INVOICE_CENTS = 999999999999'));
-    assert.ok(billingSource.includes('MAX_PAYMENT_CENTS = 999999999999'));
-    assert.ok(billingSource.includes('MAX_SAFE_FEE_CENTS = 99999999999'));
+    const moneyUtilSource = fs.readFileSync(
+      path.join(__dirname, '..', 'src', 'utils', 'money.ts'),
+      'utf8'
+    );
+    assert.ok(moneyUtilSource.includes('MAX_INVOICE_CENTS = 999999999999'));
+    assert.ok(moneyUtilSource.includes('MAX_PAYMENT_CENTS = 999999999999'));
+    assert.ok(moneyUtilSource.includes('MAX_SAFE_FEE_CENTS = 99999999999'));
+    assert.ok(
+      billingSource.includes("export * from '../../utils/money.ts';"),
+      'pages/billing/money.ts phải re-export từ utils/money.ts'
+    );
   });
 
   test('BM-04: Định dạng tiền tệ VND chính xác từ đơn vị cents', () => {

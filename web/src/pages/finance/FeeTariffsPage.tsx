@@ -3,7 +3,7 @@ import axiosClient from '../../api/axiosClient';
 import { API_ENDPOINTS } from '../../api/endpoints';
 import { ApiEnvelope, getStoredUser } from '../../utils/auth';
 import { useAuth } from '../../contexts/AuthContext';
-import { formatResidentMoney } from '../../utils/residentPortal';
+import { formatResidentMoney } from '../../utils/money';
 import {
   AlertBanner,
   Badge,

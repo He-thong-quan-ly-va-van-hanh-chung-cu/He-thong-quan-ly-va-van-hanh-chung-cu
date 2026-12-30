@@ -3,7 +3,8 @@ import axiosClient from '../../api/axiosClient';
 import { API_ENDPOINTS } from '../../api/endpoints';
 import { useAuth } from '../../contexts/AuthContext';
 import { ApiEnvelope } from '../../utils/auth';
-import { formatResidentDateTime, formatResidentMoney } from '../../utils/residentPortal';
+import { formatResidentDateTime } from '../../utils/residentPortal';
+import { formatResidentMoney } from '../../utils/money';
 import { AlertBanner, Badge, Button, ConfirmDialog, LoadingSpinner } from '../common';
 
 export interface TicketHistoryEntry {

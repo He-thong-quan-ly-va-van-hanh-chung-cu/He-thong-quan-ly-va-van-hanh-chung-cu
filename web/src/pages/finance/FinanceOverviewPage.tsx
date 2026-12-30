@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import axiosClient from '../../api/axiosClient';
 import { API_ENDPOINTS } from '../../api/endpoints';
 import type { ApiEnvelope } from '../../utils/auth';
-import { formatResidentMoney } from '../../utils/residentPortal';
+import { formatResidentMoney } from '../../utils/money';
 import {
   AlertBanner,
   Button,

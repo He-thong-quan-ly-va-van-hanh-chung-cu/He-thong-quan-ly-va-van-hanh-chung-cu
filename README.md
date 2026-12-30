@@ -121,7 +121,7 @@ He-thong-quan-ly-va-van-hanh-chung-cu/
 │   │   │   └── ticketCategories.ts         # Danh mục sự cố thống nhất cho RESIDENT, BQL & TECHNICIAN
 │   │   ├── contexts/AuthContext.tsx        # Quản lý trạng thái xác thực, chuyển actor, logout từng khe
 │   │   ├── pages/
-│   │   │   ├── AdminAccountsPage.tsx       # Quản trị, sửa, đặt lại MK & khóa/mở tài khoản (ADMIN) + admin-accounts/
+│   │   │   ├── admin/                      # Quản lý nhân sự, phân quyền RBAC, Audit Log & cấu hình tòa nhà (AdminStaffPage...)
 │   │   │   ├── AccountSecurityPage.tsx     # Hồ sơ, cập nhật liên hệ & đổi mật khẩu nhân sự (ADMIN/BQL/TECH)
 │   │   │   ├── DashboardPage.tsx           # Dashboard IT Admin (/summary) hoặc KPI vận hành BQL + dashboard/
 │   │   │   ├── ResidentsPage.tsx           # Quản lý căn hộ, tạo/duyệt/thu hồi & gán/gỡ phòng cư dân (BQL) + residents/
@@ -139,7 +139,8 @@ He-thong-quan-ly-va-van-hanh-chung-cu/
 │   │   ├── utils/
 │   │   │   ├── auth.ts                     # Session Vault 4 slot, token storage, epoch, evaluateRouteAccess (+ utils/auth/)
 │   │   │   ├── portalMode.ts               # Phân giải TEST MODE / REAL MODE theo nguyên tắc Fail-Closed
-│   │   │   ├── residentPortal.ts           # Helpers cho 5 trang Cư dân (tiền tệ decimal, trạng thái phòng)
+│   │   │   ├── money.ts                    # Tiện ích tiền tệ dùng chung (Decimal cents Billing & format VND / remaining amount)
+│   │   │   ├── residentPortal.ts           # Helpers cho các trang Cư dân (re-export tiện ích tiền tệ từ money.ts, trạng thái phòng)
 │   │   │   ├── mediaUpload.ts & media/     # Direct Signed Upload & Signed Media Access
 │   │   │   └── useResidentNotificationSocket.ts # Hook Socket.IO đồng bộ active session & tab visibility
 │   │   ├── App.tsx                         # Root BrowserRouter + AuthProvider + AppRoutes
