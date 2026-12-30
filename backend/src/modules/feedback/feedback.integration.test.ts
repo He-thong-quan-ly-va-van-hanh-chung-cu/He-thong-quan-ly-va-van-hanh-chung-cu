@@ -114,6 +114,8 @@ export async function runFeedbackIntegrationTests(
   const RUN_KEY = Date.now().toString(36) + Math.random().toString(36).substring(2, 6);
 
   try {
+    const initialNotificationCount = await prisma.notification.count();
+
     // -----------------------------------------------------------------------
     // BƯỚC 0: TẠO DỮ LIỆU FIXTURE CĂN HỘ & NGƯỜI DÙNG
     // -----------------------------------------------------------------------
@@ -602,11 +604,12 @@ export async function runFeedbackIntegrationTests(
       'TC-FDB-19: Chống Data Tampering: Trường repliedAt bị ép về null'
     );
 
-    // TC-FDB-20: Xác nhận tính toàn vẹn CSDL: Không phát sinh Notification ma ngoài ý muốn
+    // TC-FDB-20: Xác nhận tính toàn vẹn CSDL: Không phát sinh Notification ma ngoài ý muốn trong suite Feedback
     const notificationCount = await prisma.notification.count();
+    const deltaNotifications = notificationCount - initialNotificationCount;
     assert(
-      notificationCount === 0,
-      'TC-FDB-20: Xác minh CSDL: Không phát sinh bản ghi Notification ma ngoài ý muốn (COUNT = 0)'
+      deltaNotifications === 0,
+      `TC-FDB-20: Xác minh CSDL: Không phát sinh bản ghi Notification ma ngoài ý muốn (DELTA = ${deltaNotifications})`
     );
   } finally {
     // Không cleanup ở đây; cleanup được Runner quản lý tập trung trong khối finally của tiến trình

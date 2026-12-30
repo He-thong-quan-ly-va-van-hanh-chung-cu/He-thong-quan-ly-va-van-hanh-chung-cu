@@ -114,7 +114,7 @@ test.describe('E2E-03: Tickets (Type A/B Quotes) & Emergency SOS/Fire', () => {
     const reworkTitle = `Rework E2E ${stamp}`;
     const tRework = await apiCall(request, 'POST', '/api/tickets', resTok, {
       title: reworkTitle,
-      category: 'Nước',
+      category: `Sửa lại ${stamp}`,
       description: 'Kiểm thử yêu cầu sửa lại từ cư dân E2E',
     });
     expect([200, 201]).toContain(tRework.status);
@@ -125,7 +125,7 @@ test.describe('E2E-03: Tickets (Type A/B Quotes) & Emergency SOS/Fire', () => {
 
     const tClosed = await apiCall(request, 'POST', '/api/tickets', resTok, {
       title: `Closed E2E ${stamp}`,
-      category: 'Điện',
+      category: `Đóng phiếu ${stamp}`,
       description: 'Kiểm thử chặn mở lại phiếu đã đóng E2E',
     });
     expect([200, 201]).toContain(tClosed.status);
