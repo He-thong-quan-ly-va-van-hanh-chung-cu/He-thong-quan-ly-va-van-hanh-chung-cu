@@ -28,20 +28,20 @@ import {
   WorkOrderStatus,
 } from '@prisma/client';
 import { hashPassword } from '../../common/utils/security';
-import { ResourceTracker } from '../../test/integration-setup';
-import { dateToPeriod } from './finance.policy';
-import { getFinancialReport } from '../reports/reports.financial.service';
+import { ResourceTracker } from '../integration-setup';
+import { dateToPeriod } from '../../modules/finance/finance.policy';
+import { getFinancialReport } from '../../modules/reports/reports.financial.service';
 import {
   getInventoryReport,
   getOperationsReport,
   getTicketsReport,
-} from '../reports/reports.operations.service';
-import { validateReportFilters } from '../reports/reports.validator';
+} from '../../modules/reports/reports.operations.service';
+import { validateReportFilters } from '../../modules/reports/reports.validator';
 import {
   claimNextExportJob,
   processNextReportExportJob,
   reapStaleAndExpiredExportJobs,
-} from '../reports/reports.export.worker';
+} from '../../modules/reports/reports.export.worker';
 
 export interface IntegrationTestResult {
   passed: number;

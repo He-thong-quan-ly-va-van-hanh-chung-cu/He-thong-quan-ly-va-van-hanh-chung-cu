@@ -17,12 +17,12 @@ import {
   registerResidentHandler,
   logoutHandler,
   demoSessionsHandler,
-} from './handlers/auth-session.handlers';
+} from './handlers/auth-access.handlers';
 import {
   listMySessionsHandler,
   revokeMySessionHandler,
   revokeOtherSessionsHandler,
-} from './handlers/auth-sessions.handlers';
+} from './handlers/user-sessions.handlers';
 import {
   changePasswordHandler,
   getMeHandler,

@@ -39,8 +39,8 @@ import rootRouter from '../../app.module';
 import { getJwtSecret } from '../../common/middleware/auth';
 import { hashPassword } from '../../common/utils/security';
 import { resetAllRateLimiters } from '../../common/middleware/rate-limit';
-import { createTestSessionToken, ResourceTracker } from '../../test/integration-setup';
-import { dateToPeriod } from '../finance/finance.policy';
+import { createTestSessionToken, ResourceTracker } from '../integration-setup';
+import { dateToPeriod } from '../../modules/finance/finance.policy';
 
 export interface IntegrationTestResult {
   passed: number;

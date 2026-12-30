@@ -114,7 +114,7 @@ async function main() {
     // BƯỚC 2L: DYNAMIC IMPORT VÀ CHẠY APARTMENTS, HOUSEHOLDS, VEHICLES, PARKING & DOCUMENTS (PROMPT 5/10)
     console.log('📦 BƯỚC 2L: Nạp và chạy phân hệ Apartments, Households, Vehicles, Parking & Documents Integration Tests...');
     const { runApartmentsLifecycleIntegrationTests } = await import(
-      '../modules/apartments-lifecycle/apartments-lifecycle.integration.test'
+      './suites/apartments-lifecycle.integration.test'
     );
     const aptResult = await runApartmentsLifecycleIntegrationTests(prisma, tracker);
 
@@ -124,7 +124,7 @@ async function main() {
     // BƯỚC 2M: DYNAMIC IMPORT VÀ CHẠY ASSETS, PM MAINTENANCE, INVENTORY, VENDORS & CONTRACTS (PROMPT 6/10)
     console.log('📦 BƯỚC 2M: Nạp và chạy phân hệ Assets, Maintenance, Inventory, Vendors & Contracts Integration Tests...');
     const { runOperationsP6IntegrationTests } = await import(
-      '../modules/operations-p6/operations-p6.integration.test'
+      './suites/assets-contracts.integration.test'
     );
     const opsResult = await runOperationsP6IntegrationTests(prisma, tracker);
 
@@ -134,7 +134,7 @@ async function main() {
     // BƯỚC 2N: DYNAMIC IMPORT VÀ CHẠY SHIFTS, CHECKLISTS, VISITORS, SECURITY LOGS & JOBS (PROMPT 7/10)
     console.log('📦 BƯỚC 2N: Nạp và chạy phân hệ Operations P7 (Shifts, Checklists, Visitors, SecurityLogs & Jobs)...');
     const { runOperationsP7IntegrationTests } = await import(
-      '../modules/operations-p7/operations-p7.integration.test'
+      './suites/shifts-security.integration.test'
     );
     const opsP7Result = await runOperationsP7IntegrationTests(prisma, tracker);
 
@@ -144,7 +144,7 @@ async function main() {
     // BƯỚC 2O: DYNAMIC IMPORT VÀ CHẠY NOTIFICATION CENTER, REALTIME READ SYNC, MEDIA & CLEANUP (PROMPT 8/10)
     console.log('📦 BƯỚC 2O: Nạp và chạy phân hệ Prompt 8 (NotificationRead, Audience, Cleanup & Indexes)...');
     const { runPrompt08IntegrationTests } = await import(
-      '../modules/notifications/prompt08.integration.test'
+      '../modules/notifications/notification-sync.integration.test'
     );
     const p8Result = await runPrompt08IntegrationTests(prisma, tracker);
 
@@ -154,7 +154,7 @@ async function main() {
     // BƯỚC 2P: DYNAMIC IMPORT VÀ CHẠY REPORTS, EXPORTS, BQT, MARK-ALL & IDEMPOTENCY LEASE (PROMPT 9/10)
     console.log('📦 BƯỚC 2P: Nạp và chạy phân hệ Prompt 9 (Reports, Exports, BQT Oversight, Mark-All >5k & Lease)...');
     const { runPrompt09IntegrationTests } = await import(
-      '../modules/reports/prompt09.integration.test'
+      '../modules/reports/reports-export-bqt.integration.test'
     );
     const p9Result = await runPrompt09IntegrationTests(prisma, tracker);
 
@@ -184,7 +184,7 @@ async function main() {
     // BƯỚC 2S: DYNAMIC IMPORT VÀ CHẠY ONE-PASS FINAL HARDENING (GROUPS 1–9)
     console.log('📦 BƯỚC 2S: Nạp và chạy Suite 19/20 (One-Pass Final Hardening)...');
     const { runOnePassHardeningIntegrationTests } = await import(
-      '../modules/finance/one-pass-hardening.integration.test'
+      '../modules/finance/budget-scope.integration.test'
     );
     const ophResult = await runOnePassHardeningIntegrationTests(prisma, tracker);
 
@@ -194,7 +194,7 @@ async function main() {
     // BƯỚC 2T: MAINTENANCE BATCH 1 — CONCURRENCY & REPORT SNAPSHOT HARDENING
     console.log('📦 BƯỚC 2T: Nạp và chạy Suite 20/21 (Maintenance Batch 1 — P1-01..P1-04)...');
     const { runBatch1FinancialHardeningIntegrationTests } = await import(
-      '../modules/finance/batch1-financial-hardening.integration.test'
+      '../modules/finance/finance-concurrency.integration.test'
     );
     const b1Result = await runBatch1FinancialHardeningIntegrationTests(prisma, tracker);
 
@@ -204,7 +204,7 @@ async function main() {
     // BƯỚC 2U: MAINTENANCE BATCH 2 — TIMEZONE, VALIDATION, EXPORT WORKER & OPS SNAPSHOTS
     console.log('📦 BƯỚC 2U: Nạp và chạy Suite 21/21 (Maintenance Batch 2 — P2-01..P2-05)...');
     const { runBatch2HardeningIntegrationTests } = await import(
-      '../modules/finance/batch2-hardening.integration.test'
+      './suites/ops-reports-hardening.integration.test'
     );
     const b2Result = await runBatch2HardeningIntegrationTests(prisma, tracker);
 

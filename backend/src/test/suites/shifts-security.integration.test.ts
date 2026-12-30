@@ -28,10 +28,10 @@ import rootRouter from '../../app.module';
 import { getJwtSecret } from '../../common/middleware/auth';
 import { hashPassword } from '../../common/utils/security';
 import { resetAllRateLimiters } from '../../common/middleware/rate-limit';
-import { createTestSessionToken, ResourceTracker } from '../../test/integration-setup';
+import { createTestSessionToken, ResourceTracker } from '../integration-setup';
 import { runMaintenanceDueRunsJob } from '../../jobs/maintenance-due-runs.job';
 import { runContractExpiryRemindersJob } from '../../jobs/contract-expiry-reminders.job';
-import { normalizeLicensePlate } from '../vehicles/vehicles.validator';
+import { normalizeLicensePlate } from '../../modules/vehicles/vehicles.validator';
 
 export interface IntegrationTestResult {
   passed: number;

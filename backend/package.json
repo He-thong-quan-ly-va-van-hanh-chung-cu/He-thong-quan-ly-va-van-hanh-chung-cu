@@ -23,7 +23,7 @@
     "test:emergency": "ts-node src/modules/emergency/emergency.test.ts",
     "test:finance": "ts-node src/modules/finance/finance.test.ts",
     "test:budget-approval": "ts-node --files src/modules/finance/budget-approval.test.ts",
-    "test:apartments-lifecycle": "ts-node src/modules/apartments-lifecycle/apartments-lifecycle.test.ts",
+    "test:apartments-lifecycle": "ts-node src/test/suites/apartments-lifecycle.test.ts",
     "test:assets": "ts-node src/modules/assets/assets.test.ts",
     "test:maintenance": "ts-node --files src/modules/maintenance/maintenance.test.ts",
     "test:inventory": "ts-node --files src/modules/inventory/inventory.test.ts",

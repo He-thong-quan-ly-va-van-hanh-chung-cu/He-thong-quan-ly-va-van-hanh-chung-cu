@@ -1,6 +1,6 @@
 // =========================================================================
 // UNIT TEST SUITE: APARTMENTS, HOUSEHOLDS, VEHICLES, PARKING & DOCUMENTS (PROMPT 5/10)
-// Chạy bằng: npx ts-node src/modules/apartments-lifecycle/apartments-lifecycle.test.ts
+// Chạy bằng: npx ts-node src/test/suites/apartments-lifecycle.test.ts
 // =========================================================================
 
 import {
@@ -16,29 +16,29 @@ import {
   validateArchiveRoomInput,
   validateCreateRoomInput,
   validateRoomsQuery,
-} from '../rooms/rooms.validator';
-import { validateCreateResidentInput, validateResidentsQuery } from '../users/users.validator';
+} from '../../modules/rooms/rooms.validator';
+import { validateCreateResidentInput, validateResidentsQuery } from '../../modules/users/users.validator';
 import {
   isDocumentAccessibleToResident,
   isDocumentEffectiveAt,
-} from '../documents/documents.policy';
+} from '../../modules/documents/documents.policy';
 import {
   validateCreateHouseholdMemberInput,
   validateUpdateHouseholdMemberInput,
-} from '../households/households.validator';
+} from '../../modules/households/households.validator';
 import {
   normalizeLicensePlate,
   validateCreateVehicleInput,
-} from '../vehicles/vehicles.validator';
+} from '../../modules/vehicles/vehicles.validator';
 import {
   validateCreateDocumentInput,
   validateUpdateDocumentInput,
-} from '../documents/documents.validator';
+} from '../../modules/documents/documents.validator';
 import {
   buildRoomBatchPlan,
   computeBillableVehiclesForPeriod,
-} from '../invoices/invoices.parking.service';
-import { validateSignatureRequest } from '../media/media.validator';
+} from '../../modules/invoices/invoices.parking.service';
+import { validateSignatureRequest } from '../../modules/media/media.validator';
 
 let passed = 0;
 let failed = 0;

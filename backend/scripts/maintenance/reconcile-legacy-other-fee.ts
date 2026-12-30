@@ -1,10 +1,10 @@
 // =========================================================================
 // READ-ONLY DRY-RUN SCRIPT: ĐỐI SOÁT HÓA ĐƠN LỊCH SỬ (otherFee & SỐ LẺ VND)
-// Chạy thủ công: npx ts-node src/modules/invoices/scripts/legacy-other-fee-reconcile.dry-run.ts
+// Chạy thủ công: npx ts-node scripts/maintenance/reconcile-legacy-other-fee.ts
 // TUYỆT ĐỐI KHÔNG GHI HOẶC SỬA DỮ LIỆU TRONG DATABASE.
 // =========================================================================
 import { Prisma } from '@prisma/client';
-import prisma from '../../../database/prisma';
+import prisma from '../../src/database/prisma';
 
 async function main() {
   const invoices = await prisma.invoice.findMany({

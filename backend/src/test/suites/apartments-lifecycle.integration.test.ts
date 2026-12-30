@@ -31,7 +31,7 @@ import rootRouter from '../../app.module';
 import { getJwtSecret } from '../../common/middleware/auth';
 import { hashPassword } from '../../common/utils/security';
 import { resetAllRateLimiters } from '../../common/middleware/rate-limit';
-import { createTestSessionToken, ResourceTracker } from '../../test/integration-setup';
+import { createTestSessionToken, ResourceTracker } from '../integration-setup';
 
 export interface IntegrationTestResult {
   passed: number;
