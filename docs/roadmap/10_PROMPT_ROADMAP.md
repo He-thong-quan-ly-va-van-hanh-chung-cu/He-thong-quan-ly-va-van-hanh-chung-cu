@@ -122,7 +122,7 @@ flowchart LR
   - Audit bảo mật cuối cùng (OWASP Top 10, IDOR, SoD, Rate Limit, CSP/Helmet, dependency vulnerabilities, secret scan).
   - Chạy bộ E2E Playwright cho các luồng quan trọng cả 8 actor (xem `ACCEPTANCE_TEST_MATRIX.md`).
   - Viết & kiểm thử thực tế script sao lưu/khôi phục PostgreSQL (`pg_dump` / `pg_restore` sang DB thử nghiệm).
-  - Đồng bộ toàn bộ tài liệu bị lỗi thời (`README.md`, `backend/README.md`, `docs/PROJECT_MAP.md`, `docs/api-notifications.md`, `docs/api-media.md`, `backend/dataset/README.md`, `DATA_DICTIONARY.md`, `reference-data/README.md`).
+  - Đồng bộ toàn bộ tài liệu bị lỗi thời (`README.md`, `backend/README.md`, `docs/PROJECT_MAP.md`, `docs/api-notifications.md`, `docs/api-media.md`, `backend/dataset/operational/README.md`, `DATA_DICTIONARY.md`, `reference-data/README.md`).
   - Chạy full CI Gate trên GitHub Actions.
 - **Definition of Done:** Toàn bộ unit, integration PG 16, dataset, web, E2E và CI PASS; báo cáo Release Readiness trung thực (phân rõ phần đã verify và phần cần môi trường production thật như SMTP/Cloudinary live/Redis).
 

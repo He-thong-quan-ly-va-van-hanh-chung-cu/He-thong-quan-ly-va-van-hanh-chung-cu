@@ -228,7 +228,7 @@ Vì PostgreSQL không hỗ trợ `ALTER TYPE ... DROP VALUE` và không cho dùn
 9. Thêm `CHECK` constraint bảo đảm nhất quán:
    `User_role_department_consistency_check`: `CHECK (("role" = 'STAFF' AND "department" IS NOT NULL) OR ("role" <> 'STAFF' AND "department" IS NULL))`.
 10. Đồng bộ `Notification.targetRoom = 'TECHNICIAN'` sang cột mới `targetScope` (`ALL` / `ROOM` / `DEPARTMENT`) + `targetDepartment = 'TECHNICAL'`, giữ cột `targetRoom` giai đoạn chuyển tiếp rồi bỏ ở phase sau.
-11. Đồng bộ toàn bộ `.github/workflows/ci.yml` Step 11 (`expected_tables`, `expected_seqs`, `expected_checks`), `backend/dataset/**` và test suites trong cùng Prompt.
+11. Đồng bộ toàn bộ `.github/workflows/ci.yml` Step 11 (`expected_tables`, `expected_seqs`, `expected_checks`), `backend/dataset/operational/**` và test suites trong cùng Prompt.
 
 ---
 

@@ -1,6 +1,6 @@
 // =========================================================================
 // DANH MỤC SỰ CỐ THỐNG NHẤT CHO TOÀN BỘ UNIFIED WEB PORTAL
-// Đồng bộ từ backend/dataset/reference-data/ticket-categories.json
+// Đồng bộ từ backend/dataset/operational/reference-data/ticket-categories.json
 // + giữ tương thích ngược với các giá trị danh mục ngắn/cũ đã lưu trong DB.
 // Lưu ý API:
 // - POST /api/tickets yêu cầu category <= 50 ký tự.

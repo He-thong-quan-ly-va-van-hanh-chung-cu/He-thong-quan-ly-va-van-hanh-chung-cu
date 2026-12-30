@@ -6,7 +6,7 @@
     "authorizedRuntimeSource": "PostgreSQL BuildingDocument",
     "repositoryFilesRole": "AUTHORING_AND_IMPORT_TEMPLATES_ONLY",
     "competingSourceOfTruthAllowed": false,
-    "notes": "Các file dưới backend/rag/knowledge-base/ không được phép ghi đè hoặc cạnh tranh với bản ghi BuildingDocument đã được phê duyệt trong PostgreSQL."
+    "notes": "Các file dưới backend/dataset/knowledge-base/ không được phép ghi đè hoặc cạnh tranh với bản ghi BuildingDocument đã được phê duyệt trong PostgreSQL."
   },
   "indexingRules": {
     "allowedStatuses": [
@@ -29,7 +29,7 @@
     "effectiveWindowSemantics": "UTC inclusive: (effectiveFrom is null or now >= effectiveFrom) AND (effectiveTo is null or now <= effectiveTo)",
     "excludeOperationalTables": true,
     "excludedOperationalDataSources": [
-      "backend/dataset/**",
+      "backend/dataset/operational/**",
       "User",
       "Room",
       "HouseholdMember",
@@ -85,7 +85,7 @@
         "facilities",
         "app-guide"
       ],
-      "description": "Nhóm thư mục trong backend/rag/knowledge-base/."
+      "description": "Nhóm thư mục trong backend/dataset/knowledge-base/."
     },
     "version": {
       "type": "integer",

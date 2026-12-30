@@ -65,7 +65,7 @@ flowchart LR
 - **Backend API (`backend/`):** Express HTTP Server + Socket.IO tích hợp trên cùng một HTTP Server ([backend/src/main.ts](backend/src/main.ts)). Mọi route nghiệp vụ gắn dưới `/api/*` qua [backend/src/app.module.ts](backend/src/app.module.ts), kiểm tra JWT + đồng bộ trạng thái người dùng trực tiếp từ PostgreSQL (`isActive`, `isApproved`, `role`, `roomId`, `tokenVersion`).
 - **Web Frontend (`web/`):** Ứng dụng SPA React + Vite duy nhất phục vụ cả 4 actor (**bao gồm đầy đủ phân hệ Cư dân `RESIDENT` đã chuyển lên Web** tại `web/src/pages/resident-portal/`). Trên nhánh `main` hiện tại chỉ tồn tại ứng dụng Web (`web/`) và Backend (`backend/`), không có ứng dụng Mobile.
 - **Database (PostgreSQL 16 + Prisma):** Lưu trữ dữ liệu nghiệp vụ thật với **53 bảng**, **52 sequences**, **62 ràng buộc `CHECK`**, **13 migrations** và **156 mã quyền RBAC** (hoàn tất Prompt 10/10: Reporting indexes + real async export worker `SKIP LOCKED`, Redis shared store `DEF-13`, OWASP hardening, backup/restore drill, Playwright E2E).
-- **Dataset (`backend/dataset/`):** Bộ công cụ dòng lệnh **tùy chọn** dùng để sinh dữ liệu kiểm thử tổng hợp ban đầu cho Test Database trống; ứng dụng Web và Backend hoạt động bình thường trên dữ liệu rỗng, dữ liệu thủ công hoặc dữ liệu vận hành thực tế mà không phụ thuộc vào Dataset.
+- **Dataset (`backend/dataset/operational/`):** Bộ công cụ dòng lệnh **tùy chọn** dùng để sinh dữ liệu kiểm thử tổng hợp ban đầu cho Test Database trống; ứng dụng Web và Backend hoạt động bình thường trên dữ liệu rỗng, dữ liệu thủ công hoặc dữ liệu vận hành thực tế mà không phụ thuộc vào Dataset. Ngoài ra `backend/dataset/` còn chứa khung tài liệu tri thức cư dân (`knowledge-base/`) và bộ schema đánh giá RAG (`evaluation/`).
 - **Kiểm thử hiện tại (sau Prompt 10/10 + Final Logic Hardening):** Backend **32** unit suites (`npm test`, incl. `test:client-ip` 14/14, `test:redis-policy` 13/13, `test:bqt` 11/11, `test:owasp` 29/29 & `test:smtp` 9/9), PostgreSQL 16 **18** integration suites (incl. Suite 17/17 reporting perf 5k/10k/5k & Suite 18/18 expense concurrency/over-budget RBAC), Redis 7 (`test:redis` 13/13), Dataset **10** suites, Web **18** test suites, Playwright E2E **11/11** (`e2e/`, 8 actors & 6 viewports), Cloudinary live **13/13**, non-empty Backup/Restore drill PG16 (`332,226` bytes, 16/16 tables non-empty, `Invoice=2350000.00`, `Payment=1750000.00`, `PaymentReversal=250000.00`), SMTP live honestly `BLOCKED`/`CONFIGURED`. Xem [RELEASE_READINESS.md](docs/quality/RELEASE_READINESS.md), [SECURITY_AUDIT.md](docs/security/SECURITY_AUDIT.md), [DEPLOYMENT_RUNBOOK.md](docs/operations/DEPLOYMENT_RUNBOOK.md), [BACKUP_RESTORE_RUNBOOK.md](docs/operations/BACKUP_RESTORE_RUNBOOK.md).
 - **Dịch vụ ngoại vi:**
   - **VietQR:** Sinh URL mã QR chuyển khoản động tại `backend/src/common/utils/vietqr.ts`. Production bắt buộc cấu hình tài khoản ngân hàng thật (`BQL_BANK_ID`, `BQL_ACCOUNT_NO`); Non-production hỗ trợ cờ opt-in `ALLOW_DEMO_VIETQR=true` để thử nghiệm.
@@ -81,13 +81,17 @@ He-thong-quan-ly-va-van-hanh-chung-cu/
 ├── .github/workflows/
 │   └── ci.yml                              # Pipeline CI chính (Git, Backend, PG ACL, Dataset, Web)
 ├── backend/
-│   ├── dataset/                            # Bộ sinh & kiểm định dữ liệu kiểm thử (tùy chọn)
-│   │   ├── config/dataset.config.ts        # Quy mô mục tiêu, tỷ lệ tham khảo, seed ngẫu nhiên đơn định
-│   │   ├── fixtures/README.md              # Phân biệt static fixtures và synthetic dataset
-│   │   ├── reference-data/                 # Danh mục sự cố & nội dung mẫu tiếng Việt (JSON)
-│   │   ├── reports/validation-report.json  # Báo cáo kiểm định lịch sử
-│   │   ├── seed/                           # Điều phối seed & 8 generators + PRNG/Decimal/Password utils
-│   │   └── validation/                     # Suites kiểm thử M3–M10 & checks toàn vẹn (8 nhóm)
+│   ├── dataset/                            # Thư mục dữ liệu thống nhất (3 nhóm)
+│   │   ├── README.md                       # Tổng quan 3 nhóm & ranh giới bảo mật RAG
+│   │   ├── operational/                    # Bộ sinh & kiểm định dữ liệu kiểm thử (tùy chọn, không index RAG)
+│   │   │   ├── config/dataset.config.ts    # Quy mô mục tiêu, tỷ lệ tham khảo, seed ngẫu nhiên đơn định
+│   │   │   ├── fixtures/README.md          # Phân biệt static fixtures và synthetic dataset
+│   │   │   ├── reference-data/             # Danh mục sự cố & nội dung mẫu tiếng Việt (JSON)
+│   │   │   ├── reports/validation-report.json # Báo cáo kiểm định lịch sử
+│   │   │   ├── seed/                       # Điều phối seed & generators + PRNG/Decimal/Password utils
+│   │   │   └── validation/                 # Suites kiểm thử M3–M10 & checks toàn vẹn
+│   │   ├── knowledge-base/                 # Khung biên soạn/import tài liệu BuildingDocument (Phase 1)
+│   │   └── evaluation/                     # Schema JSONL đánh giá RAG (Gold QA, Unanswerable, Red Team)
 │   ├── src/
 │   │   ├── common/                         # config/cors.ts, constants, auth/error/rate-limit middleware, vietqr/security
 │   │   ├── database/                       # schema.prisma (9 models), prisma.ts, 3 migrations/
@@ -192,7 +196,7 @@ Hệ thống phân quyền thực tế trên cả Frontend (`RouteGuard.tsx`, `m
   - **Tự đăng ký tài khoản (`/login`):** Biểu mẫu đăng ký cư dân mới (`POST /api/auth/register`) luôn gán `role = RESIDENT`, `isApproved = false` (chờ BQL duyệt), hỗ trợ gắn số phòng tùy chọn (chặn phòng `MAINTENANCE`).
   - **Hồ sơ & Căn hộ của tôi (`/resident/profile`):** Xem thông tin tài khoản, trạng thái phê duyệt, thông tin căn hộ đang ở (`roomNumber`, `floor`, `area`, nhãn trạng thái tiếng Việt), tự cập nhật liên hệ (`PUT /api/auth/me`) và thực hiện đổi mật khẩu (thu hồi toàn bộ JWT cũ qua `tokenVersion`).
   - **Báo hỏng & theo dõi sự cố (`/resident/tickets`):**
-    - Tab *Báo sự cố mới*: Chọn nhanh theo danh mục sự cố thống nhất (13 nhóm đồng bộ từ [ticket-categories.json](backend/dataset/reference-data/ticket-categories.json) + `Khác`, hoặc nhập tự do tối đa 50 ký tự), gửi phiếu sự cố cho căn hộ hoặc khu vực chung (kèm `Idempotency-Key`, tùy chọn ảnh/video khi có cấu hình Cloudinary).
+    - Tab *Báo sự cố mới*: Chọn nhanh theo danh mục sự cố thống nhất (13 nhóm đồng bộ từ [ticket-categories.json](backend/dataset/operational/reference-data/ticket-categories.json) + `Khác`, hoặc nhập tự do tối đa 50 ký tự), gửi phiếu sự cố cho căn hộ hoặc khu vực chung (kèm `Idempotency-Key`, tùy chọn ảnh/video khi có cấu hình Cloudinary).
     - Tab *Theo dõi tiến độ*: Tự làm mới 15 giây hoặc bấm cập nhật thủ công để xem tiến trình 5 bước, thợ phụ trách, vật tư đã kê khai, và nút **Hủy phiếu** khi phiếu đang ở trạng thái `PENDING` (`PUT /api/tickets/:id/status` `{ status: 'CLOSED' }`).
     - Tab *Nghiệm thu & đánh giá*: Chấm 1–5 sao, nhập nhận xét và xác nhận đóng phiếu (`COMPLETED` → `CLOSED`), hoặc bấm **Yêu cầu sửa lại** khi chưa đạt (`COMPLETED` → `IN_PROGRESS`).
   - **Hóa đơn & thanh toán (`/resident/invoices`):** Tra cứu danh sách hóa đơn theo tháng (`YYYY-MM` hoặc `MM/YYYY`), xem số tiền `Còn thiếu` tính chính xác theo chuỗi thập phân, chi tiết các khoản phí, mã VietQR + thông tin chuyển khoản thủ công và lịch sử các đợt thanh toán đã đối soát.
@@ -294,7 +298,7 @@ BrowserRouter
 
 ## 8. Hướng dẫn Dataset kiểm thử (tùy chọn)
 
-Thư mục `backend/dataset/` chứa công cụ sinh dữ liệu mẫu tổng hợp phục vụ khởi tạo nhanh môi trường kiểm thử/demo.
+Thư mục `backend/dataset/operational/` chứa công cụ sinh dữ liệu mẫu tổng hợp phục vụ khởi tạo nhanh môi trường kiểm thử/demo (xem tổng quan cả 3 nhóm dữ liệu tại [backend/dataset/README.md](backend/dataset/README.md)).
 
 > **Yêu cầu kiến trúc quan trọng:** Dataset **KHÔNG phải** nguồn dữ liệu bắt buộc để ứng dụng hoạt động. Website và Backend hoạt động bình thường trên:
 > 1. Database mới rỗng hoàn toàn chưa có dữ liệu nghiệp vụ (hiển thị Empty State hợp lý).
@@ -302,9 +306,9 @@ Thư mục `backend/dataset/` chứa công cụ sinh dữ liệu mẫu tổng h�
 > 3. Dữ liệu tạo thủ công qua Web hoặc nhập từ nguồn thực tế.
 > 4. Dữ liệu cũ kết hợp dữ liệu mới phát sinh thêm từ các thao tác CRUD.
 
-- **Các thành phần sinh dữ liệu (`backend/dataset/seed/`):**
+- **Các thành phần sinh dữ liệu (`backend/dataset/operational/seed/`):**
   - 7 generator chính sinh dữ liệu có quan hệ khóa ngoại nhất quán theo thứ tự `Room` → `User` → `Invoice` → `Payment` → `Ticket` → `Feedback` → `Notification` (sử dụng PRNG Mulberry32 với `RANDOM_SEED = 20261111`), kèm `media-asset.generator.ts` tuân thủ **Zero-Asset Policy** (`MediaAsset = 0`, tuyệt đối không tạo URL Cloudinary giả).
-- **Quy mô cấu hình (`backend/dataset/config/dataset.config.ts` → `DATASET_CONFIG.TARGET_COUNTS`):**
+- **Quy mô cấu hình (`backend/dataset/operational/config/dataset.config.ts` → `DATASET_CONFIG.TARGET_COUNTS`):**
   - `ROOMS`: `100`
   - `USERS`: `1` `ADMIN`, `2` `BQL`, `5` `TECHNICIAN`, `100–150` `RESIDENT`
   - `TICKETS`: `150–200` (có mô phỏng ~6% cờ trùng lặp 24 giờ `isDuplicate` và ~15% sự cố khu vực chung `roomId = null`)
@@ -312,13 +316,13 @@ Thư mục `backend/dataset/` chứa công cụ sinh dữ liệu mẫu tổng h�
   - `FEEDBACKS`: `30–50`, `NOTIFICATIONS`: `20–30`, `MEDIA_ASSETS`: `0`
 - **Quy ước tài khoản kiểm thử do Dataset sinh:**
   - `ad111` (`ADMIN`), `bql111`, `bql_02` (`BQL`), `bkt111`, `technician_02`–`technician_05` (`TECHNICIAN`), và `cd111` cùng `cudan_<roomNumber>_<unitIndex>` (`RESIDENT`, trong đó `cd111` luôn đã duyệt và toàn bộ cư dân có ~95% đã duyệt / ~5% chưa duyệt `isApproved = false`).
-  - Mật khẩu mặc định của tài khoản synthetic được định nghĩa trong `backend/dataset/seed/utils/password.ts` (chỉ dùng cho môi trường dev/test; **không công khai giá trị mật khẩu trong tài liệu và không dùng cho tài khoản thật**).
-- **Cơ chế bảo vệ của Seed Engine (`backend/dataset/seed/index.ts`):**
+  - Mật khẩu mặc định của tài khoản synthetic được định nghĩa trong `backend/dataset/operational/seed/utils/password.ts` (chỉ dùng cho môi trường dev/test; **không công khai giá trị mật khẩu trong tài liệu và không dùng cho tài khoản thật**).
+- **Cơ chế bảo vệ của Seed Engine (`backend/dataset/operational/seed/index.ts`):**
   - Từ chối ngay nếu `NODE_ENV === 'production'`.
   - Bắt buộc `ALLOW_DATASET_SEED=true` và biến `DATASET_DB_ALLOWLIST` phải khớp chính xác `host:port/database` từ `DATABASE_URL`.
   - Chặn mọi target có dấu hiệu Production (`prod`, `production`, `live`, `main`, `master`, `release`).
   - **Atomic Empty Check (`Serializable` transaction):** Chỉ thực thi khi toàn bộ bảng nghiệp vụ trong DB đích đều **rỗng hoàn toàn (0 bản ghi)**; tuyệt đối từ chối chạy đè/chạy lại (`non-idempotent`) trên Database đã có dữ liệu và không dùng `TRUNCATE` hay `deleteMany()`.
-- **Dataset Validator (`backend/dataset/validation/validate.ts`):**
+- **Dataset Validator (`backend/dataset/operational/validation/validate.ts`):**
   - Chế độ `--mode=in-memory`: Kiểm thử 8 nhóm tiêu chuẩn toàn vẹn trực tiếp trên snapshot bộ nhớ.
   - Chế độ `--mode=database`: Chỉ đọc (`RepeatableRead`), yêu cầu `ALLOW_DATASET_VALIDATION=true` + `DATASET_DB_ALLOWLIST`. *Lưu ý: Validator và `counts.check.ts` hiện ràng buộc quy mô cố định theo `DATASET_CONFIG.TARGET_COUNTS` và đối chiếu danh sách 8 models ban đầu, không dùng để kiểm định database sau khi đã phát sinh CRUD.*
 
@@ -416,7 +420,7 @@ NODE_ENV=development \
 DATABASE_URL="postgresql://test_app_user:<YOUR_TEST_APP_PASSWORD>@127.0.0.1:5432/apartment_test?schema=public" \
 ALLOW_DATASET_SEED=true \
 DATASET_DB_ALLOWLIST="127.0.0.1:5432/apartment_test" \
-npx ts-node dataset/seed/index.ts
+npx ts-node dataset/operational/seed/index.ts
 ```
 
 ### Khởi chạy phát triển chuẩn (REAL MODE local dev, cổng `3000` / `5000`)
@@ -494,7 +498,7 @@ Lược đồ hiện tại gồm **9 models** và **5 enums** (`Role`, `TicketSt
 
 ## 12. Các hạn chế đã biết
 
-Các lỗi Frontend, Backend và Dataset đã được khắc phục trong các đợt ổn định hóa: chuẩn hóa danh mục sự cố thống nhất (`web/src/constants/ticketCategories.ts`) kèm mở rộng bộ lọc alias đa chiều ở Backend (`expandTicketCategoryFilterTerms` trong `tickets.validator.ts` / `tickets.handlers.ts` kết hợp an toàn với `search` qua `where.AND`), đồng bộ room Socket.IO khi đổi tên phòng (`renameSocketRoom`), bổ sung khóa hàng `FOR UPDATE` chống race condition khi vô hiệu hóa `ADMIN` hoạt động cuối cùng, khắc phục thứ tự dọn orphan `MediaAsset` tránh TOCTOU, siết kiểm tra tham số phân trang/số nguyên `MAX_POSTGRES_INT4`, cô lập CSS 3 stylesheet (`technician-tasks.css`, `feedback-management.css`, `announcements.css`), cập nhật tiêu đề Dashboard theo role `ADMIN`, đồng bộ Dataset generators/validator (`User.isActive`, `User.tokenVersion`, `Feedback.repliedById`, `Notification.targetRoomId`) cùng `backend/README.md`, `backend/dataset/README.md`, `DATA_DICTIONARY.md`.
+Các lỗi Frontend, Backend và Dataset đã được khắc phục trong các đợt ổn định hóa: chuẩn hóa danh mục sự cố thống nhất (`web/src/constants/ticketCategories.ts`) kèm mở rộng bộ lọc alias đa chiều ở Backend (`expandTicketCategoryFilterTerms` trong `tickets.validator.ts` / `tickets.handlers.ts` kết hợp an toàn với `search` qua `where.AND`), đồng bộ room Socket.IO khi đổi tên phòng (`renameSocketRoom`), bổ sung khóa hàng `FOR UPDATE` chống race condition khi vô hiệu hóa `ADMIN` hoạt động cuối cùng, khắc phục thứ tự dọn orphan `MediaAsset` tránh TOCTOU, siết kiểm tra tham số phân trang/số nguyên `MAX_POSTGRES_INT4`, cô lập CSS 3 stylesheet (`technician-tasks.css`, `feedback-management.css`, `announcements.css`), cập nhật tiêu đề Dashboard theo role `ADMIN`, đồng bộ Dataset generators/validator (`User.isActive`, `User.tokenVersion`, `Feedback.repliedById`, `Notification.targetRoomId`) cùng `backend/README.md`, `backend/dataset/operational/README.md`, `DATA_DICTIONARY.md`.
 
 Các hạn chế thực tế còn tồn tại được ghi nhận trung thực:
 

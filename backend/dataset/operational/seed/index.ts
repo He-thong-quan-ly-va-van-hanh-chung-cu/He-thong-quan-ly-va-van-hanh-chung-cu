@@ -18,7 +18,7 @@ function isManagementStaff(u: { role: Role; department?: StaffDepartment | null 
 function isTechnicalStaff(u: { role: Role; department?: StaffDepartment | null }): boolean {
   return u.role === Role.STAFF && u.department === StaffDepartment.TECHNICAL;
 }
-import defaultPrisma from '../../src/database/prisma';
+import defaultPrisma from '../../../src/database/prisma';
 import { DATASET_CONFIG } from '../config/dataset.config';
 import { PRNG } from './utils/random';
 import { DEFAULT_DEMO_PASSWORD, hashPasswordSync } from './utils/password';

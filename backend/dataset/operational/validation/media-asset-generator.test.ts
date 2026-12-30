@@ -20,7 +20,7 @@ import {
   PURPOSE_ROLE_PERMISSIONS as BACKEND_PURPOSE_ROLE_PERMISSIONS,
   DELIVERY_TYPE_BY_PURPOSE as BACKEND_DELIVERY_TYPE_BY_PURPOSE,
   MEDIA_LIMITS as BACKEND_MEDIA_LIMITS,
-} from '../../src/modules/media/media.config';
+} from '../../../src/modules/media/media.config';
 import { generateRooms } from '../seed/generators/room.generator';
 import { generateUsers } from '../seed/generators/user.generator';
 import { generateTickets } from '../seed/generators/ticket.generator';

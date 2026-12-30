@@ -16,8 +16,8 @@ import {
   StaffDepartment,
   VisitorStatus,
 } from '@prisma/client';
-import { doShiftsOverlap } from '../../../src/modules/shifts/shifts.validator';
-import { evaluateRunSubmitEligibility } from '../../../src/modules/checklists/checklists.validator';
+import { doShiftsOverlap } from '../../../../src/modules/shifts/shifts.validator';
+import { evaluateRunSubmitEligibility } from '../../../../src/modules/checklists/checklists.validator';
 
 export interface GeneratedOperationsP7Dataset {
   shiftSchedules: Array<{

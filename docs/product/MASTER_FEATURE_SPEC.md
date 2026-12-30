@@ -23,7 +23,7 @@ Hệ thống số hóa toàn bộ hoạt động vận hành, dịch vụ cư d�
 ### 1.3. Kiến trúc công nghệ nền tảng hiện tại (Baseline `e1a47a4`)
 - **Backend:** Node.js, Express `4.19.2`, TypeScript `5.4.5`, Prisma `5.14.0`, PostgreSQL 16, Socket.IO `4.7.5`, JWT HS256 (`jsonwebtoken 9.0.2`), `bcryptjs 2.4.3`, Helmet `9.0.0`, CORS `2.8.5`, Cloudinary `2.11.0`.
 - **Frontend:** React `18.3.1`, TypeScript `5.4.5`, Vite `6.4.6`, React Router DOM `7.18.7`, Axios `1.7.2`, Socket.IO Client `4.8.4`, Tailwind CSS `3.4.19`.
-- **Dataset & Kiểm thử:** Prisma synthetic dataset (`backend/dataset/` — **10** test suites + 8 checks), Node built-in test runner (`web/test/` — **18** suites), Backend unit tests (**28** suites), PostgreSQL 16 integration tests (**16** suites), GitHub Actions CI (`.github/workflows/ci.yml`).
+- **Dataset & Kiểm thử:** Prisma synthetic dataset (`backend/dataset/operational/` — **10** test suites + 8 checks), Node built-in test runner (`web/test/` — **18** suites), Backend unit tests (**28** suites), PostgreSQL 16 integration tests (**16** suites), GitHub Actions CI (`.github/workflows/ci.yml`).
 - **Tài liệu liên quan:**
   - [ROLE_PERMISSION_MATRIX.md](../architecture/ROLE_PERMISSION_MATRIX.md)
   - [DOMAIN_MODEL_AND_MIGRATION_PLAN.md](../architecture/DOMAIN_MODEL_AND_MIGRATION_PLAN.md)
@@ -65,7 +65,7 @@ Hệ thống số hóa toàn bộ hoạt động vận hành, dịch vụ cư d�
 - **`backend/README.md`:** Mục 6 Cases A/B/C thiếu migration `20261209000000`; mục 8 thiếu `IdempotencyRecord` cleanup; bảng troubleshooting còn nhắc `prisma db push`.
 - **`docs/api-notifications.md`:** Lỗi thời nghiêm trọng (thiếu `targetRoomId`, sai quy tắc lọc `TECHNICIAN`, sai trạng thái `expirySweepTimer`, thiếu `room:id:<roomId>`, `activity:new`, `auth:revoked`).
 - **`docs/api-media.md`:** Lệch mã lỗi `500` vs thực tế `503` khi thiếu `CLOUDINARY_*` ở `/access/:publicId(*)`.
-- **`backend/dataset/DATA_DICTIONARY.md` & `README.md` & `reference-data/README.md`:** Sai chi tiết index (`User.isActive`, `User.phone`, `Payment.transactionCode`, `Feedback.roomId`, `Feedback.repliedById`, `Notification.targetRoomId`, `MediaAsset.publicId`), sai endpoint idempotency (`POST /invoices/:id/pay` thay vì `PUT /invoices/:id/status`), sai quy mô dataset (`127 users`, `1 BQL`, `444 payments`, `11 categories`).
+- **`backend/dataset/operational/DATA_DICTIONARY.md` & `README.md` & `reference-data/README.md`:** Sai chi tiết index (`User.isActive`, `User.phone`, `Payment.transactionCode`, `Feedback.roomId`, `Feedback.repliedById`, `Notification.targetRoomId`, `MediaAsset.publicId`), sai endpoint idempotency (`POST /invoices/:id/pay` thay vì `PUT /invoices/:id/status`), sai quy mô dataset (`127 users`, `1 BQL`, `444 payments`, `11 categories`).
 - **`demo.md`:** Khớp gần như đầy đủ với mã nguồn hiện tại sau các đợt tinh gọn giao diện gần đây.
 
 ### 2.3. Danh mục Lỗi & Nợ Kỹ Thuật Ưu Tiên (Verified Defect Register)

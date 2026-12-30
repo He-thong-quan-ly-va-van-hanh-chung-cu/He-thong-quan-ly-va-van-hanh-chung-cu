@@ -250,7 +250,7 @@ Hiện trạng tại `e1a47a4`:
 3. **Bước 3 — Backend & Frontend & Dataset:**
    - Backend `invoices.validator.ts`, `invoices-write.handlers.ts`, `invoices-read.handlers.ts` chấp nhận đầy đủ 6 cột phí.
    - Frontend hiển thị đủ `Phí quản lý`, `Phí gửi xe`, `Tiền điện` (bind `electricFee`), `Tiền nước` (bind `waterFee`), `Phí sửa chữa` (bind `repairFee`, read-only từ Ticket Loại B), `Phí khác` (bind `otherFee`).
-   - Cập nhật `backend/dataset/seed/generators/invoice.generator.ts`, `financial.check.ts`, `DATA_DICTIONARY.md` sinh tiền điện vào `electricFee` và phí khác vào `otherFee`.
+   - Cập nhật `backend/dataset/operational/seed/generators/invoice.generator.ts`, `financial.check.ts`, `DATA_DICTIONARY.md` sinh tiền điện vào `electricFee` và phí khác vào `otherFee`.
 
 ---
 

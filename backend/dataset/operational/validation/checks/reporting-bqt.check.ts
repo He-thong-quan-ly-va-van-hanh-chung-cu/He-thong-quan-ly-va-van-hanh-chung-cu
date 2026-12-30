@@ -9,7 +9,7 @@ import {
   Prisma,
   TicketStatus,
 } from '@prisma/client';
-import { neutralizeCsvFormula } from '../../../src/modules/reports/export-csv';
+import { neutralizeCsvFormula } from '../../../../src/modules/reports/export-csv';
 import { ReportingBqtDataset } from '../../seed/generators/reporting-bqt.generator';
 
 export interface ReportingBqtCheckResult {

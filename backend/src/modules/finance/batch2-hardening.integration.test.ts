@@ -372,7 +372,7 @@ export async function runBatch2HardeningIntegrationTests(
     });
     createdBudgetIds.push(dupB1.id, dupB2.id);
 
-    const persistedCheckPath = path.resolve(__dirname, '../../../dataset/validation/checks/persisted-db.check');
+    const persistedCheckPath = path.resolve(__dirname, '../../../dataset/operational/validation/checks/persisted-db.check');
     // Dynamic require avoids pulling backend/dataset/* into tsconfig rootDir=src during `npm run build`
     const { runPersistedDatabaseChecksTx } = require(persistedCheckPath);
     const persistedOut = await prisma.$transaction(

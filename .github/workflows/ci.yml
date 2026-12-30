@@ -114,7 +114,7 @@ jobs:
           fi
 
           # Kiểm tra không chứa private key hoặc CLOUDINARY_API_SECRET / unsigned preset ở frontend
-          if git grep -nE 'BEGIN (RSA |EC |OPENSSH |DSA )?PRIVATE KEY' -- ':!backend/dataset/**'; then
+          if git grep -nE 'BEGIN (RSA |EC |OPENSSH |DSA )?PRIVATE KEY' -- ':!backend/dataset/operational/**'; then
             echo "::error::Private key material found in tracked source!"
             exit 1
           fi

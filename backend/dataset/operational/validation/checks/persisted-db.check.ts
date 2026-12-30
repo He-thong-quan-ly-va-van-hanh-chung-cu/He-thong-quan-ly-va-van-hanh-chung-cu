@@ -6,7 +6,7 @@
 // =========================================================================
 
 import { Prisma } from '@prisma/client';
-import { canonicalCategorySql } from '../../../src/modules/finance/budget-scope.util';
+import { canonicalCategorySql } from '../../../../src/modules/finance/budget-scope.util';
 import { CheckResult, PersistedModelCounts } from './types';
 
 export const PERSISTED_DB_CHECK_NAMES = [

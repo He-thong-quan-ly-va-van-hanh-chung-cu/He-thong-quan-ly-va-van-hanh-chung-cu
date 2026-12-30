@@ -32,9 +32,10 @@ Tài liệu tra cứu nhanh cấu trúc mã nguồn thực tế của hệ thố
 |---|---|
 | Prisma Schema (9 models, 5 enums) & Prisma Client singleton | [schema.prisma](../backend/src/database/schema.prisma), [prisma.ts](../backend/src/database/prisma.ts) |
 | Cấu hình Docker PostgreSQL Test & role ít quyền `test_app_user` | [docker-compose.test.yml](../docker-compose.test.yml), [01-init-test-app-user.sh](../docker/test-init/01-init-test-app-user.sh) |
-| Cấu hình quy mô & seed Dataset (công cụ khởi tạo tùy chọn) | [dataset.config.ts](../backend/dataset/config/dataset.config.ts), [seed/index.ts](../backend/dataset/seed/index.ts) |
-| Generators & Dữ liệu tham chiếu tiếng Việt | `backend/dataset/seed/generators/`, [ticket-categories.json](../backend/dataset/reference-data/ticket-categories.json), [vietnamese-content.json](../backend/dataset/reference-data/vietnamese-content.json) |
-| Bộ kiểm định Dataset & tài liệu phụ | [validate.ts](../backend/dataset/validation/validate.ts), [counts.check.ts](../backend/dataset/validation/checks/counts.check.ts), [backend/dataset/README.md](../backend/dataset/README.md), [DATA_DICTIONARY.md](../backend/dataset/DATA_DICTIONARY.md) |
+| Cấu hình quy mô & seed Dataset (công cụ khởi tạo tùy chọn) | [dataset.config.ts](../backend/dataset/operational/config/dataset.config.ts), [seed/index.ts](../backend/dataset/operational/seed/index.ts) |
+| Generators & Dữ liệu tham chiếu tiếng Việt | `backend/dataset/operational/seed/generators/`, [ticket-categories.json](../backend/dataset/operational/reference-data/ticket-categories.json), [vietnamese-content.json](../backend/dataset/operational/reference-data/vietnamese-content.json) |
+| Bộ kiểm định Dataset & tài liệu phụ | [validate.ts](../backend/dataset/operational/validation/validate.ts), [counts.check.ts](../backend/dataset/operational/validation/checks/counts.check.ts), [backend/dataset/README.md](../backend/dataset/README.md), [operational/README.md](../backend/dataset/operational/README.md), [DATA_DICTIONARY.md](../backend/dataset/operational/DATA_DICTIONARY.md) |
+| Khung tri thức & đánh giá RAG (Phase 1) | [knowledge-base/README.md](../backend/dataset/knowledge-base/README.md), [manifest.json](../backend/dataset/knowledge-base/manifest.json), [evaluation/README.md](../backend/dataset/evaluation/README.md) |
 
 ---
 

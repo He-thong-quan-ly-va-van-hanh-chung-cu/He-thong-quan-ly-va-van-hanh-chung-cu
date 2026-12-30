@@ -59,7 +59,7 @@ Get-Content ".env" | ForEach-Object {
 }
 $env:ALLOW_DATASET_SEED = "true"
 $env:DATASET_DB_ALLOWLIST = "127.0.0.1:5432/apartment_test"
-npx ts-node dataset/seed/index.ts
+npx ts-node dataset/operational/seed/index.ts
 Remove-Item Env:ALLOW_DATASET_SEED, Env:DATASET_DB_ALLOWLIST
 cd ..
 ```
