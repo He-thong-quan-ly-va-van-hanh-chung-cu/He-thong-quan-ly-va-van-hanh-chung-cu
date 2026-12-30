@@ -1,0 +1,233 @@
+{
+  "schemaVersion": "1.0.0",
+  "phase": "PHASE_1_FOUNDATION",
+  "description": "Registry metadata và chính sách đồng bộ cho Apartment Knowledge Corpus (AI Resident Assistant). Phase 1 chỉ thiết lập cấu trúc, schema và template — chưa có tài liệu đã phê duyệt.",
+  "sourceOfTruthPolicy": {
+    "authorizedRuntimeSource": "PostgreSQL BuildingDocument",
+    "repositoryFilesRole": "AUTHORING_AND_IMPORT_TEMPLATES_ONLY",
+    "competingSourceOfTruthAllowed": false,
+    "notes": "Các file dưới backend/rag/knowledge-base/ không được phép ghi đè hoặc cạnh tranh với bản ghi BuildingDocument đã được phê duyệt trong PostgreSQL."
+  },
+  "indexingRules": {
+    "allowedStatuses": [
+      "PUBLISHED"
+    ],
+    "excludedStatuses": [
+      "DRAFT",
+      "ARCHIVED"
+    ],
+    "allowedVisibilities": [
+      "RESIDENTS"
+    ],
+    "excludedVisibilities": [
+      "STAFF_ONLY"
+    ],
+    "excludedCategories": [
+      "INTERNAL_SOP"
+    ],
+    "requireValidEffectiveWindowUtc": true,
+    "effectiveWindowSemantics": "UTC inclusive: (effectiveFrom is null or now >= effectiveFrom) AND (effectiveTo is null or now <= effectiveTo)",
+    "excludeOperationalTables": true,
+    "excludedOperationalDataSources": [
+      "backend/dataset/**",
+      "User",
+      "Room",
+      "HouseholdMember",
+      "Vehicle",
+      "Invoice",
+      "Payment",
+      "PaymentReversal",
+      "ExpenseVoucher",
+      "Budget",
+      "Ticket",
+      "Feedback",
+      "UtilityReading",
+      "Vendor",
+      "Asset",
+      "Contract",
+      "InventoryItem",
+      "StockTransaction",
+      "ShiftSchedule",
+      "ShiftAssignment",
+      "ChecklistRun",
+      "VisitorLog",
+      "SecurityLog",
+      "AuditLog",
+      "UserSession",
+      "EmergencyAlert"
+    ],
+    "removeSupersededVersionsOnArchive": true
+  },
+  "metadataSchema": {
+    "docId": {
+      "type": "string",
+      "required": true,
+      "pattern": "^KB-[A-Z]{2,5}-[0-9]{3,}$",
+      "description": "Mã định danh ổn định của tài liệu tri thức."
+    },
+    "title": {
+      "type": "string",
+      "required": true,
+      "minLength": 2,
+      "maxLength": 200,
+      "mapsTo": "BuildingDocument.title",
+      "description": "Tiêu đề tiếng Việt chuẩn hóa của tài liệu."
+    },
+    "category": {
+      "type": "string",
+      "required": true,
+      "enum": [
+        "regulations",
+        "fees-billing",
+        "parking-visitors",
+        "repairs-maintenance",
+        "fire-safety-emergency",
+        "facilities",
+        "app-guide"
+      ],
+      "description": "Nhóm thư mục trong backend/rag/knowledge-base/."
+    },
+    "version": {
+      "type": "integer",
+      "required": true,
+      "minimum": 1,
+      "mapsTo": "BuildingDocument.version",
+      "description": "Số phiên bản tăng dần, đồng bộ 1:1 với BuildingDocument.version."
+    },
+    "effectiveFrom": {
+      "type": "string|null",
+      "format": "date-time-utc",
+      "required": true,
+      "nullable": true,
+      "mapsTo": "BuildingDocument.effectiveFrom",
+      "description": "Thời điểm bắt đầu hiệu lực theo chuẩn ISO 8601 UTC (null nếu không giới hạn đầu)."
+    },
+    "effectiveTo": {
+      "type": "string|null",
+      "format": "date-time-utc",
+      "required": true,
+      "nullable": true,
+      "mapsTo": "BuildingDocument.effectiveTo",
+      "description": "Thời điểm kết thúc hiệu lực theo chuẩn ISO 8601 UTC (null nếu không giới hạn cuối; phải >= effectiveFrom)."
+    },
+    "visibility": {
+      "type": "string",
+      "required": true,
+      "enum": [
+        "RESIDENTS",
+        "STAFF_ONLY"
+      ],
+      "mapsTo": "BuildingDocument.visibility",
+      "description": "Chỉ RESIDENTS mới đủ điều kiện đưa vào RAG cư dân."
+    },
+    "status": {
+      "type": "string",
+      "required": true,
+      "enum": [
+        "DRAFT",
+        "PUBLISHED",
+        "ARCHIVED"
+      ],
+      "mapsTo": "BuildingDocument.status",
+      "description": "Chỉ PUBLISHED mới đủ điều kiện đưa vào RAG cư dân."
+    },
+    "sourceAuthority": {
+      "type": "string",
+      "required": true,
+      "description": "Bộ phận hoặc đơn vị có thẩm quyền ban hành nội dung."
+    },
+    "sourceReference": {
+      "type": "string",
+      "required": true,
+      "description": "Số hiệu văn bản gốc hoặc tham chiếu nguồn chính thức đã xác minh."
+    },
+    "approvedBy": {
+      "type": "string|null",
+      "required": true,
+      "nullable": true,
+      "description": "Định danh vai trò/người phê duyệt (null khi trạng thái DRAFT)."
+    },
+    "lastReviewedAt": {
+      "type": "string|null",
+      "format": "date-time-utc",
+      "required": true,
+      "nullable": true,
+      "description": "Thời điểm rà soát nội dung gần nhất theo ISO 8601 UTC."
+    },
+    "sections": {
+      "type": "array",
+      "required": true,
+      "itemSchema": {
+        "sectionId": "string (required, unique within document)",
+        "heading": "string (required)",
+        "summary": "string (optional)"
+      },
+      "description": "Danh sách mục/điều khoản để hỗ trợ chunking theo cấu trúc và trích dẫn (citation)."
+    }
+  },
+  "categoryMapping": {
+    "regulations": {
+      "directory": "regulations/",
+      "buildingDocumentCategory": "REGULATIONS",
+      "secondaryBuildingDocumentCategories": [
+        "MOVE_IN_OUT"
+      ],
+      "allowedVisibilityForResidentRag": "RESIDENTS",
+      "description": "Nội quy tòa nhà, quy định sinh hoạt chung, thi công, chuyển đồ/nhập trạch."
+    },
+    "fees-billing": {
+      "directory": "fees-billing/",
+      "buildingDocumentCategory": "UTILITY_GUIDE",
+      "secondaryBuildingDocumentCategories": [
+        "OTHER"
+      ],
+      "allowedVisibilityForResidentRag": "RESIDENTS",
+      "description": "Cơ cấu biểu phí chung, lịch phát hành hóa đơn và hướng dẫn thanh toán (không chứa số liệu công nợ cá nhân)."
+    },
+    "parking-visitors": {
+      "directory": "parking-visitors/",
+      "buildingDocumentCategory": "VEHICLE_PROCESS",
+      "secondaryBuildingDocumentCategories": [
+        "REGULATIONS"
+      ],
+      "allowedVisibilityForResidentRag": "RESIDENTS",
+      "description": "Quy trình đăng ký/hủy thẻ xe, quy định bãi đỗ xe, khách ra/vào và giao nhận hàng."
+    },
+    "repairs-maintenance": {
+      "directory": "repairs-maintenance/",
+      "buildingDocumentCategory": "RESIDENT_INFO",
+      "secondaryBuildingDocumentCategories": [
+        "OTHER"
+      ],
+      "allowedVisibilityForResidentRag": "RESIDENTS",
+      "description": "Quy trình báo sự cố, phạm vi bảo trì, báo giá và nghiệm thu (không chứa ticket cá nhân)."
+    },
+    "fire-safety-emergency": {
+      "directory": "fire-safety-emergency/",
+      "buildingDocumentCategory": "FIRE_SAFETY",
+      "secondaryBuildingDocumentCategories": [],
+      "allowedVisibilityForResidentRag": "RESIDENTS",
+      "description": "Quy trình an toàn PCCC, thoát nạn và hướng dẫn tình huống khẩn cấp đã được thẩm định."
+    },
+    "facilities": {
+      "directory": "facilities/",
+      "buildingDocumentCategory": "RESIDENT_INFO",
+      "secondaryBuildingDocumentCategories": [
+        "REGULATIONS"
+      ],
+      "allowedVisibilityForResidentRag": "RESIDENTS",
+      "description": "Danh mục và nội quy sử dụng các tiện ích dùng chung có thật của tòa nhà."
+    },
+    "app-guide": {
+      "directory": "app-guide/",
+      "buildingDocumentCategory": "RESIDENT_INFO",
+      "secondaryBuildingDocumentCategories": [
+        "OTHER"
+      ],
+      "allowedVisibilityForResidentRag": "RESIDENTS",
+      "description": "Hướng dẫn sử dụng Web Portal dành cho cư dân."
+    }
+  },
+  "approvedDocumentCount": 0,
+  "documents": []
+}
