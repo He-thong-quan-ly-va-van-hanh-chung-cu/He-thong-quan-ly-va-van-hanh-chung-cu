@@ -1,0 +1,324 @@
+// =========================================================================
+// UNIT TEST SUITE: RAG WAVE 1/4 — DOCUMENT SECURITY, METADATA & INGESTION
+// Run: npm run test:documents-wave1
+// =========================================================================
+
+import { DocumentCategory, DocumentIngestionStatus, DocumentVisibility } from '@prisma/client';
+import {
+  buildResidentEffectiveDocumentWhere,
+  computeAdjustedEffectiveTo,
+  doEffectiveWindowsOverlap,
+  isDocumentAccessibleToResident,
+} from './documents.policy';
+import {
+  computeContentSha256,
+  MAX_DOCUMENT_CONTENT_LENGTH,
+  MAX_DOCUMENT_DESCRIPTION_LENGTH,
+  validateCreateDocumentInput,
+  validateDocumentForPublish,
+  validateUpdateDocumentInput,
+} from './documents.validator';
+import { parseMarkdownDocument } from './ingestion/markdown.parser';
+import { extractPdfTextSafe } from './ingestion/pdf.extractor';
+import {
+  ingestDocumentSource,
+  isRagIngestionEnabled,
+  sanitizeIngestionError,
+} from './ingestion/document-ingestion.service';
+
+let passed = 0;
+let failed = 0;
+
+function assert(cond: boolean, label: string, detail?: string) {
+  if (cond) {
+    console.log(`  ✅ [PASS] ${label}`);
+    passed++;
+  } else {
+    console.error(`  ❌ [FAIL] ${label}${detail ? ` -> ${detail}` : ''}`);
+    failed++;
+  }
+}
+
+function escapePdfLiteral(text: string): string {
+  return text.replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
+}
+
+function buildMinimalPdfBuffer(lines: string[]): Buffer {
+  const streamLines = ['BT', '/F1 12 Tf', '72 720 Td', '14 TL'];
+  for (let i = 0; i < lines.length; i++) {
+    if (i > 0) streamLines.push('T*');
+    streamLines.push(`(${escapePdfLiteral(lines[i])}) Tj`);
+  }
+  streamLines.push('ET');
+  const streamBody = streamLines.join('\n');
+
+  const objects = [
+    '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n',
+    '2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n',
+    '3 0 obj\n<< /Type /Page /Parent 2 0 R /Resources << /Font << /F1 4 0 R >> >> /MediaBox [0 0 612 792] /Contents 5 0 R >>\nendobj\n',
+    '4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n',
+    `5 0 obj\n<< /Length ${Buffer.byteLength(streamBody, 'ascii')} >>\nstream\n${streamBody}\nendstream\nendobj\n`,
+  ];
+
+  let body = '%PDF-1.4\n';
+  const offsets: number[] = [0];
+  for (const obj of objects) {
+    offsets.push(Buffer.byteLength(body, 'ascii'));
+    body += obj;
+  }
+  const xrefPos = Buffer.byteLength(body, 'ascii');
+  body += `xref\n0 ${objects.length + 1}\n`;
+  body += '0000000000 65535 f \n';
+  for (let i = 1; i < offsets.length; i++) {
+    body += `${String(offsets[i]).padStart(10, '0')} 00000 n \n`;
+  }
+  body += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefPos}\n%%EOF\n`;
+  return Buffer.from(body, 'ascii');
+}
+
+async function main() {
+  console.log('\n======================================================');
+  console.log('🧪 UNIT TEST: RAG WAVE 1/4 DOCUMENTS & INGESTION');
+  console.log('======================================================\n');
+
+  // 1. P0 INTERNAL_SOP Policy & Validator Enforcement
+  console.log('1. P0 INTERNAL_SOP Enforcement:');
+  assert(
+    !isDocumentAccessibleToResident({
+      category: DocumentCategory.INTERNAL_SOP,
+      visibility: DocumentVisibility.RESIDENTS,
+      status: 'PUBLISHED',
+    }),
+    'W1-P0-1: INTERNAL_SOP + RESIDENTS still denied to RESIDENT'
+  );
+  assert(
+    !isDocumentAccessibleToResident({
+      category: undefined,
+      visibility: DocumentVisibility.RESIDENTS,
+      status: 'PUBLISHED',
+    }),
+    'W1-P0-2: Missing category fails closed for RESIDENT'
+  );
+  const residentWhere = buildResidentEffectiveDocumentWhere(new Date('2026-12-30T00:00:00Z'));
+  assert(
+    residentWhere.category?.not === DocumentCategory.INTERNAL_SOP &&
+      residentWhere.visibility === DocumentVisibility.RESIDENTS,
+    'W1-P0-3: buildResidentEffectiveDocumentWhere excludes INTERNAL_SOP'
+  );
+
+  const sopDefaultVis = validateCreateDocumentInput({
+    title: 'Quy trình trực ca lễ tân',
+    category: 'INTERNAL_SOP',
+    content: 'Nội dung quy trình nội bộ.',
+  });
+  assert(
+    sopDefaultVis.isValid && sopDefaultVis.parsed?.visibility === DocumentVisibility.STAFF_ONLY,
+    'W1-P0-4: Omitted visibility for INTERNAL_SOP defaults to STAFF_ONLY'
+  );
+
+  const sopResidentRejected = validateCreateDocumentInput({
+    title: 'Quy trình nội bộ rò rỉ',
+    category: 'INTERNAL_SOP',
+    visibility: 'RESIDENTS',
+    content: 'Không được hiển thị cư dân.',
+  });
+  assert(!sopResidentRejected.isValid, 'W1-P0-5: INTERNAL_SOP + RESIDENTS rejected on create');
+
+  const sopUpdateRejected = validateUpdateDocumentInput({
+    category: 'INTERNAL_SOP',
+    visibility: 'RESIDENTS',
+  });
+  assert(!sopUpdateRejected.isValid, 'W1-P0-6: INTERNAL_SOP + RESIDENTS rejected on update');
+
+  // 2. No Silent Truncation + NFC/LF Normalization + Metadata/Provenance
+  console.log('\n2. No Silent Truncation & Provenance Validation:');
+  const exact100k = 'á'.repeat(MAX_DOCUMENT_CONTENT_LENGTH);
+  const ok100k = validateCreateDocumentInput({
+    title: 'Tài liệu dài hợp lệ',
+    category: 'REGULATIONS',
+    content: exact100k,
+  });
+  assert(
+    ok100k.isValid && ok100k.parsed?.content?.length === MAX_DOCUMENT_CONTENT_LENGTH,
+    'W1-VAL-1: Accepts exact 100,000 NFC Vietnamese chars without truncation'
+  );
+
+  const over100k = validateCreateDocumentInput({
+    title: 'Tài liệu vượt giới hạn',
+    category: 'REGULATIONS',
+    content: 'a'.repeat(MAX_DOCUMENT_CONTENT_LENGTH + 1),
+  });
+  assert(!over100k.isValid, 'W1-VAL-2: Rejects 100,001 chars explicitly (no silent slice)');
+
+  const overDesc = validateCreateDocumentInput({
+    title: 'Mô tả vượt giới hạn',
+    category: 'REGULATIONS',
+    description: 'd'.repeat(MAX_DOCUMENT_DESCRIPTION_LENGTH + 1),
+    content: 'Nội dung hợp lệ',
+  });
+  assert(!overDesc.isValid, 'W1-VAL-3: Rejects description > 1,000 chars explicitly');
+
+  const nfdText = 'Quy đi\u0323nh\r\nDo\u0300ng 2';
+  const normDoc = validateCreateDocumentInput({
+    title: 'Kiểm tra NFC',
+    documentCode: 'doc-reg-001',
+    sourceAuthority: 'Ban Quản Lý Tòa Nhà',
+    sourceReference: 'QĐ-01/2026',
+    content: nfdText,
+  });
+  assert(
+    normDoc.isValid &&
+      normDoc.parsed?.documentCode === 'DOC-REG-001' &&
+      normDoc.parsed?.content === nfdText.replace(/\r\n/g, '\n').normalize('NFC') &&
+      normDoc.parsed?.contentSha256 === computeContentSha256(nfdText),
+    'W1-VAL-4: Normalizes documentCode, UTF-8 NFC, LF and computes SHA-256'
+  );
+
+  const badPubMissingProv = validateDocumentForPublish({
+    title: 'Nội quy chưa đủ provenance',
+    category: DocumentCategory.REGULATIONS,
+    visibility: DocumentVisibility.RESIDENTS,
+    content: 'Nội dung chính thức.',
+  });
+  assert(
+    !badPubMissingProv.isValid && badPubMissingProv.errors.length >= 3,
+    'W1-PUB-1: Publish rejects missing documentCode/sourceAuthority/sourceReference'
+  );
+
+  const badPubPlaceholder = validateDocumentForPublish({
+    title: 'Nội quy mẫu',
+    documentCode: 'DOC-REG-002',
+    category: DocumentCategory.REGULATIONS,
+    visibility: DocumentVisibility.RESIDENTS,
+    sourceAuthority: 'Ban Quản Lý',
+    sourceReference: 'QĐ-02/2026',
+    content: 'Phí gửi xe: [PLACEHOLDER: điền mức phí thật]',
+  });
+  assert(!badPubPlaceholder.isValid, 'W1-PUB-2: Publish rejects [PLACEHOLDER] marker');
+
+  const badPubNeedsReview = validateDocumentForPublish({
+    title: 'PDF scan chưa rà soát',
+    documentCode: 'DOC-REG-003',
+    category: DocumentCategory.REGULATIONS,
+    visibility: DocumentVisibility.RESIDENTS,
+    sourceAuthority: 'Ban Quản Lý',
+    sourceReference: 'QĐ-03/2026',
+    mediaAssetId: 12,
+    content: null,
+    ingestionStatus: DocumentIngestionStatus.NEEDS_MANUAL_REVIEW,
+  });
+  assert(!badPubNeedsReview.isValid, 'W1-PUB-3: Publish blocks PDF-only NEEDS_MANUAL_REVIEW document');
+
+  // 3. UTC Effective Window Overlap Helpers
+  console.log('\n3. Effective Window Helpers:');
+  const t1 = new Date('2027-01-01T00:00:00.000Z');
+  const t2 = new Date('2027-02-01T00:00:00.000Z');
+  const adj = computeAdjustedEffectiveTo(t2);
+  assert(
+    doEffectiveWindowsOverlap({ effectiveFrom: t1, effectiveTo: null }, { effectiveFrom: t2, effectiveTo: null }) &&
+      !doEffectiveWindowsOverlap({ effectiveFrom: t1, effectiveTo: adj }, { effectiveFrom: t2, effectiveTo: null }),
+    'W1-WIN-1: Adjusted effectiveTo = newEffectiveFrom - 1ms eliminates UTC overlap'
+  );
+
+  // 4. Markdown Parser (NFC, H1-H3, Tables, Fenced Code)
+  console.log('\n4. Markdown Parser:');
+  const mdSample = [
+    '# Nội quy tòa nhà',
+    'Áp dụng cho toàn thể cư dân.',
+    '## Giờ yên tĩnh',
+    'Không gây ồn từ 22:00 đến 06:00.',
+    '### Bảng khung giờ thi công',
+    '| Ngày | Khung giờ |',
+    '| --- | --- |',
+    '| Thứ 2 - Thứ 6 | 08:00 - 17:00 |',
+    '```md',
+    '# Đây không phải heading',
+    '```',
+  ].join('\r\n');
+  const parsedMd = parseMarkdownDocument(mdSample);
+  assert(
+    parsedMd.sectionCount === 3 &&
+      parsedMd.tableCount === 1 &&
+      parsedMd.sections[2].hasTable === true &&
+      parsedMd.sections[2].headingPath.join(' > ') === 'Nội quy tòa nhà > Giờ yên tĩnh > Bảng khung giờ thi công' &&
+      parsedMd.sections[0].sectionId.startsWith('sec-001-'),
+    'W1-MD-1: Parses H1–H3, preserves Markdown tables, ignores fenced headings & builds stable sectionIds'
+  );
+
+  // 5. PDF Text Extraction Guards (real PDF via unpdf)
+  console.log('\n5. PDF Extraction (unpdf + security guards):');
+  const textPdf = buildMinimalPdfBuffer([
+    'Apartment Regulations Building A',
+    'Quiet hours start at 22:00 and end at 06:00 every night.',
+    'Contact reception desk for elevator maintenance scheduling.',
+  ]);
+  const extracted = await extractPdfTextSafe(textPdf);
+  assert(
+    extracted.status === 'EXTRACTED' &&
+      extracted.pageCount === 1 &&
+      Boolean(extracted.extractedText?.includes('Quiet hours')) &&
+      Boolean(extracted.contentSha256 && /^[a-f0-9]{64}$/.test(extracted.contentSha256)),
+    'W1-PDF-1: Extracts page-ordered text and SHA-256 from valid PDF',
+    `status=${extracted.status} err=${extracted.errorCode}`
+  );
+
+  const scanPdf = buildMinimalPdfBuffer(['Hi']);
+  const scanRes = await extractPdfTextSafe(scanPdf);
+  assert(
+    scanRes.status === 'NEEDS_MANUAL_REVIEW' && scanRes.errorCode === 'SCANNED_OR_LOW_TEXT',
+    'W1-PDF-2: Flags low-text/scanned PDF as NEEDS_MANUAL_REVIEW',
+    `status=${scanRes.status} err=${scanRes.errorCode}`
+  );
+
+  const fakePdf = await extractPdfTextSafe(Buffer.from('NOT A REAL PDF FILE'));
+  assert(
+    fakePdf.status === 'FAILED' && fakePdf.errorCode === 'INVALID_MAGIC_BYTES',
+    'W1-PDF-3: Rejects non-%PDF- magic bytes'
+  );
+
+  const oversizedPdf = await extractPdfTextSafe(textPdf, { maxBytes: 100 });
+  assert(
+    oversizedPdf.status === 'FAILED' && oversizedPdf.errorCode === 'PDF_TOO_LARGE',
+    'W1-PDF-4: Rejects PDF exceeding byte limit'
+  );
+
+  const malformedPdf = await extractPdfTextSafe(Buffer.from('%PDF-1.4\ncorrupted-xref-garbage'));
+  assert(
+    malformedPdf.status === 'FAILED' && Boolean(malformedPdf.errorCode),
+    'W1-PDF-5: Rejects malformed PDF gracefully without throwing'
+  );
+
+  // 6. Feature Flag & Error Sanitization
+  console.log('\n6. Feature Flag & Sanitization:');
+  const prevFlag = process.env.RAG_INGESTION_ENABLED;
+  delete process.env.RAG_INGESTION_ENABLED;
+  assert(!isRagIngestionEnabled(), 'W1-FLG-1: RAG_INGESTION_ENABLED defaults to false');
+  if (prevFlag !== undefined) process.env.RAG_INGESTION_ENABLED = prevFlag;
+
+  const sanitized = sanitizeIngestionError(
+    'Failed at C:\\secret\\file.pdf token=supersecret123 postgresql://user:pass@host/db'
+  );
+  assert(
+    Boolean(
+      sanitized &&
+        !sanitized.includes('supersecret123') &&
+        !sanitized.includes('user:pass') &&
+        !sanitized.includes('C:\\secret')
+    ),
+    'W1-FLG-2: sanitizeIngestionError redacts secrets, DSNs and local paths'
+  );
+
+  const mdOutcome = await ingestDocumentSource({ content: '# Tiêu đề\nNội dung kiểm thử.' });
+  assert(
+    mdOutcome.status === DocumentIngestionStatus.EXTRACTED && mdOutcome.sections.length === 1,
+    'W1-ING-1: ingestDocumentSource processes Markdown directly without embeddings'
+  );
+
+  console.log(`\n📊 KẾT QUẢ DOCUMENTS WAVE 1 UNIT: ${passed} ĐẠT | ${failed} THẤT BẠI\n`);
+  if (failed > 0) process.exit(1);
+}
+
+main().catch((err) => {
+  console.error('❌ Fatal error in documents-wave1.test.ts:', err);
+  process.exit(1);
+});

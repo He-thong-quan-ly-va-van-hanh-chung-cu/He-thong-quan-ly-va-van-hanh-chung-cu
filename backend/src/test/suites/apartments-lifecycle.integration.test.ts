@@ -473,8 +473,11 @@ export async function runApartmentsLifecycleIntegrationTests(
       token: recep.token,
       body: {
         title: `SOP Nội bộ ${RUN}`,
+        documentCode: `SOP-${RUN.slice(-6).toUpperCase()}`,
         category: 'INTERNAL_SOP',
         visibility: DocumentVisibility.STAFF_ONLY,
+        sourceAuthority: 'Ban Quản Lý Tòa Nhà',
+        sourceReference: `QT-${RUN.slice(-6)}`,
         content: 'Quy trình vận hành nội bộ BQL mật',
       },
     });
@@ -500,8 +503,11 @@ export async function runApartmentsLifecycleIntegrationTests(
       token: recep.token,
       body: {
         title: `Nội quy Race ${RUN}`,
+        documentCode: `RACE-${RUN.slice(-6).toUpperCase()}`,
         category: 'REGULATIONS',
         visibility: DocumentVisibility.RESIDENTS,
+        sourceAuthority: 'Ban Quản Lý Tòa Nhà',
+        sourceReference: `NQ-${RUN.slice(-6)}`,
         content: 'Nội dung kiểm tra đồng thời',
       },
     });
@@ -601,11 +607,21 @@ export async function runApartmentsLifecycleIntegrationTests(
     // ------------------------------------------------------------------
     console.log('\n7. Phase 0B: BuildingDocument Effective Dates & Media Access Non-Bypass:');
     const mkDoc = async (title: string, extra: Record<string, any>) => {
+      const slug = title.replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 12);
       const r = await callApi({
         method: 'POST',
         path: '/documents',
         token: recep.token,
-        body: { title, category: 'REGULATIONS', visibility: DocumentVisibility.RESIDENTS, content: `Nội dung ${title}`, ...extra },
+        body: {
+          title,
+          documentCode: `P6-${slug}-${RUN.slice(-4).toUpperCase()}`,
+          category: 'REGULATIONS',
+          visibility: DocumentVisibility.RESIDENTS,
+          sourceAuthority: 'Ban Quản Lý Tòa Nhà',
+          sourceReference: `REF-${slug}`,
+          content: `Nội dung ${title}`,
+          ...extra,
+        },
       });
       const id = r.body?.data?.id;
       if (id) tracker.trackBuildingDocument(id);

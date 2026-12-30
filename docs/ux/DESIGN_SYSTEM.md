@@ -1,6 +1,6 @@
 # DESIGN SYSTEM — APARTMENT WEB PORTAL (PHASE 3)
 
-Tài liệu chuẩn hóa hệ thống thiết kế giao diện dùng chung cho cả 4 actor (`ADMIN`, `STAFF`, `RESIDENT`, `BQT`) trên Unified Web Portal.
+Tài liệu chuẩn hóa hệ thống thiết kế giao diện dùng chung cho **3 actor chính thức** (`ADMIN`, `STAFF` theo phòng ban, `RESIDENT`) cùng theme tương thích hồi quy cho vai trò legacy `BQT` trên Unified Web Portal.
 
 ---
 

@@ -1,6 +1,6 @@
 # Apartment Knowledge Corpus (`backend/dataset/knowledge-base/`)
 
-> **Trạng thái:** Phase 1 — Data Foundation Only (hiện có **`0` tài liệu đã phê duyệt** trong [manifest.json](manifest.json)).
+> **Trạng thái:** RAG Wave 1/4 hoàn tất phần nền tảng bảo mật, metadata/provenance và parser/extractor (`RAG_INGESTION_ENABLED=false` mặc định). Hiện vẫn có **`0` tài liệu đã phê duyệt** trong [manifest.json](manifest.json) và **`0` `EVAL_SAMPLE`** trong `evaluation/`.
 > **Nguyên tắc an toàn:** Không bịa đặt chính sách, biểu phí, số điện thoại khẩn cấp, địa chỉ hay danh mục tiện ích thực tế của tòa nhà. Không tạo model database trùng lặp với `BuildingDocument`.
 
 ---
@@ -45,8 +45,10 @@ Enum `DocumentCategory` hiện có trong `schema.prisma`:
 | `category` | Enum `DocumentCategory` | Ánh xạ theo bảng 1.2 (không dùng enum ngoài schema như `HOUSE_RULES`). |
 | `visibility` | `RESIDENTS` \| `STAFF_ONLY` | Chỉ `RESIDENTS` được phép index cho RAG cư dân. |
 | `status` | `DRAFT` \| `PUBLISHED` \| `ARCHIVED` | Chỉ `PUBLISHED` được phép index cho RAG cư dân. |
-| `description` | Tùy chọn, tối đa `1.000` ký tự | Tóm tắt mục đích tài liệu. |
-| `content` | Tối đa `20.000` ký tự (bắt buộc nếu không có `mediaAssetId`) | Văn bản Markdown/plain text đã loại frontmatter nháp. |
+| `description` | Tùy chọn, tối đa `1.000` ký tự (vượt trả HTTP `400`, không cắt ngầm) | Tóm tắt mục đích tài liệu. |
+| `content` | Tối đa `100.000` ký tự UTF-8 NFC (vượt trả HTTP `400`, không cắt ngầm) | Văn bản Markdown/plain text đã loại frontmatter nháp; lưu `contentSha256`. |
+| `documentCode` / `sourceAuthority` / `sourceReference` | Tùy chọn khi `DRAFT`, bắt buộc khi `PUBLISHED` | Chặn dấu `[PLACEHOLDER]`; unique `(documentCode, version)`. |
+| `ingestionStatus` | `NOT_PROCESSED` \| `EXTRACTED` \| `NEEDS_MANUAL_REVIEW` \| `FAILED` | Cập nhật bởi `RAG_INGESTION_ENABLED=true`; chưa có `DocumentChunk`/embedding. |
 | `version` / `previousVersionId` | `Int` (mặc định `1`) / self-relation | Quản lý lịch sử phiên bản bất biến. |
 | `effectiveFrom` / `effectiveTo` | `DateTime?` (UTC, `effectiveTo >= effectiveFrom`) | So khớp inclusive theo UTC (`documents.policy.ts`). |
 | `mediaAssetId` | FK tùy chọn tới `MediaAsset` (`isConfirmed = true`) | Khi dùng PDF/ảnh đính kèm, văn bản trích xuất phải qua kiểm duyệt trước khi index. |

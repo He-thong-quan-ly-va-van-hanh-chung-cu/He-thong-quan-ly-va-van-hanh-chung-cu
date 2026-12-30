@@ -1,6 +1,7 @@
 // =========================================================================
 // CHÍNH SÁCH HIỆU LỰC & QUYỀN TRUY CẬP TÀI LIỆU TÒA NHÀ (UTC)
-// Prompt 6/10 Phase 0B — áp dụng thống nhất cho /api/documents và /api/media/access
+// RAG Wave 1/4 — áp dụng thống nhất cho /api/documents và /api/media/access
+//   - INTERNAL_SOP tuyệt đối bị chặn khỏi cư dân (fail-closed)
 // Biên thời gian (UTC inclusive):
 //   - effectiveFrom === null => không giới hạn thời điểm bắt đầu
 //   - effectiveFrom !== null => có hiệu lực khi now.getTime() >= effectiveFrom.getTime()
@@ -8,9 +9,10 @@
 //   - effectiveTo !== null   => còn hiệu lực khi now.getTime() <= effectiveTo.getTime()
 // =========================================================================
 
-import { DocumentStatus, DocumentVisibility } from '@prisma/client';
+import { DocumentCategory, DocumentStatus, DocumentVisibility } from '@prisma/client';
 
 export interface DocumentPolicyTarget {
+  category?: DocumentCategory | string | null;
   visibility: DocumentVisibility | string;
   status: DocumentStatus | string;
   effectiveFrom?: Date | string | null;
@@ -41,6 +43,8 @@ export function isDocumentAccessibleToResident(
   doc: DocumentPolicyTarget,
   now: Date = new Date()
 ): boolean {
+  // Fail-closed: thiếu category hoặc INTERNAL_SOP luôn bị chặn khỏi cư dân
+  if (!doc.category || doc.category === DocumentCategory.INTERNAL_SOP) return false;
   if (doc.visibility !== DocumentVisibility.RESIDENTS) return false;
   if (doc.status !== DocumentStatus.PUBLISHED) return false;
   return isDocumentEffectiveAt(doc, now);
@@ -50,9 +54,25 @@ export function buildResidentEffectiveDocumentWhere(now: Date = new Date()) {
   return {
     visibility: DocumentVisibility.RESIDENTS,
     status: DocumentStatus.PUBLISHED,
+    category: { not: DocumentCategory.INTERNAL_SOP },
     AND: [
       { OR: [{ effectiveFrom: null }, { effectiveFrom: { lte: now } }] },
       { OR: [{ effectiveTo: null }, { effectiveTo: { gte: now } }] },
     ],
   };
+}
+
+export function doEffectiveWindowsOverlap(
+  a: Pick<DocumentPolicyTarget, 'effectiveFrom' | 'effectiveTo'>,
+  b: Pick<DocumentPolicyTarget, 'effectiveFrom' | 'effectiveTo'>
+): boolean {
+  const aStart = toUtcMs(a.effectiveFrom) ?? Number.NEGATIVE_INFINITY;
+  const aEnd = toUtcMs(a.effectiveTo) ?? Number.POSITIVE_INFINITY;
+  const bStart = toUtcMs(b.effectiveFrom) ?? Number.NEGATIVE_INFINITY;
+  const bEnd = toUtcMs(b.effectiveTo) ?? Number.POSITIVE_INFINITY;
+  return aStart <= bEnd && bStart <= aEnd;
+}
+
+export function computeAdjustedEffectiveTo(newEffectiveFrom: Date): Date {
+  return new Date(newEffectiveFrom.getTime() - 1);
 }

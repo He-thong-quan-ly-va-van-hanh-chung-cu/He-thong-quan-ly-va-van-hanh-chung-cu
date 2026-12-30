@@ -310,6 +310,14 @@ enum DocumentStatus {
   ARCHIVED
 }
 
+// 4k. Trạng thái trích xuất nội dung tài liệu (RAG Wave 1/4)
+enum DocumentIngestionStatus {
+  NOT_PROCESSED
+  EXTRACTED
+  NEEDS_MANUAL_REVIEW
+  FAILED
+}
+
 // 5. Phương thức thanh toán được cư dân sử dụng để đóng phí
 enum PaymentMethod {
   VIETQR // Quét mã VietQR: Chuyển khoản ngân hàng tức thời, tự động điền cú pháp hóa đơn
@@ -1631,37 +1639,48 @@ model Vehicle {
 // 33. TÀI LIỆU TÒA NHÀ (BUILDING DOCUMENT)
 // ==========================================
 model BuildingDocument {
-  id                Int                @id @default(autoincrement())
+  id                Int                     @id @default(autoincrement())
   title             String
-  category          DocumentCategory   @default(OTHER)
+  documentCode      String?
+  category          DocumentCategory        @default(OTHER)
   description       String?
   content           String?
-  visibility        DocumentVisibility @default(RESIDENTS)
-  status            DocumentStatus     @default(DRAFT)
-  version           Int                @default(1)
-  previousVersionId Int?
-  previousVersion   BuildingDocument?  @relation("DocumentVersions", fields: [previousVersionId], references: [id], onDelete: SetNull)
-  nextVersions      BuildingDocument[] @relation("DocumentVersions")
+  visibility        DocumentVisibility      @default(RESIDENTS)
+  status            DocumentStatus          @default(DRAFT)
+  version           Int                     @default(1)
+  previousVersionId Int?                    @unique
+  previousVersion   BuildingDocument?       @relation("DocumentVersions", fields: [previousVersionId], references: [id], onDelete: SetNull)
+  nextVersion       BuildingDocument?       @relation("DocumentVersions")
   mediaAssetId      Int?
-  mediaAsset        MediaAsset?        @relation("DocumentMediaAsset", fields: [mediaAssetId], references: [id], onDelete: Restrict)
+  mediaAsset        MediaAsset?             @relation("DocumentMediaAsset", fields: [mediaAssetId], references: [id], onDelete: Restrict)
+  sourceAuthority   String?
+  sourceReference   String?
+  lastReviewedAt    DateTime?
+  contentSha256     String?
+  extractedText     String?
+  extractedAt       DateTime?
+  ingestionStatus   DocumentIngestionStatus @default(NOT_PROCESSED)
+  ingestionError    String?
   createdById       Int
-  createdBy         User               @relation("CreatedBuildingDocuments", fields: [createdById], references: [id], onDelete: Restrict)
+  createdBy         User                    @relation("CreatedBuildingDocuments", fields: [createdById], references: [id], onDelete: Restrict)
   publishedById     Int?
-  publishedBy       User?              @relation("PublishedBuildingDocuments", fields: [publishedById], references: [id], onDelete: SetNull)
+  publishedBy       User?                   @relation("PublishedBuildingDocuments", fields: [publishedById], references: [id], onDelete: SetNull)
   publishedAt       DateTime?
   effectiveFrom     DateTime?
   effectiveTo       DateTime?
   archivedById      Int?
-  archivedBy        User?              @relation("ArchivedBuildingDocuments", fields: [archivedById], references: [id], onDelete: SetNull)
+  archivedBy        User?                   @relation("ArchivedBuildingDocuments", fields: [archivedById], references: [id], onDelete: SetNull)
   archivedAt        DateTime?
   archiveReason     String?
-  createdAt         DateTime           @default(now())
-  updatedAt         DateTime           @updatedAt
+  createdAt         DateTime                @default(now())
+  updatedAt         DateTime                @updatedAt
 
+  @@unique([documentCode, version])
   @@index([visibility, status])
   @@index([category, status])
   @@index([mediaAssetId])
-  @@index([previousVersionId])
+  @@index([documentCode])
+  @@index([ingestionStatus])
 }
 
 // ==========================================

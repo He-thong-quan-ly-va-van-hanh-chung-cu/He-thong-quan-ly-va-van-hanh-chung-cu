@@ -1,9 +1,11 @@
 // =========================================================================
 // PHÂN HỆ TÀI LIỆU TÒA NHÀ (BUILDING DOCUMENTS — /api/documents)
-// Prompt 5/10:
+// Prompt 5/10 & RAG Wave 1/4:
 //   - Lifecycle DRAFT -> PUBLISHED -> ARCHIVED (không sửa phá hủy bản đã phát hành; dùng versioning)
-//   - STAFF_ONLY tuyệt đối chặn RESIDENT ở cả list, detail và download signed URL
-//   - Không trả trực tiếp URL public Cloudinary; luôn cấp Signed URL qua /download hoặc /api/media/access
+//   - INTERNAL_SOP và STAFF_ONLY tuyệt đối chặn RESIDENT ở list, detail, download & media/access
+//   - Không trả trực tiếp URL public Cloudinary; luôn cấp Signed URL qua /download kèm Cache-Control: private, no-store
+//   - Chống version fork (parent FOR UPDATE + unique previousVersionId), kế thừa documentCode
+//   - Kiểm tra provenance bắt buộc & không chồng lấn cửa sổ hiệu lực UTC khi publish
 //   - FOR UPDATE lock chống race condition publish vs archive; AuditLog đầy đủ
 // =========================================================================
 
@@ -11,6 +13,7 @@ import { Router, Request, Response } from 'express';
 import {
   AuditSeverity,
   DocumentCategory,
+  DocumentIngestionStatus,
   DocumentStatus,
   DocumentVisibility,
   Role,
@@ -32,12 +35,19 @@ import {
   VALID_DOC_STATUSES,
   VALID_DOC_VISIBILITIES,
   validateCreateDocumentInput,
+  validateDocumentForPublish,
   validateUpdateDocumentInput,
 } from './documents.validator';
 import {
   buildResidentEffectiveDocumentWhere,
+  computeAdjustedEffectiveTo,
+  doEffectiveWindowsOverlap,
   isDocumentAccessibleToResident,
 } from './documents.policy';
+import {
+  isRagIngestionEnabled,
+  runDocumentIngestion,
+} from './ingestion/document-ingestion.service';
 
 const router = Router();
 router.use(extractUser);
@@ -74,10 +84,33 @@ router.get('/', requirePermissions('documents.view'), async (req: Request, res: 
     if (!pag.isValid) return res.status(400).json({ success: false, data: null, message: pag.error });
 
     const where: any = {};
+    const andFilters: any[] = [];
     const currentUser = req.user!;
 
+    if (req.query.category !== undefined && req.query.category !== '') {
+      const c = String(req.query.category).trim().toUpperCase();
+      if (!VALID_DOC_CATEGORIES.includes(c as DocumentCategory)) {
+        return res.status(400).json({ success: false, data: null, message: 'Danh mục tài liệu không hợp lệ.' });
+      }
+      if (currentUser.role === Role.RESIDENT && c === DocumentCategory.INTERNAL_SOP) {
+        return res.status(200).json({
+          success: true,
+          data: [],
+          pagination: { page: pag.page, limit: pag.limit, total: 0, totalPages: 1 },
+          message: 'Lấy danh sách tài liệu tòa nhà thành công.',
+        });
+      }
+      andFilters.push({ category: c });
+    }
+
     if (currentUser.role === Role.RESIDENT) {
-      Object.assign(where, buildResidentEffectiveDocumentWhere(new Date()));
+      const baseResidentWhere = buildResidentEffectiveDocumentWhere(new Date());
+      Object.assign(where, {
+        visibility: baseResidentWhere.visibility,
+        status: baseResidentWhere.status,
+        category: baseResidentWhere.category,
+      });
+      andFilters.push(...baseResidentWhere.AND);
     } else {
       if (req.query.visibility !== undefined && req.query.visibility !== '') {
         const v = String(req.query.visibility).trim().toUpperCase();
@@ -95,20 +128,19 @@ router.get('/', requirePermissions('documents.view'), async (req: Request, res: 
       }
     }
 
-    if (req.query.category !== undefined && req.query.category !== '') {
-      const c = String(req.query.category).trim().toUpperCase();
-      if (!VALID_DOC_CATEGORIES.includes(c as DocumentCategory)) {
-        return res.status(400).json({ success: false, data: null, message: 'Danh mục tài liệu không hợp lệ.' });
-      }
-      where.category = c;
-    }
-
     if (typeof req.query.search === 'string' && req.query.search.trim()) {
       const term = req.query.search.trim().slice(0, 100);
-      where.OR = [
-        { title: { contains: term, mode: 'insensitive' } },
-        { description: { contains: term, mode: 'insensitive' } },
-      ];
+      andFilters.push({
+        OR: [
+          { title: { contains: term, mode: 'insensitive' } },
+          { description: { contains: term, mode: 'insensitive' } },
+          { documentCode: { contains: term, mode: 'insensitive' } },
+        ],
+      });
+    }
+
+    if (andFilters.length > 0) {
+      where.AND = andFilters;
     }
 
     const [total, docs] = await Promise.all([
@@ -163,7 +195,7 @@ router.get('/:id', requirePermissions('documents.view'), async (req: Request, re
   }
 });
 
-// GET /api/documents/:id/download — cấp Signed Access URL có thời hạn (chặn STAFF_ONLY/DRAFT cho resident)
+// GET /api/documents/:id/download — cấp Signed Access URL có thời hạn (chặn INTERNAL_SOP/STAFF_ONLY/DRAFT cho resident)
 router.get('/:id/download', requirePermissions('documents.view'), async (req: Request, res: Response) => {
   try {
     const id = parsePositiveInt(req.params.id);
@@ -206,6 +238,9 @@ router.get('/:id/download', requirePermissions('documents.view'), async (req: Re
       dType
     );
 
+    res.setHeader('Cache-Control', 'private, no-store, max-age=0');
+    res.setHeader('Pragma', 'no-cache');
+
     return res.status(200).json({
       success: true,
       data: {
@@ -232,7 +267,7 @@ router.get('/:id/download', requirePermissions('documents.view'), async (req: Re
   }
 });
 
-// POST /api/documents (tạo bản nháp DRAFT; hỗ trợ previousVersionId để tạo phiên bản mới)
+// POST /api/documents (tạo bản nháp DRAFT; hỗ trợ previousVersionId chống fork & kế thừa documentCode)
 router.post('/', requirePermissions('documents.manage'), async (req: Request, res: Response) => {
   try {
     const val = validateCreateDocumentInput(req.body);
@@ -244,9 +279,26 @@ router.post('/', requirePermissions('documents.manage'), async (req: Request, re
 
     const created = await prisma.$transaction(async (tx) => {
       let version = 1;
+      let resolvedDocumentCode = input.documentCode;
+
       if (input.previousVersionId) {
+        // Lock parent row to prevent concurrent version forks
+        await tx.$queryRaw`SELECT id FROM "BuildingDocument" WHERE id = ${input.previousVersionId} FOR UPDATE`;
         const prev = await tx.buildingDocument.findUnique({ where: { id: input.previousVersionId } });
         if (!prev) throw new Error('PREV_DOC_NOT_FOUND');
+
+        const existingChild = await tx.buildingDocument.findFirst({
+          where: { previousVersionId: input.previousVersionId },
+          select: { id: true },
+        });
+        if (existingChild) throw new Error('VERSION_FORK_CONFLICT');
+
+        if (prev.documentCode) {
+          if (resolvedDocumentCode && resolvedDocumentCode !== prev.documentCode) {
+            throw new Error('DOCUMENT_CODE_MISMATCH');
+          }
+          resolvedDocumentCode = prev.documentCode;
+        }
         version = prev.version + 1;
       }
 
@@ -256,6 +308,8 @@ router.post('/', requirePermissions('documents.manage'), async (req: Request, re
           mediaAssetId: input.mediaAssetId,
           userId: req.user!.id,
           allowExistingSharedByPermission: allowReuse && Boolean(input.previousVersionId),
+          targetVisibility: input.visibility,
+          targetCategory: input.category,
           dbClient: tx,
         });
         if (!check.isValid) {
@@ -266,14 +320,20 @@ router.post('/', requirePermissions('documents.manage'), async (req: Request, re
       const doc = await tx.buildingDocument.create({
         data: {
           title: input.title,
+          documentCode: resolvedDocumentCode,
           category: input.category,
           description: input.description,
           content: input.content,
+          contentSha256: input.contentSha256,
+          sourceAuthority: input.sourceAuthority,
+          sourceReference: input.sourceReference,
+          lastReviewedAt: input.lastReviewedAt,
           visibility: input.visibility,
           status: DocumentStatus.DRAFT,
           version,
           previousVersionId: input.previousVersionId,
           mediaAssetId: input.mediaAssetId,
+          ingestionStatus: DocumentIngestionStatus.NOT_PROCESSED,
           createdById: req.user!.id,
           effectiveFrom: input.effectiveFrom,
           effectiveTo: input.effectiveTo,
@@ -290,6 +350,7 @@ router.post('/', requirePermissions('documents.manage'), async (req: Request, re
           severity: AuditSeverity.INFO,
           afterData: {
             title: doc.title,
+            documentCode: doc.documentCode,
             category: doc.category,
             visibility: doc.visibility,
             version: doc.version,
@@ -308,6 +369,20 @@ router.post('/', requirePermissions('documents.manage'), async (req: Request, re
     });
   } catch (error: any) {
     if (error?.message === 'PREV_DOC_NOT_FOUND') return res.status(404).json({ success: false, data: null, message: 'Không tìm thấy phiên bản tài liệu trước đó.' });
+    if (error?.message === 'VERSION_FORK_CONFLICT' || error?.code === 'P2002') {
+      return res.status(409).json({
+        success: false,
+        data: null,
+        message: 'Phiên bản kế tiếp đã tồn tại hoặc trùng lặp cặp (documentCode, version).',
+      });
+    }
+    if (error?.message === 'DOCUMENT_CODE_MISMATCH') {
+      return res.status(400).json({
+        success: false,
+        data: null,
+        message: 'Phiên bản mới phải giữ nguyên mã tài liệu (documentCode) của phiên bản trước.',
+      });
+    }
     if (error?.message?.startsWith('INVALID_MEDIA:')) return res.status(400).json({ success: false, data: null, message: error.message.replace('INVALID_MEDIA: ', '') });
     console.error('[Documents Error - POST /]:', sanitizeForLog(String(error?.message || error)));
     return res.status(500).json({ success: false, data: null, message: 'Lỗi máy chủ.' });
@@ -332,6 +407,22 @@ router.put('/:id', requirePermissions('documents.manage'), async (req: Request, 
       if (!existing) throw new Error('NOT_FOUND');
       if (existing.status !== DocumentStatus.DRAFT) throw new Error('IMMUTABLE_DOCUMENT');
 
+      const nextCategory = Object.prototype.hasOwnProperty.call(input, 'category') ? input.category : existing.category;
+      const nextVisibility = Object.prototype.hasOwnProperty.call(input, 'visibility') ? input.visibility : existing.visibility;
+      if (nextCategory === DocumentCategory.INTERNAL_SOP && nextVisibility !== DocumentVisibility.STAFF_ONLY) {
+        throw new Error('INTERNAL_SOP_VISIBILITY');
+      }
+
+      if (existing.previousVersionId && Object.prototype.hasOwnProperty.call(input, 'documentCode')) {
+        const parent = await tx.buildingDocument.findUnique({
+          where: { id: existing.previousVersionId },
+          select: { documentCode: true },
+        });
+        if (parent?.documentCode && input.documentCode !== parent.documentCode) {
+          throw new Error('DOCUMENT_CODE_MISMATCH');
+        }
+      }
+
       const nextFrom = Object.prototype.hasOwnProperty.call(input, 'effectiveFrom') ? input.effectiveFrom : existing.effectiveFrom;
       const nextTo = Object.prototype.hasOwnProperty.call(input, 'effectiveTo') ? input.effectiveTo : existing.effectiveTo;
       if (nextFrom && nextTo && nextTo < nextFrom) throw new Error('INVALID_DATES');
@@ -340,18 +431,34 @@ router.put('/:id', requirePermissions('documents.manage'), async (req: Request, 
       const nextContent = Object.prototype.hasOwnProperty.call(input, 'content') ? input.content : existing.content;
       if (!nextContent && !nextMediaId) throw new Error('EMPTY_CONTENT');
 
-      if (Object.prototype.hasOwnProperty.call(input, 'mediaAssetId') && input.mediaAssetId) {
+      const mediaChanged = Object.prototype.hasOwnProperty.call(input, 'mediaAssetId');
+      const scopeChanged = nextCategory !== existing.category || nextVisibility !== existing.visibility;
+      if (nextMediaId && (mediaChanged || scopeChanged)) {
+        const allowReuse = hasRequestPermission(req.user, 'media.view_all') && !mediaChanged;
         const check = await verifyDocumentMediaOwnership({
-          mediaAssetId: input.mediaAssetId,
+          mediaAssetId: nextMediaId,
           userId: req.user!.id,
+          allowExistingSharedByPermission: allowReuse,
+          targetVisibility: nextVisibility,
+          targetCategory: nextCategory,
+          excludeDocumentId: id,
           dbClient: tx,
         });
         if (!check.isValid) throw new Error(`INVALID_MEDIA: ${check.error}`);
       }
 
+      const updateData: any = { ...input };
+      const contentChanged = Object.prototype.hasOwnProperty.call(input, 'content') && input.content !== existing.content;
+      if (contentChanged || (mediaChanged && input.mediaAssetId !== existing.mediaAssetId)) {
+        updateData.extractedText = null;
+        updateData.extractedAt = null;
+        updateData.ingestionStatus = DocumentIngestionStatus.NOT_PROCESSED;
+        updateData.ingestionError = null;
+      }
+
       const saved = await tx.buildingDocument.update({
         where: { id },
-        data: input,
+        data: updateData,
         include: DOC_INCLUDE,
       });
 
@@ -362,8 +469,18 @@ router.put('/:id', requirePermissions('documents.manage'), async (req: Request, 
           entityType: 'BuildingDocument',
           entityId: id,
           severity: AuditSeverity.INFO,
-          beforeData: { title: existing.title, visibility: existing.visibility, category: existing.category },
-          afterData: { title: saved.title, visibility: saved.visibility, category: saved.category },
+          beforeData: {
+            title: existing.title,
+            documentCode: existing.documentCode,
+            visibility: existing.visibility,
+            category: existing.category,
+          },
+          afterData: {
+            title: saved.title,
+            documentCode: saved.documentCode,
+            visibility: saved.visibility,
+            category: saved.category,
+          },
         },
         tx
       );
@@ -374,8 +491,11 @@ router.put('/:id', requirePermissions('documents.manage'), async (req: Request, 
   } catch (error: any) {
     if (error?.message === 'NOT_FOUND') return res.status(404).json({ success: false, data: null, message: 'Không tìm thấy tài liệu.' });
     if (error?.message === 'IMMUTABLE_DOCUMENT') return res.status(409).json({ success: false, data: null, message: 'Không thể chỉnh sửa tài liệu đã phát hành hoặc đã lưu trữ. Vui lòng tạo phiên bản mới.' });
+    if (error?.message === 'INTERNAL_SOP_VISIBILITY') return res.status(400).json({ success: false, data: null, message: 'Tài liệu danh mục INTERNAL_SOP bắt buộc có phạm vi hiển thị STAFF_ONLY.' });
+    if (error?.message === 'DOCUMENT_CODE_MISMATCH') return res.status(400).json({ success: false, data: null, message: 'Phiên bản mới phải giữ nguyên mã tài liệu (documentCode) của phiên bản trước.' });
     if (error?.message === 'INVALID_DATES') return res.status(400).json({ success: false, data: null, message: 'effectiveTo phải lớn hơn hoặc bằng effectiveFrom.' });
     if (error?.message === 'EMPTY_CONTENT') return res.status(400).json({ success: false, data: null, message: 'Tài liệu phải có nội dung văn bản hoặc tệp đính kèm.' });
+    if (error?.code === 'P2002') return res.status(409).json({ success: false, data: null, message: 'Trùng lặp cặp (documentCode, version).' });
     if (error?.message?.startsWith('INVALID_MEDIA:')) return res.status(400).json({ success: false, data: null, message: error.message.replace('INVALID_MEDIA: ', '') });
     console.error('[Documents Error - PUT /:id]:', sanitizeForLog(String(error?.message || error)));
     return res.status(500).json({ success: false, data: null, message: 'Lỗi máy chủ.' });
@@ -389,19 +509,66 @@ router.post('/:id/publish', requirePermissions('documents.publish'), async (req:
     if (!id) return res.status(400).json({ success: false, data: null, message: 'ID tài liệu không hợp lệ.' });
     const auditCtx = buildAuditContextFromRequest(req);
 
-    const updated = await prisma.$transaction(async (tx) => {
+    const result = await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM "BuildingDocument" WHERE id = ${id} FOR UPDATE`;
       const existing = await tx.buildingDocument.findUnique({ where: { id } });
       if (!existing) throw new Error('NOT_FOUND');
       if (existing.status === DocumentStatus.ARCHIVED) throw new Error('ALREADY_ARCHIVED');
-      if (existing.status === DocumentStatus.PUBLISHED) return existing;
+      if (existing.status === DocumentStatus.PUBLISHED) return { doc: existing, autoAdjustedVersions: [] as Array<{ id: number; version: number; newEffectiveTo: string }> };
 
+      const publishCheck = validateDocumentForPublish(existing);
+      if (!publishCheck.isValid) {
+        throw new Error(`PUBLISH_INVALID: ${publishCheck.errors.join('; ')}`);
+      }
+
+      const documentCode = existing.documentCode!.trim().toUpperCase();
+      // Deterministic advisory + ordered row lock across the entire documentCode family
+      await tx.$queryRaw`SELECT 1 AS locked FROM (SELECT pg_advisory_xact_lock(20270104, hashtext(${documentCode}))) AS _lock`;
+      await tx.$queryRaw`SELECT id FROM "BuildingDocument" WHERE "documentCode" = ${documentCode} ORDER BY id ASC FOR UPDATE`;
+
+      const siblings = await tx.buildingDocument.findMany({
+        where: {
+          documentCode,
+          status: DocumentStatus.PUBLISHED,
+          id: { not: existing.id },
+        },
+        orderBy: { version: 'asc' },
+      });
+
+      const autoAdjustedVersions: Array<{ id: number; version: number; newEffectiveTo: string }> = [];
+      for (const sib of siblings) {
+        if (!doEffectiveWindowsOverlap(existing, sib)) continue;
+
+        const canAutoTrimOlder =
+          sib.version < existing.version &&
+          existing.effectiveFrom !== null &&
+          (sib.effectiveFrom === null || sib.effectiveFrom.getTime() < existing.effectiveFrom.getTime()) &&
+          (sib.effectiveTo === null || sib.effectiveTo.getTime() >= existing.effectiveFrom.getTime());
+
+        if (!canAutoTrimOlder || !existing.effectiveFrom) {
+          throw new Error('EFFECTIVE_WINDOW_OVERLAP');
+        }
+
+        const adjustedTo = computeAdjustedEffectiveTo(existing.effectiveFrom);
+        await tx.buildingDocument.update({
+          where: { id: sib.id },
+          data: { effectiveTo: adjustedTo },
+        });
+        autoAdjustedVersions.push({
+          id: sib.id,
+          version: sib.version,
+          newEffectiveTo: adjustedTo.toISOString(),
+        });
+      }
+
+      const now = new Date();
       const saved = await tx.buildingDocument.update({
         where: { id },
         data: {
           status: DocumentStatus.PUBLISHED,
           publishedById: req.user!.id,
-          publishedAt: new Date(),
+          publishedAt: now,
+          lastReviewedAt: existing.lastReviewedAt ?? now,
         },
         include: DOC_INCLUDE,
       });
@@ -414,17 +581,47 @@ router.post('/:id/publish', requirePermissions('documents.publish'), async (req:
           entityId: id,
           severity: AuditSeverity.INFO,
           beforeData: { status: existing.status },
-          afterData: { status: saved.status, visibility: saved.visibility, version: saved.version },
+          afterData: {
+            status: saved.status,
+            documentCode: saved.documentCode,
+            visibility: saved.visibility,
+            category: saved.category,
+            version: saved.version,
+            sourceAuthority: saved.sourceAuthority,
+            sourceReference: saved.sourceReference,
+            effectiveFrom: saved.effectiveFrom,
+            effectiveTo: saved.effectiveTo,
+            autoAdjustedVersions,
+          },
         },
         tx
       );
-      return saved;
+      return { doc: saved, autoAdjustedVersions };
     });
 
-    return res.status(200).json({ success: true, data: sanitizeDocument(updated), message: 'Phát hành tài liệu thành công.' });
+    return res.status(200).json({
+      success: true,
+      data: sanitizeDocument(result.doc),
+      meta: { autoAdjustedVersions: result.autoAdjustedVersions },
+      message: 'Phát hành tài liệu thành công.',
+    });
   } catch (error: any) {
     if (error?.message === 'NOT_FOUND') return res.status(404).json({ success: false, data: null, message: 'Không tìm thấy tài liệu.' });
     if (error?.message === 'ALREADY_ARCHIVED') return res.status(409).json({ success: false, data: null, message: 'Tài liệu đã được lưu trữ, không thể phát hành.' });
+    if (error?.message === 'EFFECTIVE_WINDOW_OVERLAP') {
+      return res.status(409).json({
+        success: false,
+        data: null,
+        message: 'Cửa sổ hiệu lực UTC bị chồng lấn với phiên bản PUBLISHED khác của cùng documentCode.',
+      });
+    }
+    if (error?.message?.startsWith('PUBLISH_INVALID:')) {
+      return res.status(400).json({
+        success: false,
+        data: null,
+        message: error.message.replace('PUBLISH_INVALID: ', ''),
+      });
+    }
     console.error('[Documents Error - POST /:id/publish]:', sanitizeForLog(String(error?.message || error)));
     return res.status(500).json({ success: false, data: null, message: 'Lỗi máy chủ.' });
   }
@@ -476,6 +673,76 @@ router.post('/:id/archive', requirePermissions('documents.manage'), async (req: 
     if (error?.message === 'NOT_FOUND') return res.status(404).json({ success: false, data: null, message: 'Không tìm thấy tài liệu.' });
     console.error('[Documents Error - POST /:id/archive]:', sanitizeForLog(String(error?.message || error)));
     return res.status(500).json({ success: false, data: null, message: 'Lỗi máy chủ.' });
+  }
+});
+
+// POST /api/documents/:id/ingest (feature-flagged: RAG_INGESTION_ENABLED=true; default OFF)
+router.post('/:id/ingest', requirePermissions('documents.manage'), async (req: Request, res: Response) => {
+  try {
+    if (!isRagIngestionEnabled()) {
+      return res.status(503).json({
+        success: false,
+        code: 'RAG_INGESTION_DISABLED',
+        data: null,
+        message: 'Tính năng trích xuất nội dung tài liệu (RAG_INGESTION_ENABLED) đang tắt.',
+      });
+    }
+
+    const id = parsePositiveInt(req.params.id);
+    if (!id) return res.status(400).json({ success: false, data: null, message: 'ID tài liệu không hợp lệ.' });
+
+    const auditCtx = buildAuditContextFromRequest(req);
+    const result = await runDocumentIngestion(id);
+    if (result.disabled || !result.outcome) {
+      return res.status(503).json({
+        success: false,
+        code: 'RAG_INGESTION_DISABLED',
+        data: null,
+        message: 'Tính năng trích xuất nội dung tài liệu (RAG_INGESTION_ENABLED) đang tắt.',
+      });
+    }
+
+    await writeAuditLog({
+      ...auditCtx,
+      action: 'DOCUMENT_INGESTED',
+      entityType: 'BuildingDocument',
+      entityId: id,
+      severity: result.outcome.status === DocumentIngestionStatus.FAILED ? AuditSeverity.WARNING : AuditSeverity.INFO,
+      afterData: {
+        ingestionStatus: result.outcome.status,
+        sectionCount: result.outcome.sections.length,
+        pageCount: result.outcome.pageCount ?? null,
+        contentSha256: result.outcome.contentSha256,
+        errorCode: result.outcome.errorCode ?? null,
+      },
+    });
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        documentId: id,
+        ingestionStatus: result.outcome.status,
+        sectionCount: result.outcome.sections.length,
+        sections: result.outcome.sections.map((s) => ({
+          sectionId: s.sectionId,
+          level: s.level,
+          heading: s.heading,
+          headingPath: s.headingPath,
+          hasTable: s.hasTable,
+          startLine: s.startLine,
+          endLine: s.endLine,
+        })),
+        contentSha256: result.outcome.contentSha256,
+        errorMessage: result.outcome.errorMessage ?? null,
+      },
+      message: 'Hoàn tất bước trích xuất nội dung tài liệu (Wave 1).',
+    });
+  } catch (error: any) {
+    if (error?.message === 'DOCUMENT_NOT_FOUND') {
+      return res.status(404).json({ success: false, data: null, message: 'Không tìm thấy tài liệu.' });
+    }
+    console.error('[Documents Error - POST /:id/ingest]:', sanitizeForLog(String(error?.message || error)));
+    return res.status(500).json({ success: false, data: null, message: 'Lỗi máy chủ khi trích xuất nội dung tài liệu.' });
   }
 });
 

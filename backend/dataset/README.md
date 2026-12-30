@@ -2,7 +2,7 @@
 
 Thư mục `backend/dataset/` là **điểm điều hướng thống nhất** cho toàn bộ 3 nhóm dữ liệu của dự án, được tách biệt rõ ràng về mục đích sử dụng và ranh giới bảo mật cho **AI Resident Assistant (RAG)**.
 
-> **Trạng thái hiện tại:** Phase A — đã hợp nhất cấu trúc thư mục dưới `backend/dataset/`. Chưa triển khai pipeline truy xuất RAG, embedding, vector DB hay chatbot.
+> **Trạng thái hiện tại:** Đã hoàn tất **Phase A** hợp nhất thư mục và **RAG Wave 1/4** (gia cố bảo mật `INTERNAL_SOP`, metadata/provenance cho `BuildingDocument`, loại bỏ silent truncation 100k ký tự, nền tảng trích xuất Markdown/PDF sau cờ `RAG_INGESTION_ENABLED=false`). Chưa triển khai `DocumentChunk`, embedding, vector DB hay chatbot.
 
 ---
 

@@ -71,6 +71,8 @@ export function createExpressApp(): express.Express {
   });
 
   app.use(cors(createHttpCorsOptions()));
+  // Allow up to 100,000 Vietnamese UTF-8 chars (~300 KB JSON) on /api/documents while keeping strict 100kb elsewhere
+  app.use('/api/documents', express.json({ limit: '512kb' }));
   app.use(express.json({ limit: '100kb' }));
   app.use(sanitizeInputMiddleware);
 

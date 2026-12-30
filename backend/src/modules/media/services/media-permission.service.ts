@@ -1,4 +1,4 @@
-import { Role, StaffDepartment, TicketStatus } from '@prisma/client';
+import { DocumentCategory, DocumentVisibility, Role, StaffDepartment, TicketStatus } from '@prisma/client';
 import prisma from '../../../database/prisma';
 import { sanitizeForLog } from '../../../common/middleware/error-handler';
 import { getFallbackBasePermissions, userHasPermission } from '../../rbac/rbac.service';
@@ -299,12 +299,16 @@ export async function verifyUtilityReadingMediaOwnership(options: {
 /**
  * 6. XÁC MINH TỆP ĐÍNH KÈM TÀI LIỆU TÒA NHÀ (purpose = 'documents')
  * Bắt buộc: tồn tại trong PostgreSQL MediaAsset, isConfirmed=true, purpose='documents',
- *           resourceType in ('raw', 'image'), đúng người tải (hoặc media.view_all khi giữ nguyên tệp cũ), chưa gắn ticket.
+ *           resourceType in ('raw', 'image'), đúng người tải (hoặc media.view_all khi giữ nguyên tệp cũ),
+ *           chưa gắn ticket, và KHÔNG dùng chung chéo phạm vi INTERNAL_SOP/STAFF_ONLY <-> RESIDENTS.
  */
 export async function verifyDocumentMediaOwnership(options: {
   mediaAssetId: number;
   userId: number;
   allowExistingSharedByPermission?: boolean;
+  targetVisibility?: DocumentVisibility;
+  targetCategory?: DocumentCategory;
+  excludeDocumentId?: number;
   dbClient?: any;
 }): Promise<{ isValid: boolean; error?: string; assetId?: number }> {
   const client = options.dbClient ?? prisma;
@@ -343,6 +347,33 @@ export async function verifyDocumentMediaOwnership(options: {
   }
   if (!options.allowExistingSharedByPermission && asset.uploaderId !== options.userId) {
     return { isValid: false, error: 'Bạn không được phép sử dụng tệp tài liệu do người dùng khác tải lên.' };
+  }
+
+  // Cross-scope shared MediaAsset guard (prevent leaking INTERNAL_SOP/STAFF_ONLY files through RESIDENTS docs)
+  if (options.targetVisibility || options.targetCategory) {
+    const linkedDocs = await client.buildingDocument.findMany({
+      where: {
+        mediaAssetId: options.mediaAssetId,
+        ...(options.excludeDocumentId ? { id: { not: options.excludeDocumentId } } : {}),
+      },
+      select: { id: true, category: true, visibility: true },
+    });
+    const targetIsInternal =
+      options.targetCategory === DocumentCategory.INTERNAL_SOP ||
+      options.targetVisibility === DocumentVisibility.STAFF_ONLY;
+
+    for (const linked of linkedDocs) {
+      const linkedIsInternal =
+        linked.category === DocumentCategory.INTERNAL_SOP ||
+        linked.visibility === DocumentVisibility.STAFF_ONLY;
+      if (linkedIsInternal !== targetIsInternal) {
+        return {
+          isValid: false,
+          error:
+            'Không thể dùng chung một tệp đính kèm giữa tài liệu nội bộ (INTERNAL_SOP/STAFF_ONLY) và tài liệu cư dân (RESIDENTS).',
+        };
+      }
+    }
   }
 
   return { isValid: true, assetId: asset.id };

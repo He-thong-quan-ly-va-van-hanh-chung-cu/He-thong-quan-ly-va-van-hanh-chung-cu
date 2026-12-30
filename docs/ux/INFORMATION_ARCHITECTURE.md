@@ -1,6 +1,6 @@
 # KIẾN TRÚC THÔNG TIN & ĐẶC TẢ UX/UI (INFORMATION ARCHITECTURE)
 
-> **Phiên bản hiện tại:** Hoàn tất **Prompt 1/10–10/10** (đã sửa lỗi `LoginPage.tsx` & `UnauthorizedPage.tsx` truyền đủ `department` và `permissions` vào `getRootRedirectPath`, và kiểm chứng **zero horizontal overflow** trên 6 viewports từ `360×800` đến `1440×900` bằng Playwright E2E).
+> **Phiên bản hiện tại:** Hoàn tất **Prompt 1/10–10/10 + RAG Wave 1/4** (3 actor chính thức: `ADMIN`, `STAFF` theo phòng ban, `RESIDENT`; `BQT` giữ tương thích hồi quy). Trang `/documents` đã bổ sung nhập metadata/provenance (`documentCode`, `sourceAuthority`, `sourceReference`, `effectiveFrom`/`effectiveTo`, `lastReviewedAt`), tự khóa `visibility = STAFF_ONLY` khi chọn `INTERNAL_SOP`, bộ đếm `1.000`/`100.000` ký tự và huy hiệu `ingestionStatus`. Không có chatbot/AI UI trong Wave 1.
 > **Phạm vi:** Một tòa chung cư quy mô vừa — Unified Responsive Web Portal (Desktop-first responsive cho nhân sự, Mobile-first cho cư dân, định hướng PWA).
 > **Nguyên tắc cốt lõi:** Thiết kế theo **nhiệm vụ thường xuyên của từng actor** và **permission-driven navigation** (menu/nút sinh tự động từ `effectivePermissions` ở Backend — chỉ mang tính UX, không thay thế phân quyền API).
 

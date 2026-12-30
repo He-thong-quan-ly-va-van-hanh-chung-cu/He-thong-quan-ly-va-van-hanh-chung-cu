@@ -202,7 +202,7 @@ async function main() {
     totalFailed += b1Result.failed;
 
     // BƯỚC 2U: MAINTENANCE BATCH 2 — TIMEZONE, VALIDATION, EXPORT WORKER & OPS SNAPSHOTS
-    console.log('📦 BƯỚC 2U: Nạp và chạy Suite 21/21 (Maintenance Batch 2 — P2-01..P2-05)...');
+    console.log('📦 BƯỚC 2U: Nạp và chạy Suite 21/22 (Maintenance Batch 2 — P2-01..P2-05)...');
     const { runBatch2HardeningIntegrationTests } = await import(
       './suites/ops-reports-hardening.integration.test'
     );
@@ -210,6 +210,16 @@ async function main() {
 
     totalPassed += b2Result.passed;
     totalFailed += b2Result.failed;
+
+    // BƯỚC 2V: RAG WAVE 1/4 — DOCUMENT SECURITY, METADATA, VERSIONING & INGESTION
+    console.log('📦 BƯỚC 2V: Nạp và chạy Suite 22/22 (RAG Wave 1/4 Documents)...');
+    const { runDocumentsWave1IntegrationTests } = await import(
+      '../modules/documents/documents-wave1.integration.test'
+    );
+    const w1Result = await runDocumentsWave1IntegrationTests(prisma, tracker);
+
+    totalPassed += w1Result.passed;
+    totalFailed += w1Result.failed;
   } catch (testError: any) {
     console.error('❌ Ngoại lệ nghiêm trọng trong quá trình chạy test:', testError);
     totalFailed++;

@@ -19,6 +19,7 @@ import {
 interface BuildingDocRow {
   id: number;
   title: string;
+  documentCode?: string | null;
   category: string;
   description?: string | null;
   content?: string | null;
@@ -26,9 +27,18 @@ interface BuildingDocRow {
   status: 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
   version: number;
   hasAttachment?: boolean;
+  sourceAuthority?: string | null;
+  sourceReference?: string | null;
+  effectiveFrom?: string | null;
+  effectiveTo?: string | null;
+  lastReviewedAt?: string | null;
+  ingestionStatus?: 'NOT_PROCESSED' | 'EXTRACTED' | 'NEEDS_MANUAL_REVIEW' | 'FAILED';
   publishedAt?: string | null;
   createdAt: string;
 }
+
+const MAX_DESCRIPTION_LENGTH = 1000;
+const MAX_CONTENT_LENGTH = 100000;
 
 const CAT_LABELS: Record<string, string> = {
   REGULATIONS: 'Nội quy chung cư',
@@ -45,6 +55,44 @@ const DOC_STATUS_BADGE: Record<string, { label: string; variant: 'warning' | 'su
   DRAFT: { label: 'Bản nháp', variant: 'warning' },
   PUBLISHED: { label: 'Đã phát hành', variant: 'success' },
   ARCHIVED: { label: 'Đã lưu trữ', variant: 'neutral' },
+};
+
+const INGESTION_STATUS_BADGE: Record<string, { label: string; variant: 'neutral' | 'success' | 'warning' | 'danger' }> = {
+  NOT_PROCESSED: { label: 'Chưa trích xuất', variant: 'neutral' },
+  EXTRACTED: { label: 'Đã trích xuất', variant: 'success' },
+  NEEDS_MANUAL_REVIEW: { label: 'Cần rà soát', variant: 'warning' },
+  FAILED: { label: 'Lỗi trích xuất', variant: 'danger' },
+};
+
+function toDateInputValue(iso?: string | null): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toISOString().slice(0, 10);
+}
+
+function formatDateRange(from?: string | null, to?: string | null): string {
+  const f = toDateInputValue(from);
+  const t = toDateInputValue(to);
+  if (!f && !t) return 'Không giới hạn';
+  if (f && !t) return `Từ ${f}`;
+  if (!f && t) return `Đến ${t}`;
+  return `${f} → ${t}`;
+}
+
+const INITIAL_FORM = {
+  title: '',
+  documentCode: '',
+  category: 'REGULATIONS',
+  visibility: 'RESIDENTS',
+  sourceAuthority: '',
+  sourceReference: '',
+  effectiveFrom: '',
+  effectiveTo: '',
+  lastReviewedAt: '',
+  description: '',
+  content: '',
+  previousVersionId: undefined as number | undefined,
 };
 
 export const DocumentsPage: React.FC = () => {
@@ -66,16 +114,11 @@ export const DocumentsPage: React.FC = () => {
   const [visFilter, setVisFilter] = useState('');
 
   const [modalOpen, setModalOpen] = useState(false);
-  const [form, setForm] = useState({
-    title: '',
-    category: 'REGULATIONS',
-    visibility: 'RESIDENTS',
-    description: '',
-    content: '',
-    previousVersionId: undefined as number | undefined,
-  });
+  const [form, setForm] = useState(INITIAL_FORM);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  const isInternalSop = form.category === 'INTERNAL_SOP';
 
   const load = useCallback(async (targetPage = 1) => {
     setLoading(true);
@@ -102,9 +145,25 @@ export const DocumentsPage: React.FC = () => {
     void load(1);
   }, [load]);
 
+  const handleCategoryChange = (nextCategory: string) => {
+    setForm((prev) => ({
+      ...prev,
+      category: nextCategory,
+      visibility: nextCategory === 'INTERNAL_SOP' ? 'STAFF_ONLY' : prev.visibility,
+    }));
+  };
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (submitting) return;
+    if (form.description.length > MAX_DESCRIPTION_LENGTH) {
+      setNotice({ type: 'error', text: `Mô tả ngắn không được vượt quá ${MAX_DESCRIPTION_LENGTH} ký tự.` });
+      return;
+    }
+    if (form.content.length > MAX_CONTENT_LENGTH) {
+      setNotice({ type: 'error', text: `Nội dung văn bản không được vượt quá ${MAX_CONTENT_LENGTH} ký tự.` });
+      return;
+    }
     setSubmitting(true);
     setNotice(null);
     try {
@@ -118,8 +177,14 @@ export const DocumentsPage: React.FC = () => {
       }
       await axiosClient.post(API_ENDPOINTS.DOCUMENTS.CREATE, {
         title: form.title.trim(),
+        documentCode: form.documentCode.trim() || undefined,
         category: form.category,
-        visibility: form.visibility,
+        visibility: form.category === 'INTERNAL_SOP' ? 'STAFF_ONLY' : form.visibility,
+        sourceAuthority: form.sourceAuthority.trim() || undefined,
+        sourceReference: form.sourceReference.trim() || undefined,
+        effectiveFrom: form.effectiveFrom ? `${form.effectiveFrom}T00:00:00.000Z` : undefined,
+        effectiveTo: form.effectiveTo ? `${form.effectiveTo}T23:59:59.999Z` : undefined,
+        lastReviewedAt: form.lastReviewedAt ? `${form.lastReviewedAt}T00:00:00.000Z` : undefined,
         description: form.description.trim() || undefined,
         content: form.content.trim() || undefined,
         mediaAssetId,
@@ -127,7 +192,7 @@ export const DocumentsPage: React.FC = () => {
       });
       setModalOpen(false);
       setSelectedFile(null);
-      setForm({ title: '', category: 'REGULATIONS', visibility: 'RESIDENTS', description: '', content: '', previousVersionId: undefined });
+      setForm(INITIAL_FORM);
       setNotice({ type: 'success', text: 'Đã tạo bản nháp tài liệu.' });
       await load(1);
     } catch (err: any) {
@@ -163,13 +228,13 @@ export const DocumentsPage: React.FC = () => {
         accent="slate"
         eyebrow="Vận hành tòa nhà"
         title="Quản Lý Tài Liệu Tòa Nhà"
-        description="Phát hành nội quy, hướng dẫn cư dân và quy trình nội bộ qua lưu trữ có chữ ký (Signed URL)."
+        description="Phát hành nội quy, hướng dẫn cư dân và quy trình nội bộ có nguồn gốc rõ ràng qua lưu trữ có chữ ký (Signed URL)."
       />
 
       {notice && <AlertBanner type={notice.type} message={notice.text} onClose={() => setNotice(null)} />}
 
       <div className="bg-white p-4 rounded-xl border border-slate-200 flex flex-col lg:flex-row gap-3">
-        <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Tìm theo tiêu đề tài liệu..." className="flex-1 h-11 px-3 border rounded-lg text-sm" />
+        <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Tìm theo tiêu đề hoặc mã tài liệu..." className="flex-1 h-11 px-3 border rounded-lg text-sm" />
         <select value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)} className="h-11 px-3 border rounded-lg text-sm bg-white">
           <option value="">-- Danh mục --</option>
           {Object.entries(CAT_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
@@ -183,7 +248,7 @@ export const DocumentsPage: React.FC = () => {
           <option value="">-- Trạng thái --</option>
           {Object.entries(DOC_STATUS_BADGE).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
         </select>
-        {canManage && <Button variant="primary" onClick={() => setModalOpen(true)}>+ Tạo tài liệu</Button>}
+        {canManage && <Button variant="primary" onClick={() => { setForm(INITIAL_FORM); setSelectedFile(null); setModalOpen(true); }}>+ Tạo tài liệu</Button>}
       </div>
 
       {error && <AlertBanner type="error" message={error} />}
@@ -198,21 +263,25 @@ export const DocumentsPage: React.FC = () => {
             <table className="w-full text-sm text-left">
               <thead>
                 <tr className="bg-slate-50 border-b text-xs font-bold uppercase text-slate-600">
-                  <th className="px-4 py-3">Tiêu đề</th>
+                  <th className="px-4 py-3">Tài liệu / Mã</th>
                   <th className="px-4 py-3">Danh mục</th>
                   <th className="px-4 py-3">Phạm vi</th>
                   <th className="px-4 py-3">Phiên bản</th>
+                  <th className="px-4 py-3">Hiệu lực (UTC)</th>
                   <th className="px-4 py-3">Trạng thái</th>
+                  <th className="px-4 py-3">Trích xuất</th>
                   <th className="px-4 py-3 text-right">Thao tác</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {items.map((d) => {
                   const st = DOC_STATUS_BADGE[d.status] || { label: d.status, variant: 'neutral' as const };
+                  const ing = INGESTION_STATUS_BADGE[d.ingestionStatus || 'NOT_PROCESSED'] || INGESTION_STATUS_BADGE.NOT_PROCESSED;
                   return (
                     <tr key={d.id} className="hover:bg-slate-50">
                       <td className="px-4 py-3">
                         <div className="font-semibold text-slate-900">{d.title}</div>
+                        {d.documentCode && <div className="font-mono text-xs text-slate-600">{d.documentCode}</div>}
                         {d.description && <div className="text-xs text-slate-500">{d.description}</div>}
                       </td>
                       <td className="px-4 py-3 text-xs">{CAT_LABELS[d.category] || d.category}</td>
@@ -222,7 +291,9 @@ export const DocumentsPage: React.FC = () => {
                         </Badge>
                       </td>
                       <td className="px-4 py-3 font-mono text-xs">v{d.version}</td>
+                      <td className="px-4 py-3 text-xs text-slate-600 whitespace-nowrap">{formatDateRange(d.effectiveFrom, d.effectiveTo)}</td>
                       <td className="px-4 py-3"><Badge variant={st.variant} dot>{st.label}</Badge></td>
+                      <td className="px-4 py-3"><Badge variant={ing.variant}>{ing.label}</Badge></td>
                       <td className="px-4 py-3 text-right">
                         <div className="flex flex-wrap justify-end gap-2">
                           {d.hasAttachment && <Button size="sm" variant="secondary" onClick={() => void handleDownload(d.id)}>Tải tệp</Button>}
@@ -234,12 +305,19 @@ export const DocumentsPage: React.FC = () => {
                               onClick={() => {
                                 setForm({
                                   title: d.title,
+                                  documentCode: d.documentCode || '',
                                   category: d.category,
-                                  visibility: d.visibility,
+                                  visibility: d.category === 'INTERNAL_SOP' ? 'STAFF_ONLY' : d.visibility,
+                                  sourceAuthority: d.sourceAuthority || '',
+                                  sourceReference: d.sourceReference || '',
+                                  effectiveFrom: toDateInputValue(d.effectiveFrom),
+                                  effectiveTo: toDateInputValue(d.effectiveTo),
+                                  lastReviewedAt: toDateInputValue(d.lastReviewedAt),
                                   description: d.description || '',
                                   content: d.content || '',
                                   previousVersionId: d.id,
                                 });
+                                setSelectedFile(null);
                                 setModalOpen(true);
                               }}
                             >
@@ -264,12 +342,70 @@ export const DocumentsPage: React.FC = () => {
       <Modal isOpen={modalOpen} onClose={() => !submitting && setModalOpen(false)} title={form.previousVersionId ? 'Tạo Phiên Bản Mới' : 'Tạo Bản Nháp Tài Liệu'}>
         <form onSubmit={handleSave} className="space-y-3">
           <div><label className="block text-xs font-bold mb-1">Tiêu đề *</label><input required value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} className="w-full h-10 px-3 border rounded-lg text-sm" /></div>
-          <div className="grid grid-cols-2 gap-3">
-            <div><label className="block text-xs font-bold mb-1">Danh mục</label><select value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} className="w-full h-10 px-3 border rounded-lg text-sm bg-white">{Object.entries(CAT_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></div>
-            <div><label className="block text-xs font-bold mb-1">Hiển thị</label><select value={form.visibility} onChange={(e) => setForm({ ...form, visibility: e.target.value })} className="w-full h-10 px-3 border rounded-lg text-sm bg-white"><option value="RESIDENTS">Cư dân</option><option value="STAFF_ONLY">Nội bộ BQL</option></select></div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-bold mb-1">Mã tài liệu (bắt buộc khi phát hành)</label>
+              <input
+                value={form.documentCode}
+                readOnly={Boolean(form.previousVersionId && form.documentCode)}
+                onChange={(e) => setForm({ ...form, documentCode: e.target.value.toUpperCase() })}
+                placeholder="VD: DOC-REG-001"
+                className="w-full h-10 px-3 border rounded-lg text-sm font-mono"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold mb-1">Ngày rà soát gần nhất</label>
+              <input type="date" value={form.lastReviewedAt} onChange={(e) => setForm({ ...form, lastReviewedAt: e.target.value })} className="w-full h-10 px-3 border rounded-lg text-sm" />
+            </div>
           </div>
-          <div><label className="block text-xs font-bold mb-1">Mô tả ngắn</label><input value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} className="w-full h-10 px-3 border rounded-lg text-sm" /></div>
-          <div><label className="block text-xs font-bold mb-1">Nội dung văn bản</label><textarea rows={4} value={form.content} onChange={(e) => setForm({ ...form, content: e.target.value })} className="w-full p-3 border rounded-lg text-sm" /></div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-bold mb-1">Cơ quan/bộ phận ban hành</label>
+              <input value={form.sourceAuthority} onChange={(e) => setForm({ ...form, sourceAuthority: e.target.value })} placeholder="VD: Ban Quản Lý Tòa Nhà" className="w-full h-10 px-3 border rounded-lg text-sm" />
+            </div>
+            <div>
+              <label className="block text-xs font-bold mb-1">Mã số/nguồn tham chiếu</label>
+              <input value={form.sourceReference} onChange={(e) => setForm({ ...form, sourceReference: e.target.value })} placeholder="VD: QĐ-01/2026/BQL" className="w-full h-10 px-3 border rounded-lg text-sm" />
+            </div>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div><label className="block text-xs font-bold mb-1">Danh mục</label><select value={form.category} onChange={(e) => handleCategoryChange(e.target.value)} className="w-full h-10 px-3 border rounded-lg text-sm bg-white">{Object.entries(CAT_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></div>
+            <div>
+              <label className="block text-xs font-bold mb-1">Hiển thị</label>
+              <select
+                value={isInternalSop ? 'STAFF_ONLY' : form.visibility}
+                disabled={isInternalSop}
+                onChange={(e) => setForm({ ...form, visibility: e.target.value })}
+                className="w-full h-10 px-3 border rounded-lg text-sm bg-white disabled:bg-slate-100"
+              >
+                <option value="RESIDENTS">Cư dân</option>
+                <option value="STAFF_ONLY">Nội bộ BQL</option>
+              </select>
+              {isInternalSop && <p className="text-[11px] text-rose-600 mt-1">Quy trình nội bộ (INTERNAL_SOP) bắt buộc giới hạn STAFF_ONLY.</p>}
+            </div>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div><label className="block text-xs font-bold mb-1">Hiệu lực từ (UTC)</label><input type="date" value={form.effectiveFrom} onChange={(e) => setForm({ ...form, effectiveFrom: e.target.value })} className="w-full h-10 px-3 border rounded-lg text-sm" /></div>
+            <div><label className="block text-xs font-bold mb-1">Hiệu lực đến (UTC)</label><input type="date" value={form.effectiveTo} onChange={(e) => setForm({ ...form, effectiveTo: e.target.value })} className="w-full h-10 px-3 border rounded-lg text-sm" /></div>
+          </div>
+          <div>
+            <div className="flex justify-between text-xs font-bold mb-1">
+              <label>Mô tả ngắn</label>
+              <span className={form.description.length > MAX_DESCRIPTION_LENGTH ? 'text-rose-600 font-mono' : 'text-slate-400 font-mono'}>
+                {form.description.length}/{MAX_DESCRIPTION_LENGTH}
+              </span>
+            </div>
+            <input value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} className="w-full h-10 px-3 border rounded-lg text-sm" />
+          </div>
+          <div>
+            <div className="flex justify-between text-xs font-bold mb-1">
+              <label>Nội dung văn bản</label>
+              <span className={form.content.length > MAX_CONTENT_LENGTH ? 'text-rose-600 font-mono' : 'text-slate-400 font-mono'}>
+                {form.content.length}/{MAX_CONTENT_LENGTH}
+              </span>
+            </div>
+            <textarea rows={4} value={form.content} onChange={(e) => setForm({ ...form, content: e.target.value })} className="w-full p-3 border rounded-lg text-sm" />
+          </div>
           {canUpload && (
             <div>
               <label className="block text-xs font-bold mb-1">Tệp đính kèm PDF / Ảnh (tối đa 10 MB)</label>

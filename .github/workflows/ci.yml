@@ -345,7 +345,9 @@ jobs:
               'MediaAsset_cleanup_valid_check',
               'IdempotencyRecord_state_valid_check',
               'ReportExportJob_rowCount_nonneg_check',
-              'ReportExportJob_attempts_valid_check'
+              'ReportExportJob_attempts_valid_check',
+              'BuildingDocument_internal_sop_staff_only_check',
+              'BuildingDocument_ingestion_valid_check'
             ];
             elem TEXT;
             tbl_owner TEXT;
@@ -594,6 +596,13 @@ jobs:
                OR NOT EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'Ticket' AND indexname = 'Ticket_status_slaDueAt_roomId_idx')
                OR NOT EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'ReportExportJob' AND indexname = 'ReportExportJob_status_nextRetryAt_leaseExpiresAt_idx') THEN
               RAISE EXCEPTION 'SCHEMA CHECK FAILED: missing one or more Prompt 10 reporting/export worker indexes';
+            END IF;
+            -- 9d. Verify RAG Wave 1/4 BuildingDocument unique & ingestion indexes
+            IF NOT EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'BuildingDocument' AND indexname = 'BuildingDocument_previousVersionId_key')
+               OR NOT EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'BuildingDocument' AND indexname = 'BuildingDocument_documentCode_version_key')
+               OR NOT EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'BuildingDocument' AND indexname = 'BuildingDocument_documentCode_idx')
+               OR NOT EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'BuildingDocument' AND indexname = 'BuildingDocument_ingestionStatus_idx') THEN
+              RAISE EXCEPTION 'SCHEMA CHECK FAILED: missing one or more RAG Wave 1/4 BuildingDocument indexes';
             END IF;
 
             -- 10. Isolated Test Cleanup Role Assertions

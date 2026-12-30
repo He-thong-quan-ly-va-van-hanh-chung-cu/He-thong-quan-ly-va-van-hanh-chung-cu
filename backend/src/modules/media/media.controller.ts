@@ -3,7 +3,7 @@
 // Phụ trách: Việt Hoàng — Backend Lead
 // =========================================================================
 import { Router, Request, Response } from 'express';
-import { Role } from '@prisma/client';
+import { DocumentCategory, DocumentVisibility, Role } from '@prisma/client';
 import prisma from '../../database/prisma';
 import { extractUser, requireAuth, requirePasswordChangeCleared } from '../../common/middleware/auth';
 import { sanitizeForLog } from '../../common/middleware/error-handler';
@@ -292,7 +292,14 @@ router.get('/access/:publicId(*)', mediaAccessRateLimiter, async (req: Request, 
       } else if (asset.purpose === 'documents') {
         const docs = await prisma.buildingDocument.findMany({
           where: { mediaAssetId: asset.id },
-          select: { id: true, visibility: true, status: true, effectiveFrom: true, effectiveTo: true },
+          select: {
+            id: true,
+            category: true,
+            visibility: true,
+            status: true,
+            effectiveFrom: true,
+            effectiveTo: true,
+          },
         });
         if (docs.length === 0) {
           if (asset.uploaderId !== currentUser.id) {
@@ -303,6 +310,19 @@ router.get('/access/:publicId(*)', mediaAccessRateLimiter, async (req: Request, 
             });
           }
         } else if (currentUser.role === Role.RESIDENT) {
+          // Cross-scope fail-closed guard: block resident access if ANY linked document is INTERNAL_SOP or STAFF_ONLY
+          const linkedToInternalDoc = docs.some(
+            (d) =>
+              d.category === DocumentCategory.INTERNAL_SOP ||
+              d.visibility === DocumentVisibility.STAFF_ONLY
+          );
+          if (linkedToInternalDoc) {
+            return res.status(403).json({
+              success: false,
+              data: null,
+              message: 'Bạn không có quyền truy cập tệp đính kèm liên kết với tài liệu nội bộ.',
+            });
+          }
           const now = new Date();
           const hasAccessibleResidentDoc = docs.some((d) => isDocumentAccessibleToResident(d, now));
           if (!hasAccessibleResidentDoc) {

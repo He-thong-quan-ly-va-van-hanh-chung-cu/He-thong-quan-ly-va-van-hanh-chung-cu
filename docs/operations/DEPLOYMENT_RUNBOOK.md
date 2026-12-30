@@ -23,6 +23,7 @@ Target architecture: single medium-scale apartment building (`Node.js 24 LTS`, `
 | `REDIS_URL` | YES (multi-instance) | `rediss://...` with `REDIS_PASSWORD` and `REDIS_FAILURE_POLICY=fail-closed`. Under `fail-closed`, login returns HTTP `503` (zero in-memory fallback) if Redis fails during pre-check, failure recording, or post-login clear; admin password reset returns `lockoutClearStatus: "PENDING_RETRY"` if Redis clear fails. |
 | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | YES (if media used) | Signed uploads only; never expose secret to Web |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | OPTIONAL | Status `CONFIGURED` / `BLOCKED` until live credentials are provisioned |
+| `RAG_INGESTION_ENABLED` | NO | Feature flag for RAG Wave 1/4 document text extraction foundation (`false` default). Keep `false` until Wave 2+ indexing pipeline is deployed. |
 | `VITE_API_URL` (build-time Web) | YES | HTTPS backend origin (e.g. `https://api.building.example.com`) |
 
 ## 2. Release & Rollout Sequence

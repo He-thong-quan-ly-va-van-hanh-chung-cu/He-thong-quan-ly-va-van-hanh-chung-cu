@@ -1,9 +1,15 @@
 // =========================================================================
-// VALIDATOR TÀI LIỆU TÒA NHÀ (BUILDING DOCUMENTS) — Prompt 5/10
+// VALIDATOR TÀI LIỆU TÒA NHÀ (BUILDING DOCUMENTS) — Prompt 5/10 & RAG Wave 1/4
+//   - Loại bỏ silent truncation (.slice): trả HTTP 400 tường minh
+//   - Chuẩn hóa UTF-8 NFC & LF line endings; tính SHA-256
+//   - Ép cứng INTERNAL_SOP => STAFF_ONLY
+//   - Kiểm tra metadata & provenance bắt buộc trước khi publish
 // =========================================================================
 
+import crypto from 'crypto';
 import {
   DocumentCategory,
+  DocumentIngestionStatus,
   DocumentStatus,
   DocumentVisibility,
 } from '@prisma/client';
@@ -13,15 +19,85 @@ export const VALID_DOC_CATEGORIES = Object.values(DocumentCategory);
 export const VALID_DOC_VISIBILITIES = Object.values(DocumentVisibility);
 export const VALID_DOC_STATUSES = Object.values(DocumentStatus);
 
+export const MAX_DOCUMENT_TITLE_LENGTH = 200;
+export const MAX_DOCUMENT_DESCRIPTION_LENGTH = 1_000;
+export const MAX_DOCUMENT_CONTENT_LENGTH = 100_000;
+export const MAX_PROVENANCE_LENGTH = 200;
+export const DOCUMENT_CODE_REGEX = /^[A-Z0-9][A-Z0-9._-]{2,63}$/;
+export const PLACEHOLDER_MARKER_REGEX = /\[PLACEHOLDER\b[^\]]*\]/i;
+
+export function normalizeDocumentText(raw: string): string {
+  return raw
+    .replace(/\r\n/g, '\n')
+    .replace(/\r/g, '\n')
+    .replace(/\u0000/g, '')
+    .normalize('NFC')
+    .trim();
+}
+
+export function computeContentSha256(text: string | null | undefined): string | null {
+  if (!text) return null;
+  const normalized = normalizeDocumentText(text);
+  if (!normalized) return null;
+  return crypto.createHash('sha256').update(normalized, 'utf8').digest('hex');
+}
+
+function normalizeOptionalMetadataText(
+  raw: unknown,
+  fieldLabel: string,
+  errors: string[],
+  maxLen: number = MAX_PROVENANCE_LENGTH
+): string | null {
+  if (raw === undefined || raw === null || raw === '') return null;
+  if (typeof raw !== 'string') {
+    errors.push(`${fieldLabel} phải là chuỗi văn bản.`);
+    return null;
+  }
+  const normalized = normalizeDocumentText(raw);
+  if (!normalized) return null;
+  if (normalized.length < 2 || normalized.length > maxLen) {
+    errors.push(`${fieldLabel} phải từ 2 đến ${maxLen} ký tự.`);
+    return null;
+  }
+  return normalized;
+}
+
+function normalizeOptionalDocumentCode(raw: unknown, errors: string[]): string | null {
+  if (raw === undefined || raw === null || raw === '') return null;
+  if (typeof raw !== 'string') {
+    errors.push('Mã tài liệu (documentCode) phải là chuỗi văn bản.');
+    return null;
+  }
+  const code = raw.trim().toUpperCase();
+  if (!code) return null;
+  if (!DOCUMENT_CODE_REGEX.test(code)) {
+    errors.push(
+      'Mã tài liệu (documentCode) phải dài 3–64 ký tự, bắt đầu bằng chữ/số và chỉ gồm A-Z, 0-9, dấu chấm, gạch ngang hoặc gạch dưới.'
+    );
+    return null;
+  }
+  return code;
+}
+
+function parseOptionalDate(raw: unknown, fieldName: string, errors: string[]): Date | null {
+  if (raw === undefined || raw === null || raw === '') return null;
+  const d = new Date(raw as any);
+  if (Number.isNaN(d.getTime())) {
+    errors.push(`${fieldName} không đúng định dạng ngày ISO.`);
+    return null;
+  }
+  return d;
+}
+
 export function validateCreateDocumentInput(body: any) {
   const errors: string[] = [];
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
     return { isValid: false, errors: ['Payload phải là JSON object hợp lệ.'] };
   }
 
-  const title = typeof body.title === 'string' ? body.title.trim() : '';
-  if (title.length < 2 || title.length > 200) {
-    errors.push('Tiêu đề tài liệu (title) phải từ 2 đến 200 ký tự.');
+  const title = typeof body.title === 'string' ? normalizeDocumentText(body.title) : '';
+  if (title.length < 2 || title.length > MAX_DOCUMENT_TITLE_LENGTH) {
+    errors.push(`Tiêu đề tài liệu (title) phải từ 2 đến ${MAX_DOCUMENT_TITLE_LENGTH} ký tự.`);
   }
 
   const catStr = body.category ? String(body.category).trim().toUpperCase() : DocumentCategory.OTHER;
@@ -29,13 +105,63 @@ export function validateCreateDocumentInput(body: any) {
     errors.push(`Danh mục không hợp lệ. Chấp nhận: ${VALID_DOC_CATEGORIES.join(', ')}.`);
   }
 
-  const visStr = body.visibility ? String(body.visibility).trim().toUpperCase() : DocumentVisibility.RESIDENTS;
+  const hasExplicitVisibility =
+    body.visibility !== undefined && body.visibility !== null && String(body.visibility).trim() !== '';
+  const defaultVisibility =
+    catStr === DocumentCategory.INTERNAL_SOP
+      ? DocumentVisibility.STAFF_ONLY
+      : DocumentVisibility.RESIDENTS;
+  const visStr = hasExplicitVisibility
+    ? String(body.visibility).trim().toUpperCase()
+    : defaultVisibility;
   if (!VALID_DOC_VISIBILITIES.includes(visStr as DocumentVisibility)) {
     errors.push(`Phạm vi hiển thị (visibility) không hợp lệ. Chấp nhận: ${VALID_DOC_VISIBILITIES.join(', ')}.`);
   }
 
-  const description = typeof body.description === 'string' && body.description.trim() ? body.description.trim().slice(0, 1000) : null;
-  const content = typeof body.content === 'string' && body.content.trim() ? body.content.trim().slice(0, 20000) : null;
+  if (catStr === DocumentCategory.INTERNAL_SOP && visStr !== DocumentVisibility.STAFF_ONLY) {
+    errors.push('Tài liệu danh mục INTERNAL_SOP bắt buộc có phạm vi hiển thị STAFF_ONLY.');
+  }
+
+  let description: string | null = null;
+  if (body.description !== undefined && body.description !== null && body.description !== '') {
+    if (typeof body.description !== 'string') {
+      errors.push('Mô tả ngắn (description) phải là chuỗi văn bản.');
+    } else {
+      const normalized = normalizeDocumentText(body.description);
+      if (normalized.length > MAX_DOCUMENT_DESCRIPTION_LENGTH) {
+        errors.push(`Mô tả ngắn (description) không được vượt quá ${MAX_DOCUMENT_DESCRIPTION_LENGTH} ký tự.`);
+      } else {
+        description = normalized || null;
+      }
+    }
+  }
+
+  let content: string | null = null;
+  if (body.content !== undefined && body.content !== null && body.content !== '') {
+    if (typeof body.content !== 'string') {
+      errors.push('Nội dung tài liệu (content) phải là chuỗi văn bản.');
+    } else {
+      const normalized = normalizeDocumentText(body.content);
+      if (normalized.length > MAX_DOCUMENT_CONTENT_LENGTH) {
+        errors.push(`Nội dung tài liệu (content) không được vượt quá ${MAX_DOCUMENT_CONTENT_LENGTH} ký tự.`);
+      } else {
+        content = normalized || null;
+      }
+    }
+  }
+
+  const documentCode = normalizeOptionalDocumentCode(body.documentCode, errors);
+  const sourceAuthority = normalizeOptionalMetadataText(
+    body.sourceAuthority,
+    'Cơ quan/bộ phận ban hành (sourceAuthority)',
+    errors
+  );
+  const sourceReference = normalizeOptionalMetadataText(
+    body.sourceReference,
+    'Mã số/nguồn tham chiếu (sourceReference)',
+    errors
+  );
+  const lastReviewedAt = parseOptionalDate(body.lastReviewedAt, 'lastReviewedAt', errors);
 
   let mediaAssetId: number | null = null;
   if (body.mediaAssetId !== undefined && body.mediaAssetId !== null && body.mediaAssetId !== '') {
@@ -51,19 +177,8 @@ export function validateCreateDocumentInput(body: any) {
     else previousVersionId = pid;
   }
 
-  let effectiveFrom: Date | null = null;
-  if (body.effectiveFrom) {
-    const d = new Date(body.effectiveFrom);
-    if (Number.isNaN(d.getTime())) errors.push('effectiveFrom không đúng định dạng ngày.');
-    else effectiveFrom = d;
-  }
-
-  let effectiveTo: Date | null = null;
-  if (body.effectiveTo) {
-    const d = new Date(body.effectiveTo);
-    if (Number.isNaN(d.getTime())) errors.push('effectiveTo không đúng định dạng ngày.');
-    else effectiveTo = d;
-  }
+  const effectiveFrom = parseOptionalDate(body.effectiveFrom, 'effectiveFrom', errors);
+  const effectiveTo = parseOptionalDate(body.effectiveTo, 'effectiveTo', errors);
 
   if (effectiveFrom && effectiveTo && effectiveTo < effectiveFrom) {
     errors.push('Ngày hết hiệu lực (effectiveTo) phải lớn hơn hoặc bằng ngày bắt đầu (effectiveFrom).');
@@ -80,10 +195,15 @@ export function validateCreateDocumentInput(body: any) {
     errors: [],
     parsed: {
       title,
+      documentCode,
       category: catStr as DocumentCategory,
       visibility: visStr as DocumentVisibility,
       description,
       content,
+      contentSha256: computeContentSha256(content),
+      sourceAuthority,
+      sourceReference,
+      lastReviewedAt,
       mediaAssetId,
       previousVersionId,
       effectiveFrom,
@@ -100,9 +220,10 @@ export function validateUpdateDocumentInput(body: any) {
 
   const parsed: any = {};
   if (body.title !== undefined) {
-    const t = typeof body.title === 'string' ? body.title.trim() : '';
-    if (t.length < 2 || t.length > 200) errors.push('Tiêu đề tài liệu phải từ 2 đến 200 ký tự.');
-    else parsed.title = t;
+    const t = typeof body.title === 'string' ? normalizeDocumentText(body.title) : '';
+    if (t.length < 2 || t.length > MAX_DOCUMENT_TITLE_LENGTH) {
+      errors.push(`Tiêu đề tài liệu phải từ 2 đến ${MAX_DOCUMENT_TITLE_LENGTH} ký tự.`);
+    } else parsed.title = t;
   }
   if (body.category !== undefined) {
     const c = String(body.category).trim().toUpperCase();
@@ -114,11 +235,62 @@ export function validateUpdateDocumentInput(body: any) {
     if (!VALID_DOC_VISIBILITIES.includes(v as DocumentVisibility)) errors.push('Phạm vi hiển thị không hợp lệ.');
     else parsed.visibility = v as DocumentVisibility;
   }
+  if (
+    parsed.category === DocumentCategory.INTERNAL_SOP &&
+    parsed.visibility !== undefined &&
+    parsed.visibility !== DocumentVisibility.STAFF_ONLY
+  ) {
+    errors.push('Tài liệu danh mục INTERNAL_SOP bắt buộc có phạm vi hiển thị STAFF_ONLY.');
+  }
+  if (Object.prototype.hasOwnProperty.call(body, 'documentCode')) {
+    parsed.documentCode = normalizeOptionalDocumentCode(body.documentCode, errors);
+  }
+  if (Object.prototype.hasOwnProperty.call(body, 'sourceAuthority')) {
+    parsed.sourceAuthority = normalizeOptionalMetadataText(
+      body.sourceAuthority,
+      'Cơ quan/bộ phận ban hành (sourceAuthority)',
+      errors
+    );
+  }
+  if (Object.prototype.hasOwnProperty.call(body, 'sourceReference')) {
+    parsed.sourceReference = normalizeOptionalMetadataText(
+      body.sourceReference,
+      'Mã số/nguồn tham chiếu (sourceReference)',
+      errors
+    );
+  }
+  if (Object.prototype.hasOwnProperty.call(body, 'lastReviewedAt')) {
+    parsed.lastReviewedAt = parseOptionalDate(body.lastReviewedAt, 'lastReviewedAt', errors);
+  }
   if (Object.prototype.hasOwnProperty.call(body, 'description')) {
-    parsed.description = typeof body.description === 'string' && body.description.trim() ? body.description.trim().slice(0, 1000) : null;
+    if (body.description === null || body.description === '') {
+      parsed.description = null;
+    } else if (typeof body.description !== 'string') {
+      errors.push('Mô tả ngắn (description) phải là chuỗi văn bản.');
+    } else {
+      const normalized = normalizeDocumentText(body.description);
+      if (normalized.length > MAX_DOCUMENT_DESCRIPTION_LENGTH) {
+        errors.push(`Mô tả ngắn (description) không được vượt quá ${MAX_DOCUMENT_DESCRIPTION_LENGTH} ký tự.`);
+      } else {
+        parsed.description = normalized || null;
+      }
+    }
   }
   if (Object.prototype.hasOwnProperty.call(body, 'content')) {
-    parsed.content = typeof body.content === 'string' && body.content.trim() ? body.content.trim().slice(0, 20000) : null;
+    if (body.content === null || body.content === '') {
+      parsed.content = null;
+      parsed.contentSha256 = null;
+    } else if (typeof body.content !== 'string') {
+      errors.push('Nội dung tài liệu (content) phải là chuỗi văn bản.');
+    } else {
+      const normalized = normalizeDocumentText(body.content);
+      if (normalized.length > MAX_DOCUMENT_CONTENT_LENGTH) {
+        errors.push(`Nội dung tài liệu (content) không được vượt quá ${MAX_DOCUMENT_CONTENT_LENGTH} ký tự.`);
+      } else {
+        parsed.content = normalized || null;
+        parsed.contentSha256 = computeContentSha256(normalized);
+      }
+    }
   }
   if (Object.prototype.hasOwnProperty.call(body, 'mediaAssetId')) {
     if (body.mediaAssetId === null || body.mediaAssetId === '') parsed.mediaAssetId = null;
@@ -129,20 +301,10 @@ export function validateUpdateDocumentInput(body: any) {
     }
   }
   if (Object.prototype.hasOwnProperty.call(body, 'effectiveFrom')) {
-    if (!body.effectiveFrom) parsed.effectiveFrom = null;
-    else {
-      const d = new Date(body.effectiveFrom);
-      if (Number.isNaN(d.getTime())) errors.push('effectiveFrom không hợp lệ.');
-      else parsed.effectiveFrom = d;
-    }
+    parsed.effectiveFrom = parseOptionalDate(body.effectiveFrom, 'effectiveFrom', errors);
   }
   if (Object.prototype.hasOwnProperty.call(body, 'effectiveTo')) {
-    if (!body.effectiveTo) parsed.effectiveTo = null;
-    else {
-      const d = new Date(body.effectiveTo);
-      if (Number.isNaN(d.getTime())) errors.push('effectiveTo không hợp lệ.');
-      else parsed.effectiveTo = d;
-    }
+    parsed.effectiveTo = parseOptionalDate(body.effectiveTo, 'effectiveTo', errors);
   }
 
   if (Object.keys(parsed).length === 0 && errors.length === 0) {
@@ -150,4 +312,83 @@ export function validateUpdateDocumentInput(body: any) {
   }
 
   return errors.length > 0 ? { isValid: false, errors } : { isValid: true, errors: [], parsed };
+}
+
+export function validateDocumentForPublish(doc: {
+  title?: string | null;
+  documentCode?: string | null;
+  category?: DocumentCategory | string | null;
+  visibility?: DocumentVisibility | string | null;
+  description?: string | null;
+  content?: string | null;
+  mediaAssetId?: number | null;
+  sourceAuthority?: string | null;
+  sourceReference?: string | null;
+  effectiveFrom?: Date | string | null;
+  effectiveTo?: Date | string | null;
+  ingestionStatus?: DocumentIngestionStatus | string | null;
+}): { isValid: boolean; errors: string[] } {
+  const errors: string[] = [];
+
+  const title = typeof doc.title === 'string' ? normalizeDocumentText(doc.title) : '';
+  if (title.length < 2 || title.length > MAX_DOCUMENT_TITLE_LENGTH) {
+    errors.push(`Tiêu đề tài liệu phải từ 2 đến ${MAX_DOCUMENT_TITLE_LENGTH} ký tự.`);
+  }
+
+  if (doc.category === DocumentCategory.INTERNAL_SOP && doc.visibility !== DocumentVisibility.STAFF_ONLY) {
+    errors.push('Tài liệu danh mục INTERNAL_SOP bắt buộc có phạm vi hiển thị STAFF_ONLY.');
+  }
+
+  const code = typeof doc.documentCode === 'string' ? doc.documentCode.trim().toUpperCase() : '';
+  if (!code || !DOCUMENT_CODE_REGEX.test(code)) {
+    errors.push('Bắt buộc có mã tài liệu (documentCode) hợp lệ trước khi phát hành.');
+  }
+
+  const authority = typeof doc.sourceAuthority === 'string' ? normalizeDocumentText(doc.sourceAuthority) : '';
+  if (authority.length < 2 || authority.length > MAX_PROVENANCE_LENGTH) {
+    errors.push('Bắt buộc có cơ quan/bộ phận ban hành (sourceAuthority) hợp lệ trước khi phát hành.');
+  }
+
+  const reference = typeof doc.sourceReference === 'string' ? normalizeDocumentText(doc.sourceReference) : '';
+  if (reference.length < 2 || reference.length > MAX_PROVENANCE_LENGTH) {
+    errors.push('Bắt buộc có mã số/nguồn tham chiếu (sourceReference) hợp lệ trước khi phát hành.');
+  }
+
+  const textFieldsToScan: Array<[string, string | null | undefined]> = [
+    ['title', doc.title],
+    ['description', doc.description],
+    ['content', doc.content],
+    ['sourceAuthority', doc.sourceAuthority],
+    ['sourceReference', doc.sourceReference],
+  ];
+  for (const [name, value] of textFieldsToScan) {
+    if (typeof value === 'string' && PLACEHOLDER_MARKER_REGEX.test(value)) {
+      errors.push(`Trường ${name} còn chứa dấu hiệu bản nháp [PLACEHOLDER]; không thể phát hành.`);
+    }
+  }
+
+  if (doc.effectiveFrom && doc.effectiveTo) {
+    const fromMs = new Date(doc.effectiveFrom).getTime();
+    const toMs = new Date(doc.effectiveTo).getTime();
+    if (!Number.isNaN(fromMs) && !Number.isNaN(toMs) && toMs < fromMs) {
+      errors.push('effectiveTo phải lớn hơn hoặc bằng effectiveFrom.');
+    }
+  }
+
+  const hasContent = typeof doc.content === 'string' && normalizeDocumentText(doc.content).length > 0;
+  if (!hasContent && !doc.mediaAssetId) {
+    errors.push('Tài liệu phải có nội dung văn bản hoặc tệp đính kèm hợp lệ trước khi phát hành.');
+  }
+
+  if (
+    !hasContent &&
+    (doc.ingestionStatus === DocumentIngestionStatus.NEEDS_MANUAL_REVIEW ||
+      doc.ingestionStatus === DocumentIngestionStatus.FAILED)
+  ) {
+    errors.push(
+      `Tệp đính kèm đang ở trạng thái ${doc.ingestionStatus}; cần rà soát/bổ sung nội dung trước khi phát hành.`
+    );
+  }
+
+  return { isValid: errors.length === 0, errors };
 }

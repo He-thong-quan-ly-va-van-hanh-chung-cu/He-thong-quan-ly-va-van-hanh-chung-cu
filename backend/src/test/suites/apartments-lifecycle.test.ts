@@ -199,33 +199,38 @@ const pastDate = new Date('2026-12-26T23:59:59.000Z');
 const earlierDate = new Date('2026-12-01T00:00:00.000Z');
 
 assert(
-  !isDocumentAccessibleToResident({ visibility: 'RESIDENTS', status: 'PUBLISHED', effectiveFrom: futureDate, effectiveTo: null }, docNow),
+  !isDocumentAccessibleToResident({ category: 'REGULATIONS', visibility: 'RESIDENTS', status: 'PUBLISHED', effectiveFrom: futureDate, effectiveTo: null }, docNow),
   'DOC-P0-1: Chưa đến effectiveFrom bị từ chối với RESIDENT'
 );
 assert(
-  isDocumentAccessibleToResident({ visibility: 'RESIDENTS', status: 'PUBLISHED', effectiveFrom: earlierDate, effectiveTo: futureDate }, docNow),
+  isDocumentAccessibleToResident({ category: 'REGULATIONS', visibility: 'RESIDENTS', status: 'PUBLISHED', effectiveFrom: earlierDate, effectiveTo: futureDate }, docNow),
   'DOC-P0-2: Trong khoảng effectiveFrom..effectiveTo được phép với RESIDENT'
 );
 assert(
-  !isDocumentAccessibleToResident({ visibility: 'RESIDENTS', status: 'PUBLISHED', effectiveFrom: earlierDate, effectiveTo: pastDate }, docNow),
+  !isDocumentAccessibleToResident({ category: 'REGULATIONS', visibility: 'RESIDENTS', status: 'PUBLISHED', effectiveFrom: earlierDate, effectiveTo: pastDate }, docNow),
   'DOC-P0-3: Quá effectiveTo bị từ chối với RESIDENT'
 );
 assert(
-  isDocumentAccessibleToResident({ visibility: 'RESIDENTS', status: 'PUBLISHED', effectiveFrom: null, effectiveTo: futureDate }, docNow),
+  isDocumentAccessibleToResident({ category: 'REGULATIONS', visibility: 'RESIDENTS', status: 'PUBLISHED', effectiveFrom: null, effectiveTo: futureDate }, docNow),
   'DOC-P0-4: effectiveFrom=null không giới hạn ngày bắt đầu'
 );
 assert(
-  isDocumentAccessibleToResident({ visibility: 'RESIDENTS', status: 'PUBLISHED', effectiveFrom: earlierDate, effectiveTo: null }, docNow),
+  isDocumentAccessibleToResident({ category: 'REGULATIONS', visibility: 'RESIDENTS', status: 'PUBLISHED', effectiveFrom: earlierDate, effectiveTo: null }, docNow),
   'DOC-P0-5: effectiveTo=null không giới hạn ngày kết thúc'
 );
 assert(
-  !isDocumentAccessibleToResident({ visibility: 'STAFF_ONLY', status: 'PUBLISHED', effectiveFrom: null, effectiveTo: null }, docNow),
+  !isDocumentAccessibleToResident({ category: 'INTERNAL_SOP', visibility: 'STAFF_ONLY', status: 'PUBLISHED', effectiveFrom: null, effectiveTo: null }, docNow),
   'DOC-P0-6: STAFF_ONLY luôn bị chặn với RESIDENT'
 );
 assert(
-  !isDocumentAccessibleToResident({ visibility: 'RESIDENTS', status: 'DRAFT', effectiveFrom: null, effectiveTo: null }, docNow) &&
-    !isDocumentAccessibleToResident({ visibility: 'RESIDENTS', status: 'ARCHIVED', effectiveFrom: null, effectiveTo: null }, docNow),
+  !isDocumentAccessibleToResident({ category: 'REGULATIONS', visibility: 'RESIDENTS', status: 'DRAFT', effectiveFrom: null, effectiveTo: null }, docNow) &&
+    !isDocumentAccessibleToResident({ category: 'REGULATIONS', visibility: 'RESIDENTS', status: 'ARCHIVED', effectiveFrom: null, effectiveTo: null }, docNow),
   'DOC-P0-7: DRAFT và ARCHIVED luôn bị chặn với RESIDENT'
+);
+assert(
+  !isDocumentAccessibleToResident({ category: 'INTERNAL_SOP', visibility: 'RESIDENTS', status: 'PUBLISHED', effectiveFrom: null, effectiveTo: null }, docNow) &&
+    !isDocumentAccessibleToResident({ visibility: 'RESIDENTS', status: 'PUBLISHED', effectiveFrom: null, effectiveTo: null }, docNow),
+  'DOC-P0-9: INTERNAL_SOP hoặc thiếu category luôn bị chặn khỏi RESIDENT (fail-closed)'
 );
 assert(
   isDocumentEffectiveAt({ effectiveFrom: docNow, effectiveTo: docNow }, docNow),

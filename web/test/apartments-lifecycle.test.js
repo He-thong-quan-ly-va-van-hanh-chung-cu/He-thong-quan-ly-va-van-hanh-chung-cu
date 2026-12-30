@@ -138,4 +138,16 @@ describe('Prompt 5/10 — Apartments, Resident Lifecycle, Households, Vehicles &
     assert(src.includes('API_ENDPOINTS.VEHICLES.CREATE'));
     assert(src.includes('API_ENDPOINTS.ROOMS.DETAIL'));
   });
+
+  it('RAG-W1-01: DocumentsPage hỗ trợ metadata/provenance, khóa INTERNAL_SOP => STAFF_ONLY và hiển thị ingestionStatus', () => {
+    const src = fs.readFileSync(path.join(__dirname, '../src/pages/documents/DocumentsPage.tsx'), 'utf8');
+    assert(src.includes('documentCode'), 'Phải có trường documentCode');
+    assert(src.includes('sourceAuthority'), 'Phải có trường sourceAuthority');
+    assert(src.includes('sourceReference'), 'Phải có trường sourceReference');
+    assert(src.includes('effectiveFrom') && src.includes('effectiveTo'), 'Phải có hiệu lực UTC');
+    assert(src.includes('lastReviewedAt'), 'Phải có trường lastReviewedAt');
+    assert(src.includes('ingestionStatus'), 'Phải hiển thị huy hiệu ingestionStatus');
+    assert(src.includes('MAX_CONTENT_LENGTH = 100000'), 'Phải hiển thị giới hạn 100.000 ký tự');
+    assert(src.includes("disabled={isInternalSop}"), 'Phải khóa chọn visibility khi INTERNAL_SOP');
+  });
 });
