@@ -1,6 +1,8 @@
-# Khởi chạy hệ thống, Chế độ DEMO & Tài khoản 4 Actor
+# Khởi chạy hệ thống, Chế độ DEMO & Tài khoản Kiểm thử
 
-Hệ thống đã được thống nhất về **1 giao diện đăng nhập duy nhất**, **2 lệnh khởi chạy terminal duy nhất**, và nút **`DEMO`** ở góc trên bên phải màn hình đăng nhập.
+Hệ thống có **3 actor chính thức**: `ADMIN`, `STAFF` (phân loại theo phòng ban `StaffDepartment`: `RECEPTION`, `TECHNICAL`, `SECURITY`, `ACCOUNTING`, `OPERATIONS`, `OTHER`; riêng `UNASSIGNED` chỉ dùng để chuyển tiếp tài khoản cũ từ migration chờ Admin phân loại) và `RESIDENT`.
+
+Hệ thống đã được thống nhất về **1 giao diện đăng nhập duy nhất**, **2 lệnh khởi chạy terminal duy nhất** (`npm run dev` ở `backend/` và `web/`), và nút **`DEMO`** ở góc trên bên phải màn hình đăng nhập khi bật cờ local dev.
 
 > **Lưu ý:** GitHub chỉ lưu mã nguồn (không lưu dữ liệu PostgreSQL Docker và không lưu file `.env`).
 > Khi mới pull code về máy lần đầu, hãy làm **Mục 1** một lần duy nhất để khởi tạo database và nạp sẵn bộ 4 tài khoản demo. Những lần sau chỉ cần làm **Mục 2**.
@@ -45,8 +47,13 @@ Copy-Item backend\.env.example backend\.env
 Copy-Item web\.env.example web\.env
 ```
 Mở `backend\.env` và cấu hình:
+- `NODE_ENV=development`
+- `ENABLE_DEMO_MODE=true` *(bắt buộc ở local dev để bật `POST /api/auth/demo-sessions`; bị khóa `403` cứng ở `production`/`staging`)*
 - `DATABASE_URL` trỏ tới database cục bộ (cổng `5432`).
 - `JWT_SECRET` → một chuỗi ngẫu nhiên tối thiểu 32 ký tự.
+
+Mở `web\.env` và cấu hình:
+- `VITE_ENABLE_DEMO_MODE=true` *(bắt buộc cùng với `ENABLE_DEMO_MODE=true` để hiển thị nút `DEMO` trên `/login` khi chạy `npm run dev`; luôn bị khóa ở bản build `production`/`staging`)*
 
 ### Bước 5 — Nạp Dataset Seed vào Database trống (tạo sẵn 4 tài khoản demo)
 > Chỉ chạy 1 lần khi database còn **rỗng hoàn toàn (0 bản ghi)**. Seed Engine sẽ tự từ chối nếu DB đã có dữ liệu.
@@ -86,23 +93,23 @@ Mở trình duyệt tại: **`http://localhost:3000`**
 
 ## 3. Cách vào REAL MODE và DEMO MODE từ cùng 1 màn hình đăng nhập
 
-- **Vào REAL MODE (đăng nhập thường):** Nhập tài khoản và mật khẩu rồi bấm **Đăng nhập**. Hệ thống mở đúng 1 phiên duy nhất theo vai trò (`localStorage`), ẩn thanh chuyển đổi 4 actor và hiển thị biểu tượng actor đang đăng nhập ở góc trên bên trái.
-- **Vào DEMO MODE (4 actor):** Bấm nút **`DEMO`** màu vàng ở **góc trên bên phải** màn hình `/login`. Hệ thống gọi `POST /api/auth/demo-sessions` để nhận 4 JWT thật cho 4 vai trò (`ADMIN`, `BQL`, `TECHNICIAN`, `RESIDENT`) và mở thẳng giao diện có thanh chuyển đổi giữa cả 4 actor mà không cần nhập mật khẩu. Bấm **Thoát DEMO** trên Header để quay về `/login`.
+- **Vào REAL MODE (đăng nhập thường):** Nhập tài khoản và mật khẩu rồi bấm **Đăng nhập**. Hệ thống mở đúng 1 phiên duy nhất theo vai trò (`localStorage`), ẩn thanh chuyển đổi phiên demo và hiển thị biểu tượng actor đang đăng nhập ở góc trên bên trái.
+- **Vào DEMO MODE (local dev, khi đã bật cả `ENABLE_DEMO_MODE=true` ở Backend và `VITE_ENABLE_DEMO_MODE=true` ở Web):** Bấm nút **`DEMO`** màu vàng ở **góc trên bên phải** màn hình `/login`. Hệ thống gọi `POST /api/auth/demo-sessions` (chỉ hoạt động khi `NODE_ENV=development` + `ENABLE_DEMO_MODE=true`, luôn bị khóa `403` ở `production`/`staging`) để nhận các JWT thật và mở giao diện chuyển đổi nhanh giữa các phiên demo. Bấm **Thoát DEMO** trên Header để quay về `/login`.
 
 ---
 
 ## 4. Tài khoản & Dataset đã đồng bộ (tất cả mật khẩu đều là `111`)
 
-> **Lưu ý:** 100% tài khoản trong Dataset Seed (**127 tài khoản**: 1 ADMIN, 1 BQL, 5 TECHNICIAN, 120 RESIDENT) đều dùng chung mật khẩu kiểm thử **`111`**, đã kích hoạt và phê duyệt sẵn (`isApproved = true`, `isActive = true`). Tuyệt đối không dùng các tài khoản/mật khẩu này cho Production.
+> **Lưu ý:** Toàn bộ tài khoản trong Dataset Seed đều dùng chung mật khẩu kiểm thử (định nghĩa tại `backend/dataset/operational/seed/utils/password.ts`), đã kích hoạt và phê duyệt sẵn (`isApproved = true`, `isActive = true`). Tuyệt đối không dùng các tài khoản/mật khẩu này cho Production.
 
-### 4.1. Bộ 4 tài khoản DEMO chính
+### 4.1. Bộ tài khoản DEMO chính (3 actor chính thức: `ADMIN`, `STAFF`, `RESIDENT`)
 
-| Actor | Vai trò | Họ và tên | Tài khoản | Mật khẩu | Dữ liệu liên kết sẵn |
+| Actor (`Role`) | Phòng ban (`StaffDepartment`) | Họ và tên | Tài khoản | Mật khẩu | Dữ liệu liên kết sẵn |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `ADMIN` | Quản trị viên | Quản Trị Viên Hệ Thống | `ad111` | `111` | Quản lý toàn bộ 127 tài khoản, 13 thông báo đã gửi, 18 phản hồi góp ý |
-| `BQL` | Ban quản lý (duy nhất) | Nguyễn Thị Thanh Mai | `bql111` | `111` | Quản lý căn hộ, cư dân, điều phối sự cố, hóa đơn, 12 thông báo, 12 phản hồi góp ý |
-| `TECHNICIAN` | Kỹ thuật viên | Lê Văn Kỹ Thuật | `bkt111` | `111` | Được phân công **33 phiếu sự cố** |
-| `RESIDENT` | Cư dân (Phòng `101`, Tầng `1`) | Trần Thị Cường | `cd111` | `111` | **3 phiếu sự cố**, **2 góp ý**, **5 hóa đơn** |
+| `ADMIN` | — | Quản Trị Viên Hệ Thống | `ad111` | `111` | Quản lý toàn bộ tài khoản, 13 thông báo đã gửi, 18 phản hồi góp ý |
+| `STAFF` | `RECEPTION` (BQL / Lễ tân) | Nguyễn Thị Thanh Mai | `bql111` | `111` | Quản lý căn hộ, cư dân, điều phối sự cố, hóa đơn, 12 thông báo, 12 phản hồi góp ý |
+| `STAFF` | `TECHNICAL` (Kỹ thuật) | Lê Văn Kỹ Thuật | `bkt111` | `111` | Được phân công **33 phiếu sự cố** |
+| `RESIDENT` | — (Phòng `101`, Tầng `1`) | Trần Thị Cường | `cd111` | `111` | **3 phiếu sự cố**, **2 góp ý**, **5 hóa đơn** |
 
 ### 4.2. Toàn bộ 7 tài khoản nhân sự (ADMIN / BQL / TECHNICIAN)
 
@@ -141,7 +148,7 @@ Mở trình duyệt tại: **`http://localhost:3000`**
 - **Room:** `100` căn hộ (`OCCUPIED` / `VACANT` / `MAINTENANCE`)
 - **User:** `127` tài khoản (100% mật khẩu `111`, 0 tài khoản chưa duyệt, 0 tài khoản khóa; **chỉ 1 tài khoản BQL: `bql111`**)
 - **Ticket:** `175` phiếu (11 hạng mục, **đã bỏ PCCC**; `cd111` có 3 phiếu gốc liên kết trực tiếp với `bkt111`)
-- **Invoice:** `500` hóa đơn (chỉ 2 trạng thái `PAID` / `UNPAID`, **0 hóa đơn `PARTIALLY_PAID`**; cột `otherFee` hiển thị là **Tiền điện**)
+- **Invoice:** `500` hóa đơn (chỉ 2 trạng thái `PAID` / `UNPAID`, **0 hóa đơn `PARTIALLY_PAID`**; trường **`electricFee`** lưu **Tiền điện** tách biệt hoàn toàn với **`otherFee`** — phí phát sinh khác, bên cạnh `managementFee`, `parkingFee`, `waterFee`, `repairFee`, `adjustmentTotal`)
 - **Payment:** `444` giao dịch (chỉ `BANK_TRANSFER` / `CASH`, **0 giao dịch `VIETQR`**)
 - **Feedback:** `40` góp ý (`cd111` có 2 góp ý sẵn)
 - **Notification:** `25` thông báo (gồm **5 thông báo nội bộ BQL → Ban Kỹ Thuật** cho toàn bộ tài khoản BKT và 20 thông báo toàn tòa nhà / riêng căn hộ)

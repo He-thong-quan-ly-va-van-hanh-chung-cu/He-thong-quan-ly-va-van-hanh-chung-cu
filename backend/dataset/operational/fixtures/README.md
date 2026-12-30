@@ -1,7 +1,7 @@
 # FIXTURES VS SYNTHETIC DATASET
 ## Hướng dẫn Phân biệt Dữ liệu Cố định (Fixtures) và Dữ liệu Giả lập Quy mô (Synthetic Dataset)
 
-Thư mục `backend/dataset/fixtures/` được thiết kế để lưu trữ các bộ dữ liệu mẫu tĩnh (Static / Golden Fixtures) phục vụ các kịch bản kiểm thử biên chuyên biệt.
+Thư mục `backend/dataset/operational/fixtures/` được thiết kế để lưu trữ các bộ dữ liệu mẫu tĩnh (Static / Golden Fixtures) phục vụ các kịch bản kiểm thử biên chuyên biệt.
 
 ---
 

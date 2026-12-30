@@ -13,7 +13,7 @@ import { checkOperationsIntegrity } from './checks/operations.check';
 import {
   checkOperationsP7Integrity,
   generateOperationsP7Dataset,
-} from '../seed/generators/operations-p7.generator';
+} from '../seed/generators/shifts-security.generator';
 
 let passed = 0;
 let total = 0;

@@ -1,6 +1,6 @@
 # DỮ LIỆU THAM CHIẾU VÀ NỘI DUNG TIẾNG VIỆT (REFERENCE DATA & VIETNAMESE CONTENT)
 
-Thư mục: `backend/dataset/reference-data/`
+Thư mục: `backend/dataset/operational/reference-data/`
 Phân hệ: Milestone 3 — Reference Data & Vietnamese Content Library
 
 ---

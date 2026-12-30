@@ -36,7 +36,7 @@ backend/dataset/operational/
 │   │   ├── notification.generator.ts
 │   │   ├── media-asset.generator.ts
 │   │   ├── operations.generator.ts    # Generator độc lập Prompt 6 (Vendor/Asset/PM/WO/Inventory/Contract)
-│   │   ├── operations-p7.generator.ts # Generator độc lập Prompt 7 (Shifts/Checklists/Visitors/SecurityLogs)
+│   │   ├── shifts-security.generator.ts # Generator độc lập Prompt 7 (Shifts/Checklists/Visitors/SecurityLogs)
 │   │   └── reporting-bqt.generator.ts # Generator độc lập Prompt 9 (Reports/Debt Aging/SLA/BQT/CSV safety)
 │   └── utils/                     # Tiện ích bổ trợ (PRNG, Decimal, Password)
 │       ├── random.ts

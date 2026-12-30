@@ -11,10 +11,11 @@ Tài liệu này cung cấp quy trình chuẩn để một nhà phát triển m�
 - **Docker & Docker Compose**: Docker Desktop (Windows/macOS) hoặc Docker Engine (Linux) đang hoạt động.
 - **Git**: Để quản lý mã nguồn.
 
-> **Cập nhật Prompt 10/10 + Final Logic Hardening (Migration #10 — 13 migrations, 53 bảng, 52 sequences, 62 CHECK constraints, 156 mã quyền):**
-> - **Unit tests (32 suites):** `npm test` (bổ sung `npm run test:client-ip` 14/14, `npm run test:redis-policy` 13/13, `npm run test:bqt` 11/11, `npm run test:owasp` 29/29, `npm run test:smtp` 9/9).
-> - **Integration tests (18 suites PG16 + Redis 7):** Bổ sung Suite 17/17 (`reports.perf.integration.test.ts` — 5k invoices/10k payments/5k tickets + `EXPLAIN ANALYZE`), Suite 18/18 (`expense-concurrency.integration.test.ts` — budget override RBAC, advisory lock monthly/annual, atomic `pay`/`void`/`approve`), `npm run test:redis` (13/13 trên `redis:7-alpine`, `DEF-13`), và real async export worker (`FOR UPDATE SKIP LOCKED`).
-> - **Live & Drill Scripts:** `npm run test:media:live` (13/13 PASS với Cloudinary thật trong `apartment/test`), `npm run test:smtp:live` (`BLOCKED`/`CONFIGURED` khi thiếu SMTP creds), và `backend/scripts/backup/seed-backup-drill.mjs` + `backend/scripts/{backup,restore}/*.sh` (`REQUIRE_NON_EMPTY=true`, xem [BACKUP_RESTORE_RUNBOOK.md](../docs/operations/BACKUP_RESTORE_RUNBOOK.md)).
+> **Trạng thái hiện tại (15 migrations, 53 bảng, 52 sequences, 62 CHECK constraints, 156 mã quyền):**
+> - **Unit tests (33 suites):** `npm test` (gồm `test:client-ip`, `test:redis-policy`, `test:bqt`, `test:owasp`, `test:smtp`, `test:apartments-lifecycle`, ...).
+> - **Integration tests (21 suites PG16 + 1 suite Redis 7):** `npm run test:integration` chạy đủ **21** suite (`2A`–`2U`, gồm Suite 17 reporting perf 5k/10k/5k, Suite 18 expense concurrency, Suite 19 `budget-scope.integration.test.ts` cần `psql` trên host, Suite 20 `finance-concurrency.integration.test.ts`, Suite 21 `ops-reports-hardening.integration.test.ts`); `npm run test:redis` chạy **13/13** test trên `redis:7-alpine`.
+> - **Dataset tests & validation (10 suites + 8 checks):** `npm run test:dataset` và `npm run validate:dataset`.
+> - **Live & Drill Scripts:** `npm run test:media:live` (Cloudinary thật trong `apartment/test`), `npm run test:smtp:live` (`BLOCKED`/`CONFIGURED` khi thiếu SMTP creds), và `backend/scripts/backup/seed-backup-drill.mjs` + `backend/scripts/{backup,restore}/*.sh` (`REQUIRE_NON_EMPTY=true`, xem [BACKUP_RESTORE_RUNBOOK.md](../docs/operations/BACKUP_RESTORE_RUNBOOK.md)).
 > - **CLI Scheduled Jobs (mặc định dry-run):** `npm run job:export-worker`, `npm run job:media-cleanup`, `npm run job:expired-records-cleanup` (gồm cả `ReportExportJob` hết hạn), `npm run job:maintenance`, `npm run job:contract-reminders`. Xem [docs/operations/SCHEDULED_JOBS.md](../docs/operations/SCHEDULED_JOBS.md) và [docs/operations/DEPLOYMENT_RUNBOOK.md](../docs/operations/DEPLOYMENT_RUNBOOK.md).
 
 ---
@@ -171,29 +172,36 @@ Unit tests không yêu cầu kết nối cơ sở dữ liệu thật (chạy ho�
 cd backend
 npm test
 ```
-*Kỳ vọng:* Toàn bộ **18** backend unit suites (gồm Tickets, Feedback, Invoices, Auth, Users, Rooms, Notifications, Media, RBAC, Emergency, Finance, Apartments Lifecycle, Assets, Maintenance, Inventory, Vendors/Contracts, Error Handler, Resource Tracker) đạt PASS 100%.
+*Kỳ vọng:* Toàn bộ **33** backend unit suites trong `backend/package.json` đạt PASS 100%.
 
 ---
 
 ## 8. Chạy Integration Tests (Least-Privilege Runner)
 
-Integration tests **bắt buộc** phải chạy bằng tài khoản `test_app_user`. Safety Guard sẽ từ chối nếu phát hiện tài khoản superuser hoặc sai database:
+Integration tests **bắt buộc** cung cấp đầy đủ **3** biến môi trường (tất cả trỏ tới `127.0.0.1:5432/apartment_test?schema=public`). Safety Guard sẽ từ chối nếu `DATABASE_URL` dùng tài khoản superuser hoặc thiếu `TEST_CLEANUP_DATABASE_URL`:
+- `DATABASE_URL`: role ít quyền `test_app_user` (runtime API/query).
+- `TEST_CLEANUP_DATABASE_URL`: role cô lập `test_cleanup_user` (dọn fixture sau test, không có quyền trên `_prisma_migrations` và `AuditLog`).
+- `MIGRATION_TEST_ADMIN_DATABASE_URL`: role quản trị `test_user` (phục vụ Suite 2S `budget-scope.integration.test.ts` tạo disposable DB để kiểm thử `migration.sql` qua `psql` trên host).
 
 ### Trên Linux / macOS (Bash):
 ```bash
 cd backend
-export DATABASE_URL="postgresql://test_app_user:<YOUR_SECURE_TEST_PASSWORD>@127.0.0.1:5432/apartment_test?schema=public"
+export DATABASE_URL="postgresql://test_app_user:<APP_PASSWORD>@127.0.0.1:5432/apartment_test?schema=public"
+export TEST_CLEANUP_DATABASE_URL="postgresql://test_cleanup_user:<CLEANUP_PASSWORD>@127.0.0.1:5432/apartment_test?schema=public"
+export MIGRATION_TEST_ADMIN_DATABASE_URL="postgresql://test_user:<ADMIN_PASSWORD>@127.0.0.1:5432/apartment_test?schema=public"
 npm run test:integration
 ```
 
 ### Trên Windows (PowerShell):
 ```powershell
 cd backend
-$env:DATABASE_URL = "postgresql://test_app_user:<YOUR_SECURE_TEST_PASSWORD>@127.0.0.1:5432/apartment_test?schema=public"
+$env:DATABASE_URL = "postgresql://test_app_user:<APP_PASSWORD>@127.0.0.1:5432/apartment_test?schema=public"
+$env:TEST_CLEANUP_DATABASE_URL = "postgresql://test_cleanup_user:<CLEANUP_PASSWORD>@127.0.0.1:5432/apartment_test?schema=public"
+$env:MIGRATION_TEST_ADMIN_DATABASE_URL = "postgresql://test_user:<ADMIN_PASSWORD>@127.0.0.1:5432/apartment_test?schema=public"
 npm run test:integration
 ```
 
-*Kỳ vọng:* Toàn bộ các kiểm thử thuộc 8 phân hệ (Auth, Invoices, Tickets, Feedback, Users, Rooms, Notifications, Media Upload) đều đạt PASS 100% trên PostgreSQL 16 thật và ResourceTracker tự động dọn dẹp sạch toàn bộ fixture theo đúng thứ tự phân cấp khóa ngoại (Payments, Invoices, MediaAssets, Tickets, Feedbacks, Notifications, Users, Rooms).
+*Kỳ vọng:* Toàn bộ **21** PostgreSQL 16 integration suites (`2A`–`2U`) đạt PASS 100% và `ResourceTracker` tự động dọn dẹp sạch fixture sau khi chạy. Kiểm thử Redis 7 chạy riêng bằng `REDIS_URL="redis://127.0.0.1:6379" npm run test:redis` (sau khi khởi động `docker-compose.redis-test.yml`).
 
 ---
 

@@ -24,7 +24,7 @@
 > - **Zero-Data-Loss upgrade (`apartment_zdl`):** Phiếu `CLOSED` cũ giữ nguyên, nhận mặc định `BUILDING_MAINTENANCE`/`MEDIUM`, `lastActivityAt` backfill từ `updatedAt`, 71 mã quyền, 6/6 CHECK constraint mới chặn đúng dữ liệu lỗi.
 > - **Verbatim CI Step 11 ACL Assertions:** PASS (**21 bảng**, **20 sequences**, **20 CHECK constraints**, `AuditLog` append-only).
 > - **Suite 10/10 (`emergency.integration.test.ts`):** `41 PASS | 0 FAIL` (gồm `SEC-4.1..4.3`, `TICKET-B01`, `IDOR-P3`, `QUOTE-01..09`, `QUOTE-RACE`, `QUOTE-GATE*`, `HISTORY-01`, `TICKET-CANCEL`, `EMR-INT-01..10`, `PII-TICKET`, `RT-01..06`).
-> - **Web:** `prompt03-tickets-emergency-realtime.test.js` (`9/9 PASS`) xác nhận chỉ duy nhất `realtimeClient.ts` import `socket.io-client`/gọi `io()`.
+> - **Web:** `tickets-emergency-realtime.test.js` (`9/9 PASS`) xác nhận chỉ duy nhất `realtimeClient.ts` import `socket.io-client`/gọi `io()`.
 
 ## 2. Ma Trận Kiểm Thử Theo 8 Actor
 

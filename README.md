@@ -1,6 +1,6 @@
 # Hệ Thống Quản Lý và Vận Hành Chung Cư (Unified Web Portal)
 
-[![CI Pipeline](https://github.com/hoangvit05/He-thong-quan-ly-va-van-hanh-chung-cu/actions/workflows/ci.yml/badge.svg)](https://github.com/hoangvit05/He-thong-quan-ly-va-van-hanh-chung-cu/actions/workflows/ci.yml)
+[![CI Pipeline](https://github.com/He-thong-quan-ly-va-van-hanh-chung-cu/He-thong-quan-ly-va-van-hanh-chung-cu/actions/workflows/ci.yml/badge.svg)](https://github.com/He-thong-quan-ly-va-van-hanh-chung-cu/He-thong-quan-ly-va-van-hanh-chung-cu/actions/workflows/ci.yml)
 
 ---
 
@@ -66,7 +66,7 @@ flowchart LR
 - **Web Frontend (`web/`):** Ứng dụng SPA React + Vite duy nhất phục vụ cả 4 actor (**bao gồm đầy đủ phân hệ Cư dân `RESIDENT` đã chuyển lên Web** tại `web/src/pages/resident-portal/`). Trên nhánh `main` hiện tại chỉ tồn tại ứng dụng Web (`web/`) và Backend (`backend/`), không có ứng dụng Mobile.
 - **Database (PostgreSQL 16 + Prisma):** Lưu trữ dữ liệu nghiệp vụ thật với **53 bảng**, **52 sequences**, **62 ràng buộc `CHECK`**, **13 migrations** và **156 mã quyền RBAC** (hoàn tất Prompt 10/10: Reporting indexes + real async export worker `SKIP LOCKED`, Redis shared store `DEF-13`, OWASP hardening, backup/restore drill, Playwright E2E).
 - **Dataset (`backend/dataset/operational/`):** Bộ công cụ dòng lệnh **tùy chọn** dùng để sinh dữ liệu kiểm thử tổng hợp ban đầu cho Test Database trống; ứng dụng Web và Backend hoạt động bình thường trên dữ liệu rỗng, dữ liệu thủ công hoặc dữ liệu vận hành thực tế mà không phụ thuộc vào Dataset. Ngoài ra `backend/dataset/` còn chứa khung tài liệu tri thức cư dân (`knowledge-base/`) và bộ schema đánh giá RAG (`evaluation/`).
-- **Kiểm thử hiện tại (sau Prompt 10/10 + Final Logic Hardening):** Backend **32** unit suites (`npm test`, incl. `test:client-ip` 14/14, `test:redis-policy` 13/13, `test:bqt` 11/11, `test:owasp` 29/29 & `test:smtp` 9/9), PostgreSQL 16 **18** integration suites (incl. Suite 17/17 reporting perf 5k/10k/5k & Suite 18/18 expense concurrency/over-budget RBAC), Redis 7 (`test:redis` 13/13), Dataset **10** suites, Web **18** test suites, Playwright E2E **11/11** (`e2e/`, 8 actors & 6 viewports), Cloudinary live **13/13**, non-empty Backup/Restore drill PG16 (`332,226` bytes, 16/16 tables non-empty, `Invoice=2350000.00`, `Payment=1750000.00`, `PaymentReversal=250000.00`), SMTP live honestly `BLOCKED`/`CONFIGURED`. Xem [RELEASE_READINESS.md](docs/quality/RELEASE_READINESS.md), [SECURITY_AUDIT.md](docs/security/SECURITY_AUDIT.md), [DEPLOYMENT_RUNBOOK.md](docs/operations/DEPLOYMENT_RUNBOOK.md), [BACKUP_RESTORE_RUNBOOK.md](docs/operations/BACKUP_RESTORE_RUNBOOK.md).
+- **Kiểm thử hiện tại:** Backend **33** unit suites (`npm test`), PostgreSQL 16 **21** integration suites (`npm run test:integration`), Redis 7 **1** suite (`test:redis` 13/13), Dataset **10** suites (`test:dataset`) + **8** checks (`validate:dataset`), Web **20** test suites (`npm test`, 246 tests), Playwright E2E **8** specs (`e2e/`). Xem [RELEASE_READINESS.md](docs/quality/RELEASE_READINESS.md), [SECURITY_AUDIT.md](docs/security/SECURITY_AUDIT.md), [DEPLOYMENT_RUNBOOK.md](docs/operations/DEPLOYMENT_RUNBOOK.md), [BACKUP_RESTORE_RUNBOOK.md](docs/operations/BACKUP_RESTORE_RUNBOOK.md).
 - **Dịch vụ ngoại vi:**
   - **VietQR:** Sinh URL mã QR chuyển khoản động tại `backend/src/common/utils/vietqr.ts`. Production bắt buộc cấu hình tài khoản ngân hàng thật (`BQL_BANK_ID`, `BQL_ACCOUNT_NO`); Non-production hỗ trợ cờ opt-in `ALLOW_DEMO_VIETQR=true` để thử nghiệm.
   - **Cloudinary:** Luồng Direct Signed Upload (`/api/media/signature`, `/api/media/confirm`, `/api/media/access/:publicId`), lưu metadata xác thực vào `MediaAsset`. Yêu cầu cấu hình biến môi trường Cloudinary hợp lệ để hoạt động.
@@ -133,25 +133,25 @@ He-thong-quan-ly-va-van-hanh-chung-cu/
 │   │   │   ├── TechnicianNotificationsPage.tsx # Bảng tin thông báo nội bộ cho Kỹ thuật viên (TECHNICIAN)
 │   │   │   ├── LoginPage.tsx               # Đăng nhập hợp nhất & tự đăng ký tài khoản Cư dân chờ duyệt + login/
 │   │   │   ├── UnauthorizedPage.tsx        # Giao diện từ chối truy cập HTTP 403
-│   │   │   └── resident-portal/            # 5 màn hình Cư dân (Profile, Tickets + tabs, Invoices, Feedback, Notifications)
-│   │   ├── routes/                         # AppRoutes.tsx & RouteGuard.tsx (RequireAuth, RequireRole, RootRedirect)
-│   │   ├── styles/                         # CSS cô lập theo root class cho Technician, Announcements, Feedback Management
+│   │   │   └── resident-portal/            # 9 màn hình Cư dân (Dashboard, Apartment, Documents, Tickets + tabs, Emergency, Invoices, Meters, Feedback, Notifications) + ResidentSettingsModal
+│   │   ├── routes/                         # AppRoutes.tsx & RouteGuard.tsx (RequireAuth, RequirePermission, RequireRole, RootRedirect)
+│   │   ├── index.css                       # Stylesheet toàn cục (Tailwind CSS + Design System tokens)
 │   │   ├── utils/
-│   │   │   ├── auth.ts                     # Session Vault 4 slot, token storage, epoch, evaluateRouteAccess (+ utils/auth/)
+│   │   │   ├── auth.ts                     # Session Vault, token storage, epoch, evaluateRouteAccess (+ utils/auth/)
 │   │   │   ├── portalMode.ts               # Phân giải TEST MODE / REAL MODE theo nguyên tắc Fail-Closed
 │   │   │   ├── money.ts                    # Tiện ích tiền tệ dùng chung (Decimal cents Billing & format VND / remaining amount)
 │   │   │   ├── residentPortal.ts           # Helpers cho các trang Cư dân (re-export tiện ích tiền tệ từ money.ts, trạng thái phòng)
 │   │   │   ├── mediaUpload.ts & media/     # Direct Signed Upload & Signed Media Access
 │   │   │   └── useResidentNotificationSocket.ts # Hook Socket.IO đồng bộ active session & tab visibility
-│   │   ├── App.tsx                         # Root BrowserRouter + AuthProvider + AppRoutes
+│   │   ├── App.tsx                         # Root BrowserRouter + AuthProvider + RealtimeProvider + AppRoutes
 │   │   └── main.tsx
-│   ├── public/                             # favicon.ico & favicon.svg
-│   ├── test/                               # 11 file unit & contract test chạy bằng Node test runner
+│   ├── public/                             # favicon.ico, favicon.svg, icons, manifest.json, sw.js, offline.html
+│   ├── test/                               # 20 file unit & contract test chạy bằng Node test runner
 │   ├── .env.example                        # Mẫu biến môi trường Web chuẩn (REAL MODE)
-│   ├── .env.test.example                   # Mẫu biến môi trường Web TEST MODE (cổng 3001 / API 5001)
+│   ├── .env.test.example                   # Mẫu biến môi trường Web TEST MODE (dùng npx vite --mode test)
 │   ├── index.html                          # Khai báo favicon và root mount
-│   ├── package.json
-│   └── vite.config.ts                      # Tách cổng dev (3001 test / 3000 real) & ép Fail-Closed khi build
+│   ├── package.json                        # Scripts: dev, build, preview, test
+│   └── vite.config.ts                      # Cổng dev 3000, preview 4173 & ép Fail-Closed khi build
 ├── .env.example                            # Mẫu biến môi trường gốc cho Docker Test & Backend
 ├── demo.md                                 # Hướng dẫn cài đặt, khởi chạy TEST/REAL MODE & kịch bản demo
 └── docker-compose.test.yml                 # Container PostgreSQL 16 kiểm thử cô lập
@@ -211,7 +211,7 @@ Hệ thống phân quyền thực tế trên cả Frontend (`RouteGuard.tsx`, `m
 ### Kiến trúc mô-đun (Modularization & Separation of Concerns)
 
 - **Backend (`backend/src/modules/`)**: Các controller/route lớn (`auth`, `users`, `tickets`, `invoices`, `feedback`) được tách thành thin router/controller điều phối middleware & validation và tầng `handlers/` chuyên trách nghiệp vụ đọc/ghi; riêng `media` tách `media.service.ts` (barrel) thành tầng `services/` (`media-intent.service.ts`, `media-permission.service.ts`, `media-upload.service.ts`).
-- **Web Frontend (`web/src/`)**: Lớp xác thực & phân quyền tách `utils/auth.ts` cùng `utils/auth/` (`types.ts`, `rbac.ts`, `axiosHelpers.ts`); các trang có nhiều khối UI/nghiệp vụ (`ResidentsPage`, `BillingManagerPage`, `TicketDispatchPage`, `TechnicianTasksPage`, `DashboardPage`, `AdminAccountsPage`, `LoginPage`) tách sub-components hiển thị và form/modal vào thư mục con tương ứng, giữ nguyên state container ở trang chính.
+- **Web Frontend (`web/src/`)**: Lớp xác thực & phân quyền tách `utils/auth.ts` cùng `utils/auth/` (`types.ts`, `rbac.ts`, `axiosHelpers.ts`); tiện ích tiền tệ dùng chung đặt tại `utils/money.ts`; các trang có nhiều khối UI/nghiệp vụ (`ResidentsPage`, `BillingManagerPage`, `TicketDispatchPage`, `TechnicianTasksPage`, `DashboardPage`, `LoginPage`, cùng `pages/admin/` gồm `AdminStaffPage`, `AdminStaffPermissionsPage`, `AdminAuditLogsPage`, `AdminSettingsPage`) tách sub-components hiển thị và form/modal vào thư mục con tương ứng, giữ nguyên state container ở trang chính.
 
 Ứng dụng Web (`web/`) sử dụng kiến trúc Single-Page Application hợp nhất trong [web/src/App.tsx](web/src/App.tsx):
 
@@ -234,9 +234,12 @@ BrowserRouter
 | :--- | :--- | :--- | :--- |
 | `/login` | `LoginPage` | Công khai | Đăng nhập chuẩn (`REAL MODE`) hoặc đăng nhập theo từng slot (`TEST MODE`) |
 | `/unauthorized` | `UnauthorizedPage` | Công khai / Đã login | Hiển thị lỗi HTTP `403`, nút quay lại trang làm việc của role hiện tại hoặc thoát slot |
-| `/` | `RootRedirect` | Đã xác thực | Chuyển hướng về trang mặc định theo role (`/admin/accounts`, `/dashboard`, `/technician/tasks`, `/resident/profile`) |
-| `/dashboard` | `DashboardPage` | `ADMIN`, `BQL` | Dashboard IT Admin (`ADMIN`) hoặc tổng quan KPI vận hành (`BQL`) |
-| `/admin/accounts` | `AdminAccountsPage` | `ADMIN` | Quản trị, sửa, đặt lại mật khẩu & khóa/mở tài khoản |
+| `/` | `RootRedirect` | Đã xác thực | Chuyển hướng về trang mặc định theo vai trò / phòng ban (`/dashboard`, `/technician/tasks`, `/billing`, `/emergency`, `/notifications`, `/resident/dashboard`) |
+| `/dashboard` | `DashboardPage` | `ADMIN`, `STAFF` *(RECEPTION/OPERATIONS)* | Dashboard IT Admin (`ADMIN`) hoặc tổng quan KPI vận hành |
+| `/admin/staff` *(redirect từ `/admin/accounts`)* | `AdminStaffPage` | `ADMIN` | Quản trị, tạo/sửa, phân phòng ban, đặt lại mật khẩu & khóa/mở tài khoản nhân sự |
+| `/admin/staff/permissions` | `AdminStaffPermissionsPage` | `ADMIN` | Quản lý quyền chi tiết & ghi đè quyền cá nhân (RBAC) |
+| `/admin/audit-logs` | `AdminAuditLogsPage` | `ADMIN` | Nhật ký kiểm toán bất biến |
+| `/admin/settings` | `AdminSettingsPage` | `ADMIN` | Cấu hình tòa nhà (`BuildingConfig`) |
 | `/residents` | `ResidentsPage` | `BQL` | Quản lý căn hộ, tạo/duyệt/thu hồi & gán/gỡ phòng cư dân |
 | `/tickets/dispatch` *(alias `/ticket-dispatch`)* | `TicketDispatchPage` | `BQL` | Điều phối sự cố & cảnh báo trùng 24 giờ |
 | `/billing` | `BillingManagerPage` | `BQL` | Lập hóa đơn, xem VietQR, đối soát thanh toán |
@@ -245,7 +248,11 @@ BrowserRouter
 | `/technician/tasks` *(alias `/technician-tasks`)* | `TechnicianTasksPage` | `TECHNICIAN` | Nhận việc, kê khai vật tư, báo hoàn thành |
 | `/technician/notifications` | `TechnicianNotificationsPage` | `TECHNICIAN` | Bảng tin thông báo toàn tòa cho Kỹ thuật viên |
 | `/account` | `AccountSecurityPage` | `ADMIN`, `BQL`, `TECHNICIAN` | Cập nhật liên hệ & đổi mật khẩu tài khoản nhân sự |
-| `/resident/profile` | `ResidentProfilePage` | `RESIDENT` | Hồ sơ cá nhân, cập nhật liên hệ, thông tin phòng, đổi mật khẩu |
+| `/resident/dashboard` *(redirect từ `/resident/profile`)* | `ResidentDashboardPage` | `RESIDENT` | Tổng quan căn hộ, hóa đơn & thông báo của cư dân |
+| `/resident/apartment` | `ResidentApartmentPage` | `RESIDENT` | Thông tin căn hộ, thành viên hộ gia đình & phương tiện |
+| `/resident/documents` | `ResidentDocumentsPage` | `RESIDENT` | Tài liệu & quy chế tòa nhà dành cho cư dân |
+| `/resident/emergency` | `ResidentEmergencyPage` | `RESIDENT` | Gửi cảnh báo khẩn cấp SOS & Báo cháy |
+| `/resident/meters` | `ResidentMetersPage` | `RESIDENT` | Theo dõi chỉ số điện/nước căn hộ |
 | `/resident/tickets` | `ResidentTicketsPage` | `RESIDENT` | Tạo phiếu, theo dõi/hủy phiếu, nghiệm thu 1–5 sao hoặc yêu cầu sửa lại |
 | `/resident/invoices` | `ResidentInvoicesPage` | `RESIDENT` | Xem hóa đơn, VietQR và lịch sử thanh toán |
 | `/resident/feedback` | `ResidentFeedbackPage` | `RESIDENT` | Gửi góp ý & theo dõi phản hồi của BQL |
@@ -266,7 +273,7 @@ BrowserRouter
 `TEST MODE` được thiết kế để kiểm thử nghiệp vụ liên thông cả 4 actor trên **dữ liệu và JWT thật từ Backend Test** kết nối tới **PostgreSQL Test Database (`apartment_test`)**.
 
 - **Cổng và dịch vụ tách biệt:**
-  - Web Test: `http://localhost:3001` (`npm run dev:test`, dùng `VITE_PORTAL_MODE=test` và `VITE_API_URL=http://localhost:5001`).
+  - Web Dev: `http://localhost:3000` (`cd web && npm run dev`; khi cần chạy Vite mode test dùng `npx vite --mode test` với `web/.env.test` chứa `VITE_PORTAL_MODE=test`).
   - Backend Test: `http://localhost:5001` (chạy từ source Backend chuẩn với `PORT=5001`, **`NODE_ENV=development`**, `JWT_SECRET` riêng, `CORS_ALLOWED_ORIGINS="http://localhost:3001,http://127.0.0.1:3001"`).
   - Database Test: PostgreSQL 16 `apartment_test` qua Docker container cô lập (`docker-compose.test.yml`), kết nối bằng tài khoản ít quyền `test_app_user`.
 - **Session Vault 4 khe (`unified_test_session_vault_v1`):**
@@ -400,13 +407,13 @@ npx ts-node src/main.ts
 ```
 *(Hoặc `npm run dev` dùng `nodemon src/main.ts` nếu chạy với file `backend/.env` cục bộ đã cấu hình cho Test. Kiểm tra máy chủ mở cổng và kết nối DB tại `http://localhost:5001/health` và `http://localhost:5001/ready`.)*
 
-#### G. Cấu hình và khởi chạy Web Test (cổng `3001`)
-Sao chép [web/.env.test.example](web/.env.test.example) thành `web/.env.test` (kiểm tra chứa `VITE_PORTAL_MODE=test` và `VITE_API_URL=http://localhost:5001`), sau đó chạy:
+#### G. Cấu hình và khởi chạy Web Test
+Sao chép [web/.env.test.example](web/.env.test.example) thành `web/.env.test` (cấu hình `VITE_PORTAL_MODE=test` và `VITE_API_URL=http://localhost:5001`), sau đó chạy (`web/package.json` không có script `dev:test`):
 ```bash
 cd web
-npm run dev:test
+npx vite --mode test
 ```
-Truy cập Unified Web Portal ở chế độ kiểm thử tại `http://localhost:3001`.
+Truy cập Unified Web Portal ở chế độ kiểm thử theo cổng cấu hình trong [web/vite.config.ts](web/vite.config.ts) (`3000`).
 
 #### H. Đăng nhập từng Actor trong Session Vault
 1. Trên `Header`, lần lượt nhấn 4 nút `ADMIN`, `BQL`, `TECHNICIAN`, `RESIDENT`.
@@ -426,7 +433,7 @@ npx ts-node dataset/operational/seed/index.ts
 
 ### Khởi chạy phát triển chuẩn (REAL MODE local dev, cổng `3000` / `5000`)
 - Backend: Cấu hình `backend/.env` từ [backend/.env.example](backend/.env.example) (`PORT=5000`, `CORS_ALLOWED_ORIGINS="http://localhost:3000,http://127.0.0.1:3000"`) → `cd backend && npm run dev`.
-- Web: Cấu hình `web/.env` từ [web/.env.example](web/.env.example) (`VITE_PORTAL_MODE=real`, `VITE_API_URL=http://localhost:5000`) → `cd web && npm run dev:real`.
+- Web: Cấu hình `web/.env` từ [web/.env.example](web/.env.example) (`VITE_PORTAL_MODE=real`, `VITE_API_URL=http://localhost:5000`) → `cd web && npm run dev`.
 
 ---
 
@@ -473,12 +480,14 @@ Lược đồ hiện tại gồm **9 models** và **5 enums** (`Role`, `TicketSt
 | Phạm vi | Thư mục chạy | Lệnh thực tế | Mục đích |
 | :--- | :--- | :--- | :--- |
 | **Web TypeScript** | `web/` | `npx tsc --noEmit` | Kiểm tra kiểu toàn bộ mã nguồn Web |
-| **Web Unit & Contract Tests** | `web/` | `npm test` | Chạy tuần tự 11 bộ test (`auth-rbac`, `room-validation`, `technician-tasks`, `announcements-feedback`, `design-system-dashboard`, `duc-modules-verification`, `media-upload`, `api-pagination`, `prompt03-hardening`, `resident-portal`, `portal-stabilization`) |
+| **Web Unit & Contract Tests** | `web/` | `npm test` | Chạy tuần tự **20** bộ test (`auth-rbac`, `room-validation`, `technician-tasks`, `announcements-feedback`, `design-system-dashboard`, `bql-core-modules`, `media-upload`, `api-pagination`, `web-security-contracts`, `resident-portal`, `portal-stabilization`, `tickets-emergency-realtime`, `billing-finance`, `apartments-lifecycle`, `assets-maintenance-contracts`, `shifts-checklists-security`, `notifications-realtime-media`, `reports-bqt-design-pwa`, `dashboards-responsive`, `money`) |
 | **Web Production Build** | `web/` | `npm run build` | Biên dịch `tsc && vite build` kèm khóa Fail-Closed `REAL MODE` |
-| **Backend Unit Tests** | `backend/` | `npm test` | Chạy 10 bộ unit test mô phỏng cho toàn bộ modules & middleware |
+| **Backend Unit Tests** | `backend/` | `npm test` | Chạy **33** bộ unit test mô phỏng cho toàn bộ modules, jobs & middleware |
 | **Backend TypeScript / Build** | `backend/` | `npx tsc --noEmit` / `npm run build` | Kiểm tra kiểu và biên dịch Backend |
-| **Backend Integration Tests** | `backend/` | `npm run test:integration` | Kiểm thử tích hợp với PostgreSQL `apartment_test` qua user ít quyền `test_app_user` |
-| **Dataset Tests & Validation** | `backend/` | `npm run test:dataset` / `npm run validate:dataset` | Chạy 8 suites M3–M10 và kiểm định in-memory |
+| **Backend Integration Tests** | `backend/` | `npm run test:integration` | Chạy **21** suites tích hợp trên PostgreSQL 16 `apartment_test` (cần 3 biến: `DATABASE_URL`, `TEST_CLEANUP_DATABASE_URL`, `MIGRATION_TEST_ADMIN_DATABASE_URL`) |
+| **Redis Shared Store Tests** | `backend/` | `npm run test:redis` | Chạy **1** suite (**13** tests) trên Redis 7 (`REDIS_URL`) |
+| **Dataset Tests & Validation** | `backend/` | `npm run test:dataset` / `npm run validate:dataset` | Chạy **10** suites và **8** kiểm định in-memory |
+| **E2E Discovery & Suite** | `e2e/` | `npm run test:e2e:list` / `npm run test:e2e` | Liệt kê / chạy **8** Playwright spec files (`01`..`08`) |
 
 ### Tóm tắt kết quả đã xác minh
 

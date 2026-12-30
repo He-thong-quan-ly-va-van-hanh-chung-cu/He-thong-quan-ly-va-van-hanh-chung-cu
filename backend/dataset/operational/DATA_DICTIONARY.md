@@ -202,7 +202,7 @@ Từ Prompt 6/10, `schema.prisma` có tổng cộng **42 bảng** (41 sequences,
 ---
 
 ## 12. THỰC THỂ NGHIỆP VỤ PROMPT 7 (OPERATIONS P7 GENERATOR ĐỘC LẬP)
-Từ Prompt 7/10, `schema.prisma` có tổng cộng **50 bảng** (49 sequences, 55 CHECK constraints, 150 mã quyền). Generator `seed/generators/operations-p7.generator.ts` sinh dữ liệu đơn định không PII cho 8 model mới (tuyệt đối không chứa SĐT thật, CCCD/hộ chiếu, ca chồng nhau, nhân viên inactive, phòng archived hay SecurityLog thiếu actor):
+Từ Prompt 7/10, `schema.prisma` có tổng cộng **50 bảng** (49 sequences, 55 CHECK constraints, 150 mã quyền). Generator `seed/generators/shifts-security.generator.ts` sinh dữ liệu đơn định không PII cho 8 model mới (tuyệt đối không chứa SĐT thật, CCCD/hộ chiếu, ca chồng nhau, nhân viên inactive, phòng archived hay SecurityLog thiếu actor):
 
 | Thực thể | Ràng buộc cốt lõi / CHECK constraint | Quy tắc Dataset (P7 Generator) |
 | :--- | :--- | :--- |
