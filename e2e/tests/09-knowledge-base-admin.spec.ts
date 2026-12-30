@@ -10,6 +10,7 @@ test.describe('E2E-09: AI Knowledge Management Admin Console (KM-ADMIN-01)', () 
     const expCode = `E2E-EXP-${tag.slice(-6)}`;
 
     const adminTok = (await loginViaApi(request, 'e2e_admin')).token;
+    const recepTok = (await loginViaApi(request, 'e2e_reception')).token;
     const opsTok = (await loginViaApi(request, 'e2e_operations')).token;
     const techTok = (await loginViaApi(request, 'e2e_tech')).token;
     const resTok = (await loginViaApi(request, 'e2e_resident')).token;
@@ -59,21 +60,21 @@ test.describe('E2E-09: AI Knowledge Management Admin Console (KM-ADMIN-01)', () 
     }
     expect((await apiCall(request, 'POST', `/api/documents/${docId}/approve`, techTok)).status).toBe(403);
 
-    // Maker-Checker: ADMIN self-approve blocked (403 MAKER_CHECKER_VIOLATION)
+    // Maker-Checker: RECEPTION (holds manage + review + publish) self-approve blocked (403 MAKER_CHECKER_VIOLATION)
     const ownCode = `E2E-MC-${tag.slice(-6)}`;
-    const ownDraft = await apiCall(request, 'POST', '/api/documents', adminTok, {
+    const ownDraft = await apiCall(request, 'POST', '/api/documents', recepTok, {
       title: `Tài liệu tự duyệt ${tag}`,
       documentCode: ownCode,
       category: 'REGULATIONS',
       visibility: 'RESIDENTS',
       sourceAuthority: 'Ban Quản Lý Tòa Nhà',
       sourceReference: `MC-${tag.slice(-6)}`,
-      content: 'Kiểm thử Maker-Checker không bypass ADMIN.',
+      content: 'Kiểm thử Maker-Checker không cho tự phê duyệt.',
     });
     expect(ownDraft.status).toBe(201);
     const ownId = ownDraft.body.data.id;
-    expect((await apiCall(request, 'POST', `/api/documents/${ownId}/submit-review`, adminTok)).status).toBe(200);
-    const selfApprove = await apiCall(request, 'POST', `/api/documents/${ownId}/approve`, adminTok);
+    expect((await apiCall(request, 'POST', `/api/documents/${ownId}/submit-review`, recepTok)).status).toBe(200);
+    const selfApprove = await apiCall(request, 'POST', `/api/documents/${ownId}/approve`, recepTok);
     expect(selfApprove.status).toBe(403);
     expect(selfApprove.body?.code).toBe('MAKER_CHECKER_VIOLATION');
 

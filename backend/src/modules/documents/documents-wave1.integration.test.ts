@@ -541,39 +541,74 @@ export async function runDocumentsWave1IntegrationTests(
     });
     assert(opsSelfApprove.statusCode === 403, 'KM-RBAC-3: OPERATIONS blocked from approve (403)');
 
-    // ADMIN self-approval test (NO bypass allowed even for ADMIN!)
-    const adminOwnCode = `KM-ADM-${CODE_TAG}`;
-    const adminOwnDraft = await callApi({
+    // Maker-Checker test 1: RECEPTION (holds manage + review + publish) cannot self-approve
+    const recepOwnCode = `KM-REC-${CODE_TAG}`;
+    const recepOwnDraft = await callApi({
       method: 'POST',
       path: '/documents',
-      token: admin.token,
+      token: recep.token,
       body: {
-        title: `Tài liệu tự duyệt ADMIN ${RUN}`,
-        documentCode: adminOwnCode,
+        title: `Tài liệu tự duyệt RECEPTION ${RUN}`,
+        documentCode: recepOwnCode,
         category: 'REGULATIONS',
         visibility: 'RESIDENTS',
         sourceAuthority: 'Ban Quản Lý Tòa Nhà',
-        sourceReference: `ADM-${CODE_TAG}`,
-        content: 'ADMIN không được tự phê duyệt tài liệu của chính mình.',
+        sourceReference: `REC-${CODE_TAG}`,
+        content: 'Nhân viên lễ tân không được tự phê duyệt tài liệu của chính mình.',
       },
     });
-    const adminOwnId = adminOwnDraft.body?.data?.id;
-    if (adminOwnId) tracker.trackBuildingDocument(adminOwnId);
-    await callApi({ method: 'POST', path: `/documents/${adminOwnId}/submit-review`, token: admin.token });
-    const adminOwnNotifs = await prisma.notification.findMany({
-      where: { entityType: 'BuildingDocument', entityId: String(adminOwnId) },
+    const recepOwnId = recepOwnDraft.body?.data?.id;
+    if (recepOwnId) tracker.trackBuildingDocument(recepOwnId);
+    const recepOwnSubmit = await callApi({
+      method: 'POST',
+      path: `/documents/${recepOwnId}/submit-review`,
+      token: recep.token,
+    });
+    const recepOwnNotifs = await prisma.notification.findMany({
+      where: { entityType: 'BuildingDocument', entityId: String(recepOwnId) },
       select: { id: true },
     });
-    for (const n of adminOwnNotifs) tracker.trackNotification(n.id);
+    for (const n of recepOwnNotifs) tracker.trackNotification(n.id);
+
+    const recepSelfApprove = await callApi({
+      method: 'POST',
+      path: `/documents/${recepOwnId}/approve`,
+      token: recep.token,
+    });
+    assert(
+      recepOwnDraft.statusCode === 201 &&
+        recepOwnSubmit.statusCode === 200 &&
+        recepSelfApprove.statusCode === 403 &&
+        recepSelfApprove.body?.code === 'MAKER_CHECKER_VIOLATION',
+      'KM-MC-1: Strict Maker-Checker blocks RECEPTION self-approval with 403 MAKER_CHECKER_VIOLATION'
+    );
+
+    // Maker-Checker test 2: ADMIN (no documents.manage, holds review + publish) has NO self-approval bypass
+    const adminOwnDoc = await prisma.buildingDocument.create({
+      data: {
+        title: `Tài liệu tự duyệt ADMIN ${RUN}`,
+        documentCode: `KM-ADM-${CODE_TAG}`,
+        category: DocumentCategory.REGULATIONS,
+        visibility: DocumentVisibility.RESIDENTS,
+        status: DocumentStatus.PENDING_REVIEW,
+        sourceAuthority: 'Ban Quản Lý Tòa Nhà',
+        sourceReference: `ADM-${CODE_TAG}`,
+        content: 'ADMIN không được tự phê duyệt tài liệu của chính mình.',
+        createdById: admin.user.id,
+        submittedById: admin.user.id,
+        submittedAt: new Date(),
+      },
+    });
+    tracker.trackBuildingDocument(adminOwnDoc.id);
 
     const adminSelfApprove = await callApi({
       method: 'POST',
-      path: `/documents/${adminOwnId}/approve`,
+      path: `/documents/${adminOwnDoc.id}/approve`,
       token: admin.token,
     });
     assert(
       adminSelfApprove.statusCode === 403 && adminSelfApprove.body?.code === 'MAKER_CHECKER_VIOLATION',
-      'KM-MC-1: Strict Maker-Checker blocks ADMIN self-approval with 403 MAKER_CHECKER_VIOLATION'
+      'KM-MC-2: Strict Maker-Checker blocks ADMIN self-approval with 403 MAKER_CHECKER_VIOLATION (no bypass)'
     );
 
     // request-changes -> DRAFT -> re-submit -> reject (reason required) -> edit resets to DRAFT -> re-submit -> approve
