@@ -623,10 +623,11 @@
       "effectiveFrom": "2025-07-01",
       "amends": "SRC-LAW-HOUSING-27-2023",
       "officialSourceUrl": "https://vanban.chinhphu.vn/?pageid=27160&docid=214594&classid=1&orggroupid=1",
+      "officialCongBaoUrl": "https://congbao.chinhphu.vn/van-ban/luat-so-84-2025-qh15-45518.htm",
       "downloadedSourceId": null,
-      "amendmentScopeSummary": "Được liệt kê trong chuỗi sửa đổi tại Điều 128 khoản 2 Luật 56/2026/QH16. Bản PDF gốc trên vanban.chinhphu.vn là bản scan (0 ký tự text layer ở cả 37 trang); chưa trích xuất nguyên văn điều khoản sửa Luật Nhà ở.",
-      "residentImpact": "REVIEW_REQUIRED_SCAN_NOT_EXTRACTED",
-      "verificationStatus": "METADATA_VERIFIED_CLAUSE_PENDING_REVIEW",
+      "amendmentScopeSummary": "Điểm p khoản 1 Điều 62 (bản Word Công báo Số 953+954): Bãi bỏ cụm từ 'thanh tra,' tại khoản 15 Điều 191 (Trách nhiệm của Bộ Xây dựng) và bãi bỏ Điều 192 (Thanh tra nhà ở) của Luật Nhà ở số 27/2023/QH15. Chỉ liên quan tổ chức thanh tra chuyên ngành, không thay đổi quy định vận hành nhà chung cư của cư dân.",
+      "residentImpact": "OUT_OF_RESIDENT_SCOPE_NO_CHUNK_NEEDED",
+      "verificationStatus": "VERIFIED_FROM_PRIMARY_DOC",
       "reviewStatus": "PENDING_REVIEW"
     },
     {
@@ -638,10 +639,11 @@
       "effectiveFrom": "2025-07-01",
       "amends": "SRC-LAW-HOUSING-27-2023",
       "officialSourceUrl": "https://vanban.chinhphu.vn/?pageid=27160&docid=214558",
+      "officialCongBaoUrl": "https://congbao.chinhphu.vn/van-ban/luat-so-90-2025-qh15-45389.htm",
       "downloadedSourceId": null,
-      "amendmentScopeSummary": "Được liệt kê trong chuỗi sửa đổi tại Điều 128 khoản 2 Luật 56/2026/QH16. Bản PDF gốc trên vanban.chinhphu.vn là bản scan (0 ký tự text layer ở cả 60 trang); chưa trích xuất nguyên văn điều khoản sửa Luật Nhà ở.",
-      "residentImpact": "REVIEW_REQUIRED_SCAN_NOT_EXTRACTED",
-      "verificationStatus": "METADATA_VERIFIED_CLAUSE_PENDING_REVIEW",
+      "amendmentScopeSummary": "Khoản 2 Điều 9 (Điều khoản thi hành, bản Word Công báo Số 907+908): Bãi bỏ điểm b khoản 3 Điều 33 (Yêu cầu đối với dự án đầu tư xây dựng nhà ở) của Luật Nhà ở số 27/2023/QH15. Chỉ liên quan điều kiện dự án đầu tư xây dựng nhà ở của chủ đầu tư, không tác động quy định vận hành nhà chung cư của cư dân.",
+      "residentImpact": "OUT_OF_RESIDENT_SCOPE_NO_CHUNK_NEEDED",
+      "verificationStatus": "VERIFIED_FROM_PRIMARY_DOC",
       "reviewStatus": "PENDING_REVIEW"
     },
     {
@@ -684,9 +686,9 @@
       "amends": "SRC-LAW-HOUSING-27-2023",
       "officialSourceUrl": "https://congbao.chinhphu.vn/van-ban/luat-so-142-2025-qh15-468702.htm",
       "downloadedSourceId": null,
-      "amendmentScopeSummary": "Được liệt kê trong chuỗi sửa đổi tại Điều 128 khoản 2 Luật 56/2026/QH16. Đã quét toàn văn file DOCX Công báo (920 đoạn văn, 137447 ký tự) nhưng có 0 kết quả khớp literal '27/2023'/'Nhà ở'/'chung cư'; cần đối chiếu lại bản PDF ký số để xác minh điều khoản dẫn chiếu.",
-      "residentImpact": "REVIEW_REQUIRED_VERIFY_IN_PDF",
-      "verificationStatus": "METADATA_VERIFIED_CLAUSE_PENDING_REVIEW",
+      "amendmentScopeSummary": "Khoản 5 Điều 86 (bản DOCX Công báo): Thay thế hàng loạt cụm từ 'áp dụng Luật Phá sản' → 'áp dụng Luật Phục hồi, phá sản', 'pháp luật về phá sản' → 'pháp luật về phục hồi, phá sản', 'Tòa Phá sản' → 'Tòa Phục hồi, phá sản', 'vụ việc phá sản' → 'vụ việc phục hồi, phá sản' tại toàn bộ luật, nghị quyết của Quốc hội ban hành trước ngày 01/03/2026 (nên không xuất hiện cụm chữ 'Luật Nhà ở' trực tiếp). Chỉ thay thế thuật ngữ phá sản, không tác động vận hành nhà chung cư của cư dân.",
+      "residentImpact": "OUT_OF_RESIDENT_SCOPE_NO_CHUNK_NEEDED",
+      "verificationStatus": "VERIFIED_FROM_PRIMARY_DOCX",
       "reviewStatus": "PENDING_REVIEW"
     }
   ],

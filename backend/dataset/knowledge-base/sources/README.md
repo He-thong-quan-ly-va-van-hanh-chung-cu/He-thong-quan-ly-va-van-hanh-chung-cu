@@ -9,7 +9,7 @@ Thư mục này lưu trữ các tệp gốc tải từ cổng thông tin pháp l
 ## 1. Quy mô hiện tại (tính đến `2026-12-30`)
 
 - **9 nguồn văn bản gốc** (**17 tệp**: 13 PDF + 2 DOCX + 2 DOC, `62,557,877` bytes).
-- **7 văn bản sửa đổi Luật Nhà ở `27/2023/QH15`** được theo dõi trong `amendingLawReferences[]` (theo Điều 128 khoản 2 Luật `56/2026/QH16`).
+- **7 văn bản sửa đổi Luật Nhà ở `27/2023/QH15`** được theo dõi trong `amendingLawReferences[]` (theo Điều 128 khoản 2 Luật `56/2026/QH16`). Toàn bộ 7/7 văn bản đã được đối chiếu điều khoản gốc từ bản PDF/DOC/DOCX chính thức (`43/2024/QH15` đổi ngày hiệu lực; 6 văn bản còn lại được xác nhận nằm ngoài phạm vi vận hành nhà chung cư của cư dân, tất cả vẫn giữ `reviewStatus = "PENDING_REVIEW"`).
 - **1 văn bản địa phương** (`QĐ 33/2025/QĐ-UBND` Hà Nội) giữ tại `excludedOrUnavailableSources` (`HTTP 403` từ `vbpl.vn` + chưa xác minh địa bàn tòa nhà).
 - **10 mục thiếu nội bộ** (`9` `MISSING_BUILDING_SOURCE` + `1` `app-guide` `UNVERIFIED_NOT_AUTHORED_YET`).
 

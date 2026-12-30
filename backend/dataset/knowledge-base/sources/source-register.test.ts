@@ -155,8 +155,14 @@ assert(
 
 const amendRefs = reg.amendingLawReferences || [];
 assert(
-  amendRefs.length === 7 && amendRefs.every((r: any) => r.reviewStatus === 'PENDING_REVIEW' && /^https:\/\/[^/]*\.(?:gov\.vn|chinhphu\.vn)\//i.test(r.officialSourceUrl)),
-  'SR-13: All 7 amendingLawReferences are PENDING_REVIEW with official *.gov.vn/*.chinhphu.vn URLs'
+  amendRefs.length === 7 &&
+    amendRefs.every(
+      (r: any) =>
+        r.reviewStatus === 'PENDING_REVIEW' &&
+        /^https:\/\/[^/]*\.(?:gov\.vn|chinhphu\.vn)\//i.test(r.officialSourceUrl) &&
+        /^VERIFIED_FROM_PRIMARY_(PDF|DOC|DOCX)$/.test(String(r.verificationStatus || ''))
+    ),
+  'SR-13: All 7 amendingLawReferences are PENDING_REVIEW, use official *.gov.vn/*.chinhphu.vn URLs, and are verified from primary PDF/DOC/DOCX'
 );
 
 console.log(`\n📊 SOURCE REGISTER VALIDATION: ${passed} ĐẠT | ${failed} THẤT BẠI\n`);
