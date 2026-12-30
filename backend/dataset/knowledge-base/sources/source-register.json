@@ -1,0 +1,350 @@
+{
+  "schemaVersion": "1.0.0",
+  "updatedAt": "2026-12-30T13:58:01Z",
+  "corpusStatus": "INCOMPLETE_MISSING_BUILDING_SOURCES",
+  "approvedSourceCount": 0,
+  "summary": {
+    "checkedOfficialUrls": 8,
+    "downloadedSourceCount": 7,
+    "downloadedFileCount": 10,
+    "totalDownloadedBytes": 33561013,
+    "verifiedOriginCount": 7,
+    "pendingReviewCount": 7,
+    "unavailableOrExcludedCount": 1,
+    "likelyScannedPdfFiles": 2,
+    "exceedsWave1Max100PagesFiles": 2
+  },
+  "governancePolicy": {
+    "defaultReviewStatus": "PENDING_REVIEW",
+    "autoApproveAllowed": false,
+    "buildingConfigAddressStatus": "UNCONFIGURED_NULL",
+    "notes": "Mọi tài liệu pháp luật tải về chỉ phục vụ đối chiếu và chuẩn bị Knowledge Corpus; tuyệt đối không tự động sử dụng để trả lời cư dân trước khi có phê duyệt chính thức và nạp vào PostgreSQL BuildingDocument (PUBLISHED, RESIDENTS, != INTERNAL_SOP, còn hiệu lực UTC)."
+  },
+  "sources": [
+    {
+      "sourceId": "SRC-LAW-HOUSING-27-2023",
+      "title": "Luật Nhà ở số 27/2023/QH15",
+      "documentNumber": "27/2023/QH15",
+      "issuingAuthority": "Quốc hội",
+      "issuedAt": "2023-11-27",
+      "effectiveFrom": "2024-08-01",
+      "effectiveTo": null,
+      "legalStatus": "IN_FORCE_AMENDED",
+      "jurisdiction": "NATIONAL",
+      "category": "regulations",
+      "officialSourceUrl": "https://vanban.chinhphu.vn/?classid=1&docid=209627&pageid=27160",
+      "downloadedAt": "2026-12-30T13:58:01Z",
+      "localFilePath": "backend/dataset/knowledge-base/sources/raw/luat-27-2023-qh15-part1.pdf",
+      "sha256": "c647b16e5570e74ade61f6fc23128f8d878a81d979753f95160579cb5a3fb907",
+      "files": [
+        {
+          "part": 1,
+          "fileName": "luat-27-2023-qh15-part1.pdf",
+          "localFilePath": "backend/dataset/knowledge-base/sources/raw/luat-27-2023-qh15-part1.pdf",
+          "downloadUrl": "https://datafiles.chinhphu.vn/cpp/files/vbpq/2024/01/luat27.pdf",
+          "bytes": 1369519,
+          "sha256": "c647b16e5570e74ade61f6fc23128f8d878a81d979753f95160579cb5a3fb907",
+          "pageCount": 94,
+          "pdfInspection": "TEXT_EXTRACTABLE_NEEDS_FULL_CHECK",
+          "notes": "Cần lưu ý chuẩn hóa khoảng trắng giữa dấu tiếng Việt khi trích xuất text layer từ bản Công báo."
+        },
+        {
+          "part": 2,
+          "fileName": "luat-27-2023-qh15-part2.pdf",
+          "localFilePath": "backend/dataset/knowledge-base/sources/raw/luat-27-2023-qh15-part2.pdf",
+          "downloadUrl": "https://datafiles.chinhphu.vn/cpp/files/vbpq/2024/01/luat27_tiep.pdf",
+          "bytes": 770141,
+          "sha256": "04e0f3730aa2e1f3fc9c5e7e0c40485a88e5fac18b3a00b9b89e923591f520eb",
+          "pageCount": 61,
+          "pdfInspection": "TEXT_EXTRACTABLE_NEEDS_FULL_CHECK",
+          "notes": "Phần tiếp theo (Công báo Số 39 + 40/Ngày 08-01-2024). Tổng cộng 155 trang qua 2 tệp."
+        }
+      ],
+      "applicabilityNotes": "Áp dụng toàn quốc. Ngày hiệu lực ghi trên trang gốc là 01-01-2025, đã được đẩy sớm lên 01-08-2024 và sửa đổi/bổ sung bởi Luật 43/2024/QH15 (SRC-LAW-AMEND-43-2024). Cần đối chiếu thêm các văn bản sửa đổi/hợp nhất mới hơn nếu có trước khi phê duyệt nội dung trả lời cư dân.",
+      "reviewStatus": "PENDING_REVIEW"
+    },
+    {
+      "sourceId": "SRC-LAW-AMEND-43-2024",
+      "title": "Luật sửa đổi, bổ sung một số điều của Luật Đất đai số 31/2024/QH15, Luật Nhà ở số 27/2023/QH15, Luật Kinh doanh bất động sản số 29/2023/QH15 và Luật Các tổ chức tín dụng số 32/2024/QH15",
+      "documentNumber": "43/2024/QH15",
+      "issuingAuthority": "Quốc hội",
+      "issuedAt": "2024-06-29",
+      "effectiveFrom": "2024-08-01",
+      "effectiveTo": null,
+      "legalStatus": "REVIEW_REQUIRED",
+      "jurisdiction": "NATIONAL",
+      "category": "regulations",
+      "officialSourceUrl": "https://vanban.chinhphu.vn/?classid=1&docid=211201&pageid=27160&typegroupid=3",
+      "downloadedAt": "2026-12-30T13:58:01Z",
+      "localFilePath": "backend/dataset/knowledge-base/sources/raw/luat-43-2024-qh15.pdf",
+      "sha256": "859d1f08a3a9fd5555ffc4396226cb2c86a4c48c6f577331cdd476071d2e00f4",
+      "files": [
+        {
+          "part": 1,
+          "fileName": "luat-43-2024-qh15.pdf",
+          "localFilePath": "backend/dataset/knowledge-base/sources/raw/luat-43-2024-qh15.pdf",
+          "downloadUrl": "https://datafiles.chinhphu.vn/cpp/files/vbpq/2024/9/43-2024-qh15.pdf",
+          "bytes": 323968,
+          "sha256": "859d1f08a3a9fd5555ffc4396226cb2c86a4c48c6f577331cdd476071d2e00f4",
+          "pageCount": 2,
+          "pdfInspection": "TEXT_EXTRACTABLE_NEEDS_FULL_CHECK",
+          "notes": "Bản Công báo Số 987 + 988/Ngày 25-8-2024 (2 trang), có lớp văn bản rõ ràng."
+        }
+      ],
+      "applicabilityNotes": "Áp dụng toàn quốc. Sửa đổi hiệu lực thi hành của Luật Nhà ở 27/2023/QH15 sang 01-08-2024. Đọc kèm SRC-LAW-HOUSING-27-2023; cần rà soát pháp lý để xác nhận không có văn bản thay thế/sửa đổi bổ sung mới hơn.",
+      "reviewStatus": "PENDING_REVIEW"
+    },
+    {
+      "sourceId": "SRC-VBHN-BXD-17-2026",
+      "title": "Văn bản hợp nhất số 17/VBHN-BXD: hợp nhất Thông tư quy định chi tiết một số điều của Luật Nhà ở",
+      "documentNumber": "17/VBHN-BXD",
+      "issuingAuthority": "Bộ Xây dựng",
+      "issuedAt": "2026-03-24",
+      "effectiveFrom": "2026-03-24",
+      "effectiveTo": null,
+      "legalStatus": "REVIEW_REQUIRED",
+      "jurisdiction": "NATIONAL",
+      "category": "regulations",
+      "officialSourceUrl": "https://moc.gov.vn/vn/pages/ChiTietVanBan.aspx?TypeVB=2&vID=4897",
+      "downloadedAt": "2026-12-30T13:58:01Z",
+      "localFilePath": "backend/dataset/knowledge-base/sources/raw/17-vbhn-bxd-2026.pdf",
+      "sha256": "58aa280aa028addc737f05e9036d4d13252f0bc79f3b311c4ad8c634e0aaf4cc",
+      "files": [
+        {
+          "part": 1,
+          "fileName": "17-vbhn-bxd-2026.pdf",
+          "localFilePath": "backend/dataset/knowledge-base/sources/raw/17-vbhn-bxd-2026.pdf",
+          "downloadUrl": "https://moc.gov.vn/Images/FileVanBan/BXD_17-VBHN-BXD_24032026.pdf",
+          "bytes": 1585835,
+          "sha256": "58aa280aa028addc737f05e9036d4d13252f0bc79f3b311c4ad8c634e0aaf4cc",
+          "pageCount": 72,
+          "pdfInspection": "TEXT_EXTRACTABLE_NEEDS_FULL_CHECK",
+          "notes": "Văn bản chính (72 trang) từ cổng thông tin chính thức Bộ Xây dựng (moc.gov.vn)."
+        },
+        {
+          "part": 2,
+          "fileName": "17-vbhn-bxd-2026-phuluc.pdf",
+          "localFilePath": "backend/dataset/knowledge-base/sources/raw/17-vbhn-bxd-2026-phuluc.pdf",
+          "downloadUrl": "https://moc.gov.vn/Images/FileVanBan/BXD_17-VBHN-BXD_24032026_Phuluc.pdf",
+          "bytes": 1183484,
+          "sha256": "69c09be0c3cee05960bb6940012c000f320da9a20a04e5785e63ca3ef5a3e1c7",
+          "pageCount": 74,
+          "pdfInspection": "TEXT_EXTRACTABLE_NEEDS_FULL_CHECK",
+          "notes": "Phụ lục đi kèm (74 trang). Có cảnh báo font TrueType nhỏ khi đọc bằng PDF.js; cần kiểm tra kỹ chữ tiếng Việt khi trích xuất Wave 2."
+        }
+      ],
+      "applicabilityNotes": "Áp dụng toàn quốc. Văn bản hợp nhất (không thay thế hiệu lực pháp lý của từng Thông tư gốc được hợp nhất). Cần chuyên gia pháp chế rà soát các điều khoản thực tế về quản lý, sử dụng nhà chung cư và văn bản sửa đổi sau 24-03-2026.",
+      "reviewStatus": "PENDING_REVIEW"
+    },
+    {
+      "sourceId": "SRC-VBHN-BXD-21-2026",
+      "title": "Văn bản hợp nhất số 21/VBHN-BXD: Nghị định quy định chi tiết một số điều của Luật Nhà ở",
+      "documentNumber": "21/VBHN-BXD",
+      "issuingAuthority": "Bộ Xây dựng",
+      "issuedAt": "2026-03-30",
+      "effectiveFrom": null,
+      "effectiveTo": null,
+      "legalStatus": "REVIEW_REQUIRED",
+      "jurisdiction": "NATIONAL",
+      "category": "regulations",
+      "officialSourceUrl": "https://vanban.chinhphu.vn/?docid=217362&pageid=27160",
+      "downloadedAt": "2026-12-30T13:58:01Z",
+      "localFilePath": "backend/dataset/knowledge-base/sources/raw/21-vbhn-bxd-2026.pdf",
+      "sha256": "5966f9e675e0aacb3324dcf02e6c6016a9c9e917bebad4ed943840bc92d18252",
+      "files": [
+        {
+          "part": 1,
+          "fileName": "21-vbhn-bxd-2026.pdf",
+          "localFilePath": "backend/dataset/knowledge-base/sources/raw/21-vbhn-bxd-2026.pdf",
+          "downloadUrl": "https://datafiles.chinhphu.vn/cpp/files/vbpq/2026/3/21-vbhn-bxd.pdf",
+          "bytes": 1164209,
+          "sha256": "5966f9e675e0aacb3324dcf02e6c6016a9c9e917bebad4ed943840bc92d18252",
+          "pageCount": 106,
+          "pdfInspection": "TEXT_EXTRACTABLE_NEEDS_FULL_CHECK",
+          "notes": "106 trang — vượt ngưỡng MAX_PDF_PAGES=100 mặc định của Wave 1; cần xử lý theo phân đoạn khi nạp ở Wave 2."
+        },
+        {
+          "part": 2,
+          "fileName": "21-vbhn-bxd-2026-kem.pdf",
+          "localFilePath": "backend/dataset/knowledge-base/sources/raw/21-vbhn-bxd-2026-kem.pdf",
+          "downloadUrl": "https://datafiles.chinhphu.vn/cpp/files/vbpq/2026/3/21-vbhn-bxd-kem.pdf",
+          "bytes": 398422,
+          "sha256": "f0b44e721d0ae2b2e926e1a96ad8a0799a05cd6534c10137091b3c2f396834c8",
+          "pageCount": 64,
+          "pdfInspection": "TEXT_EXTRACTABLE_NEEDS_FULL_CHECK",
+          "notes": "Phụ lục kèm theo (64 trang); phát hiện tách dấu/khoảng trắng nhỏ trên trang 1."
+        }
+      ],
+      "applicabilityNotes": "Áp dụng toàn quốc. Trang metadata vanban.chinhphu.vn không liệt kê ngày hiệu lực riêng cho bản hợp nhất (cần đối chiếu ngày hiệu lực của từng Nghị định gốc bên trong). Không tự suy đoán effectiveFrom.",
+      "reviewStatus": "PENDING_REVIEW"
+    },
+    {
+      "sourceId": "SRC-VBHN-VPQH-58-2026",
+      "title": "Văn bản hợp nhất số 58/VBHN-VPQH: Luật Phòng cháy, chữa cháy và cứu nạn, cứu hộ",
+      "documentNumber": "58/VBHN-VPQH",
+      "issuingAuthority": "Văn phòng Quốc hội",
+      "issuedAt": "2026-03-23",
+      "effectiveFrom": null,
+      "effectiveTo": null,
+      "legalStatus": "REVIEW_REQUIRED",
+      "jurisdiction": "NATIONAL",
+      "category": "fire-safety-emergency",
+      "officialSourceUrl": "https://vanban.chinhphu.vn/?classid=2629&docid=217298&orggroupid=1&pageid=27160",
+      "downloadedAt": "2026-12-30T13:58:01Z",
+      "localFilePath": "backend/dataset/knowledge-base/sources/raw/58-vbhn-vpqh-2026.pdf",
+      "sha256": "de414791510821c95ac718dfdb1d7bcbbadff51f0e03fc1190de76e33580aaa7",
+      "files": [
+        {
+          "part": 1,
+          "fileName": "58-vbhn-vpqh-2026.pdf",
+          "localFilePath": "backend/dataset/knowledge-base/sources/raw/58-vbhn-vpqh-2026.pdf",
+          "downloadUrl": "https://datafiles.chinhphu.vn/cpp/files/vbpq/2026/3/58-vbhn-vpqh.pdf",
+          "bytes": 18216306,
+          "sha256": "de414791510821c95ac718dfdb1d7bcbbadff51f0e03fc1190de76e33580aaa7",
+          "pageCount": 40,
+          "pdfInspection": "LIKELY_SCANNED_IMAGE_PDF",
+          "notes": "40 trang (18.2 MB), trang 1 có 0 ký tự văn bản trích xuất được qua unpdf. Cần OCR hoặc bản văn bản chính thức có text layer và rà soát thủ công trước khi nạp Wave 2."
+        }
+      ],
+      "applicabilityNotes": "Áp dụng toàn quốc. Văn bản hợp nhất PCCC & CNCH (khung pháp lý chung, KHÔNG thay thế phương án PCCC và sơ đồ thoát hiểm thực tế của tòa nhà). Trang metadata không nêu ngày hiệu lực riêng; cần kiểm duyệt pháp lý trước khi sử dụng.",
+      "reviewStatus": "PENDING_REVIEW"
+    },
+    {
+      "sourceId": "SRC-DECREE-PCCC-105-2025",
+      "title": "Nghị định số 105/2025/NĐ-CP quy định chi tiết một số điều và biện pháp thi hành Luật Phòng cháy, chữa cháy và cứu nạn, cứu hộ",
+      "documentNumber": "105/2025/NĐ-CP",
+      "issuingAuthority": "Chính phủ",
+      "issuedAt": "2025-05-15",
+      "effectiveFrom": "2025-07-01",
+      "effectiveTo": null,
+      "legalStatus": "REVIEW_REQUIRED",
+      "jurisdiction": "NATIONAL",
+      "category": "fire-safety-emergency",
+      "officialSourceUrl": "https://vanban.chinhphu.vn/?classid=1&docid=213702&pageid=27160",
+      "downloadedAt": "2026-12-30T13:58:01Z",
+      "localFilePath": "backend/dataset/knowledge-base/sources/raw/nd-105-2025-nd-cp.signed.pdf",
+      "sha256": "21f2c7373b57fdf0c88617a504521e72b31f1948a71279a8d2f52a40b0ae116d",
+      "files": [
+        {
+          "part": 1,
+          "fileName": "nd-105-2025-nd-cp.signed.pdf",
+          "localFilePath": "backend/dataset/knowledge-base/sources/raw/nd-105-2025-nd-cp.signed.pdf",
+          "downloadUrl": "https://datafiles.chinhphu.vn/cpp/files/vbpq/2025/5/105-ndcp.signed.pdf",
+          "bytes": 6565982,
+          "sha256": "21f2c7373b57fdf0c88617a504521e72b31f1948a71279a8d2f52a40b0ae116d",
+          "pageCount": 181,
+          "pdfInspection": "LIKELY_SCANNED_IMAGE_PDF",
+          "notes": "181 trang (6.6 MB, ký số), trang 1 có 0 ký tự văn bản trích xuất được qua unpdf VÀ vượt ngưỡng MAX_PDF_PAGES=100 mặc định. Cần OCR + rà soát thủ công + phân đoạn trước khi nạp Wave 2."
+        }
+      ],
+      "applicabilityNotes": "Áp dụng toàn quốc (hiệu lực từ 01-07-2025 theo trang gốc). Cần rà soát các văn bản sửa đổi/bổ sung sau ngày 15-05-2025 (nếu có). Không thay thế nội quy/phương án PCCC riêng của tòa nhà.",
+      "reviewStatus": "PENDING_REVIEW"
+    },
+    {
+      "sourceId": "SRC-VBHN-QCVN04-95-2026",
+      "title": "Văn bản hợp nhất số 95/2026/VBHN-TT-BXD: Ban hành QCVN 04:2021/BXD Quy chuẩn kỹ thuật quốc gia về nhà chung cư",
+      "documentNumber": "95/2026/VBHN-TT-BXD",
+      "issuingAuthority": "Bộ Xây dựng",
+      "issuedAt": "2026-09-30",
+      "effectiveFrom": null,
+      "effectiveTo": null,
+      "legalStatus": "REVIEW_REQUIRED",
+      "jurisdiction": "NATIONAL",
+      "category": "regulations",
+      "officialSourceUrl": "https://vanban.chinhphu.vn/?docid=219699&pageid=27160",
+      "downloadedAt": "2026-12-30T13:58:01Z",
+      "localFilePath": "backend/dataset/knowledge-base/sources/raw/95-2026-vbhn-tt-bxd-qcvn04-2021.pdf",
+      "sha256": "2d846469e7f813d77b1dcbfde37cafb541545a7aae22dbdf5940adce19b2d091",
+      "files": [
+        {
+          "part": 1,
+          "fileName": "95-2026-vbhn-tt-bxd-qcvn04-2021.pdf",
+          "localFilePath": "backend/dataset/knowledge-base/sources/raw/95-2026-vbhn-tt-bxd-qcvn04-2021.pdf",
+          "downloadUrl": "https://datafiles.chinhphu.vn/cpp/files/vbpq/2026/10/95-vbhn-bxd-2026.pdf",
+          "bytes": 1983147,
+          "sha256": "2d846469e7f813d77b1dcbfde37cafb541545a7aae22dbdf5940adce19b2d091",
+          "pageCount": 29,
+          "pdfInspection": "TEXT_EXTRACTABLE_NEEDS_FULL_CHECK",
+          "notes": "Bản Công báo Số 536-VBHN/Ngày 06-10-2026 (29 trang), lớp văn bản rõ ràng."
+        }
+      ],
+      "applicabilityNotes": "Áp dụng toàn quốc (quy chuẩn kỹ thuật nhà chung cư). Trang metadata không ghi ngày hiệu lực riêng của văn bản hợp nhất; cần đối chiếu năm thiết kế/nghiệm thu của tòa nhà để xác định quy định chuyển tiếp áp dụng.",
+      "reviewStatus": "PENDING_REVIEW"
+    }
+  ],
+  "excludedOrUnavailableSources": [
+    {
+      "sourceId": "SRC-LOCAL-HANOI-QD33-2025",
+      "title": "Quyết định 33/2025/QĐ-UBND của UBND TP. Hà Nội (chưa tải được bản gốc để xác minh đầy đủ trích yếu)",
+      "documentNumber": "33/2025/QĐ-UBND",
+      "issuingAuthority": "UBND TP. Hà Nội (cần xác minh trên bản gốc)",
+      "issuedAt": null,
+      "effectiveFrom": null,
+      "effectiveTo": null,
+      "legalStatus": "REVIEW_REQUIRED",
+      "jurisdiction": "LOCAL_HANOI",
+      "category": "fees-billing",
+      "officialSourceUrl": "https://vbpl.vn/FileData/TW/Lists/vbpq/Attachments/177461/VanBanGoc_Q%C4%90%2033.2025.pdf",
+      "downloadedAt": null,
+      "localFilePath": null,
+      "sha256": null,
+      "downloadStatus": "FAILED_HTTP_403",
+      "downloadError": "HTTP 403 Forbidden từ CDN/WAF của vbpl.vn (Server: PWS/8.3.1.0.8); không vượt WAF/anti-bot.",
+      "applicabilityStatus": "EXCLUDED_UNVERIFIED_JURISDICTION",
+      "applicabilityNotes": "CHƯA được đưa vào danh mục nguồn áp dụng vì (1) địa bàn tòa nhà chưa được xác minh (BuildingConfig.address hiện là null) và (2) liên kết tải trực tiếp bị trả HTTP 403 Forbidden.",
+      "reviewStatus": "PENDING_REVIEW"
+    }
+  ],
+  "missingBuildingSources": [
+    {
+      "category": "building-jurisdiction",
+      "item": "Xác nhận địa chỉ & địa bàn hành chính chính thức của tòa nhà (tỉnh/thành phố) để xác định văn bản địa phương áp dụng",
+      "status": "MISSING_BUILDING_SOURCE"
+    },
+    {
+      "category": "regulations",
+      "item": "Nội quy quản lý, sử dụng nhà chung cư do Hội nghị nhà chung cư thông qua và BQL/BQT ban hành",
+      "status": "MISSING_BUILDING_SOURCE"
+    },
+    {
+      "category": "regulations",
+      "item": "Quy định giờ yên tĩnh, thi công cải tạo căn hộ, chuyển đồ/nhập trạch và nuôi thú cưng của tòa nhà",
+      "status": "MISSING_BUILDING_SOURCE"
+    },
+    {
+      "category": "fees-billing",
+      "item": "Biểu phí dịch vụ quản lý, phí gửi xe, đơn giá điện/nước/tiện ích thực tế được phê duyệt và lịch phát hành/hạn nộp hóa đơn",
+      "status": "MISSING_BUILDING_SOURCE"
+    },
+    {
+      "category": "fees-billing",
+      "item": "Thông tin tài khoản ngân hàng thu phí chính thức và quy định xử lý nộp chậm của tòa nhà",
+      "status": "MISSING_BUILDING_SOURCE"
+    },
+    {
+      "category": "parking-visitors",
+      "item": "Quy trình đăng ký/hủy thẻ xe, hạn mức chỗ đỗ ô tô/xe máy/xe điện và quy định khách ra vào/giao nhận hàng của tòa nhà",
+      "status": "MISSING_BUILDING_SOURCE"
+    },
+    {
+      "category": "repairs-maintenance",
+      "item": "Phân định trách nhiệm bảo trì sở hữu chung vs sở hữu riêng, bảng giá dịch vụ sửa chữa có phí (nếu có) và SLA xử lý thực tế",
+      "status": "MISSING_BUILDING_SOURCE"
+    },
+    {
+      "category": "fire-safety-emergency",
+      "item": "Phương án PCCC cơ sở, sơ đồ thoát hiểm từng tầng, vị trí tập kết an toàn và đầu mối liên hệ khẩn cấp nội bộ của tòa nhà",
+      "status": "MISSING_BUILDING_SOURCE"
+    },
+    {
+      "category": "facilities",
+      "item": "Danh mục tiện ích thực tế đang vận hành, giờ mở cửa và nội quy sử dụng từng tiện ích (nếu tòa nhà có)",
+      "status": "MISSING_BUILDING_SOURCE"
+    },
+    {
+      "category": "app-guide",
+      "item": "Hướng dẫn sử dụng Web Portal cư dân (có thể biên soạn từ codebase web/src/pages/resident-portal/, tách bạch rõ thao tác UI đã xác minh với quy định vận hành chưa xác minh của tòa nhà)",
+      "status": "UNVERIFIED_NOT_AUTHORED_YET"
+    }
+  ]
+}
