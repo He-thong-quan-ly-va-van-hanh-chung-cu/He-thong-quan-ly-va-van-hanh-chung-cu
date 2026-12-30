@@ -46,7 +46,14 @@ Toàn bộ dữ liệu dưới `backend/dataset/` được tách biệt thành �
   - Chính sách riêng tư tổng hợp: toàn bộ user sinh bởi dataset có `phone = null`; email nhân sự dùng `@chungcu.internal`, cư dân dùng `@example.invalid`.
   - Chính sách **Zero-Asset:** mặc định `MediaAsset = 0`; seed engine không giả lập URL/publicId/signature Cloudinary.
 - **Các nhóm dữ liệu & quan hệ thực tế trong repository:**
-  - **8 models cốt lõi trong snapshot seed** (tổng **1.440 bản ghi** trong snapshot mặc định `validation-report.json`): `Room` (`100`), `User` (`128`: `1 ADMIN`, `2 BQL`, `5 TECHNICIAN`, `120 RESIDENT` trong khung mục tiêu `100–150`), `Ticket` (`175`), `Invoice` (`500`), `Payment` (`472`), `Feedback` (`40`), `Notification` (`25`), `MediaAsset` (`0`). Thứ tự nạp khóa ngoại: `Room → User → Invoice → Payment → Ticket → Feedback → Notification`.
+  - **8 models cốt lõi trong snapshot seed** (tổng **1.411 bản ghi** theo `validation-report.json` hiện hành ngày `2026-12-30T13:13:04.547Z`): `Room` (`100`), `User` (`127`), `Ticket` (`175`), `Invoice` (`500`), `Payment` (`444`), `Feedback` (`40`), `Notification` (`25`), `MediaAsset` (`0`). Thứ tự nạp khóa ngoại: `Room → User → Invoice → Payment → Ticket → Feedback → Notification`.
+    - Phân bổ **`127 User`** theo `dataset.config.ts` (`TARGET_COUNTS.USERS`), `user.generator.ts` và `schema.prisma`:
+      - `1 ADMIN` (`role = ADMIN`, `department = null`).
+      - `1 STAFF` thuộc phòng ban `RECEPTION` (`role = STAFF`, `department = RECEPTION` — nhóm tài khoản demo BQL/lễ tân theo `USERS.BQL = 1`).
+      - `5 STAFF` thuộc phòng ban `TECHNICAL` (`role = STAFF`, `department = TECHNICAL` — theo `USERS.TECHNICIAN = 5`).
+      - `120 RESIDENT` (`role = RESIDENT`, `department = null`, trong khung mục tiêu `100–150`).
+    - *Làm rõ mô hình `Role`:* `BQL` và `TECHNICIAN` trong khóa cấu hình/báo cáo dữ liệu demo **không phải** các giá trị `Role` độc lập trong `schema.prisma`. `Role` chính thức tương ứng là **`STAFF`**, được phân biệt bằng trường **`StaffDepartment`** (`RECEPTION`, `TECHNICAL`, `SECURITY`, `ACCOUNTING`, `OPERATIONS`, `OTHER`, `UNASSIGNED`).
+    - *Lưu ý đối chiếu lịch sử:* Mục lịch sử tháng 11/2026 trong `operational/README.md` vẫn còn ghi snapshot cũ `1.440 bản ghi / 128 User (2 BQL) / 472 Payment`, trong khi cấu hình hiện hành (`dataset.config.ts`) và báo cáo `validation-report.json` mới nhất là **`1.411 bản ghi / 127 User (1 STAFF/RECEPTION) / 444 Payment`**.
   - **3 generator độc lập kiểm thử mở rộng (in-memory/domain):**
     - `operations.generator.ts` *(Vendor, Asset, PM Plan, Work Order, InventoryItem, StockTransaction, Contract)*.
     - `shifts-security.generator.ts` *(ShiftSchedule, ShiftAssignment, ChecklistRun, VisitorLog, SecurityLog)*.
@@ -275,8 +282,6 @@ Nền tảng trích xuất văn bản hoạt động sau cờ môi trường **`
 - **Giới hạn đầu vào tường minh (không cắt ngầm):** `documents.validator.ts` trả HTTP `400` khi `title` ngoài `2..200` ký tự, `description > 1,000` ký tự hoặc `content > 100,000` ký tự.
 - **Database CHECK (`BuildingDocument_ingestion_valid_check`):** Ràng buộc tính nhất quán cho `ingestionStatus` trên PostgreSQL.
 
-> **Ghi chú lệch nhỏ trong tài liệu phụ (chưa sửa trong nhiệm vụ này):** Dòng checklist tại [document-template.md](../backend/dataset/knowledge-base/document-template.md) vẫn ghi giới hạn cũ `content <= 20.000` ký tự, trong khi code hiện hành tại [documents.validator.ts](../backend/src/modules/documents/documents.validator.ts) là `100_000` ký tự.
-
 ### 6.2. Kế hoạch tương lai — RAG Wave 2 (CHƯA triển khai)
 Các thành phần sau **chưa tồn tại** trong codebase và **không** được coi là hoàn tất:
 - Model/bảng `DocumentChunk` và metadata cấp chunk (`page`, `sectionId`, `headingPath`, `documentCode`, `version`, `effectiveFrom`/`effectiveTo`).
@@ -310,8 +315,6 @@ Các thành phần sau **chưa tồn tại** trong codebase và **không** đư�
 
 ### 7.3. Cổng kiểm tra hồi quy dataset hiện hành (Operational + Source Register)
 Trong `backend/package.json`, lệnh `npm run test:dataset` chạy **11 bộ kiểm thử tự động** (`10` bộ operational + `source-register.test.ts` với `13/13` kiểm tra `SR-01..SR-13`), và `npm run validate:dataset` chạy `8/8` nhóm kiểm định in-memory (không ghi DB).
-
-> **Ghi chú lệch nhỏ trong tài liệu phụ (chưa sửa trong nhiệm vụ này):** [backend/dataset/README.md](../backend/dataset/README.md) vẫn ghi `10 bộ kiểm thử generator & validator` (trước khi bổ sung `source-register.test.ts` thành bộ thứ 11 trong `package.json`).
 
 ---
 
@@ -356,7 +359,7 @@ Discover source → Acquire → Verify integrity → Extract → Normalize → R
 | **`manifest.approvedDocumentCount` / `manifest.documents`** | **`0` / `[]`** | `manifest.json` v1.0.0 chưa có tài liệu nào được phê duyệt |
 | Mục thiếu nội bộ (`missingBuildingSources[]`) | **`10`** | `9` mục `MISSING_BUILDING_SOURCE` + `1` mục `app-guide` (`UNVERIFIED_NOT_AUTHORED_YET`) |
 | Evaluation samples thực tế (`EVAL_SAMPLE`) | **`0`** | Chỉ có `8` `TEMPLATE_EXAMPLE` placeholder (`2` gold, `2` unanswerable, `4` red team) |
-| Operational Dataset snapshot (`validation-report.json`) | **`1,440` bản ghi** | Dữ liệu tổng hợp kiểm thử (8 models, `MediaAsset = 0`) |
+| Operational Dataset snapshot (`validation-report.json`) | **`1,411` bản ghi** | Dữ liệu tổng hợp kiểm thử (8 models: `100` Room, `127` User, `175` Ticket, `500` Invoice, `444` Payment, `40` Feedback, `25` Notification, `MediaAsset = 0`) |
 | Tiến độ RAG Waves | **Wave 1: Hoàn tất** | **Wave 2, Wave 3, Wave 4: Chưa triển khai** |
 
 ### Danh sách 10 mục còn thiếu nội bộ của tòa nhà (`missingBuildingSources[]`)

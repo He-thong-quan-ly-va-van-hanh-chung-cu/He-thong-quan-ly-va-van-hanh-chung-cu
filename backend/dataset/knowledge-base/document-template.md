@@ -46,7 +46,7 @@ sections:
 ## 5. Checklist trước khi import sang `BuildingDocument`
 
 - [ ] Đã xóa toàn bộ `[PLACEHOLDER]` và đặt `isTemplate: false`, `doNotIndex: false`.
-- [ ] `title` dài `2..200` ký tự, `content` `<= 20.000` ký tự (`documents.validator.ts`).
+- [ ] `title` dài `2..200` ký tự, `content` `<= 100.000` ký tự (`documents.validator.ts`).
 - [ ] `buildingDocumentCategory` khớp enum `DocumentCategory` trong `schema.prisma` (không dùng `INTERNAL_SOP` cho tài liệu cư dân).
 - [ ] `visibility = RESIDENTS`, `status = PUBLISHED` chỉ được đặt sau khi đã có phê duyệt ghi nhận tại `approvedBy`.
 - [ ] `effectiveFrom` / `effectiveTo` dùng chuẩn ISO 8601 UTC (`effectiveTo >= effectiveFrom` nếu có).

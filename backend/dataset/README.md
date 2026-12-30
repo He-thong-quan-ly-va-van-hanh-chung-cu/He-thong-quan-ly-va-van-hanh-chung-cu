@@ -32,7 +32,7 @@ Trợ lý AI Cư dân **KHÔNG ĐƯỢC** lập chỉ mục hoặc truy xuất t
 
 ```bash
 cd backend
-npm run test:dataset       # Chạy 10 bộ kiểm thử generator & validator
+npm run test:dataset       # Chạy 11 bộ kiểm thử (10 bộ operational + source-register.test.ts)
 npm run validate:dataset   # Kiểm định snapshot in-memory (không ghi DB)
 ```
 
