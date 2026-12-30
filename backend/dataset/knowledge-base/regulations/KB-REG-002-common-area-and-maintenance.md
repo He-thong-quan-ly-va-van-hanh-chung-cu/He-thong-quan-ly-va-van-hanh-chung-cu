@@ -44,7 +44,10 @@ sections:
 
 ## 1. Mục đích, phạm vi và căn cứ pháp lý
 
-Tài liệu giải thích nguyên tắc pháp luật về ranh giới sở hữu riêng – sở hữu chung và quản lý, sử dụng kinh phí bảo trì đối với nhà chung cư có nhiều chủ sở hữu (đối chiếu [source-register.json](../sources/source-register.json)).
+Tài liệu giải thích nguyên tắc pháp luật về ranh giới sở hữu riêng – sở hữu chung và quản lý, sử dụng kinh phí bảo trì (đối chiếu [source-register.json](../sources/source-register.json)).
+
+- **Phân biệt mô hình sở hữu:** Các quy định trọng tâm tại Mục 2–5 dưới đây áp dụng trực tiếp cho **nhà chung cư có nhiều chủ sở hữu** *(Luật Nhà ở `27/2023/QH15`, Điều 142, 146–148, 152–155; Quy chế kèm `17/VBHN-BXD`, Điều 41 khoản 1, Điều 42 khoản 3 vế 2)*. Đối với **nhà chung cư có một chủ sở hữu**, cơ chế Ban quản trị và quyền/trách nhiệm chủ sở hữu – người sử dụng có phạm vi khác *(Luật Nhà ở `27/2023/QH15`, Điều 147 khoản 2; Quy chế kèm `17/VBHN-BXD`, Điều 41 khoản 2 áp dụng các điểm b, c, d, e và k khoản 1 Điều 41, và Điều 42 khoản 3 vế 1)*.
+- **Không giả định trước mô hình tòa nhà:** Tài liệu không giả định tòa nhà của dự án thuộc loại một chủ sở hữu hay nhiều chủ sở hữu cho tới khi có hồ sơ pháp lý chính thức (`MISSING_BUILDING_SOURCE`).
 
 | Văn bản | `sourceId` | Hiệu lực pháp lý | Lưu ý áp dụng tại `2026-12-30` |
 | :--- | :--- | :--- | :--- |
@@ -73,10 +76,11 @@ Tài liệu giải thích nguyên tắc pháp luật về ranh giới sở hữu
 
 ## 4. Kinh phí bảo trì: lập, bàn giao, sử dụng và giám sát
 
+- **Chủ thể đóng kinh phí bảo trì:** Trong nhà chung cư có nhiều chủ sở hữu, kinh phí bảo trì **2% ban đầu** do **người mua, người thuê mua** đóng (tính riêng với tiền mua/thuê mua) và do **chủ đầu tư** đóng đối với phần giữ lại/chưa bán tại thời điểm bàn giao *(Luật Nhà ở `27/2023/QH15`, Điều 152 khoản 1–2; trường hợp chuyển tiếp lịch sử theo khoản 3–4)*. **Người thuê nhà không mặc định phải đóng khoản 2% ban đầu hoặc khoản bổ sung của chủ sở hữu**, trừ nội dung thỏa thuận dân sự hợp pháp (nếu có) với chủ sở hữu *(Quy chế kèm `17/VBHN-BXD`, Điều 42 khoản 2)*.
 - **Tài khoản quản lý tách biệt:** Trước khi ký hợp đồng mua bán, thuê mua, chủ đầu tư phải mở tài khoản thanh toán riêng tại tổ chức tín dụng/chi nhánh ngân hàng nước ngoài hoạt động trên địa bàn để thu kinh phí bảo trì theo Điều 152, thông báo cho cơ quan quản lý nhà ở cấp tỉnh trong `05 ngày làm việc` và **không được trích dùng cho mục đích khác** khi chưa bàn giao cho Ban quản trị *(Luật Nhà ở `27/2023/QH15`, Điều 153 khoản 1 điểm a; `SRC-LAW-HOUSING-27-2023`)*.
 - **Cưỡng chế bàn giao khi vi phạm:** Trường hợp chủ đầu tư chậm hoặc không bàn giao kinh phí bảo trì, cơ quan có thẩm quyền thực hiện trình tự cưỡng chế bàn giao theo Điều 154 Luật Nhà ở `27/2023/QH15` và Điều 87–91 Nghị định hợp nhất tại `21/VBHN-BXD` (`SRC-VBHN-BXD-21-2026`).
 - **Mục đích sử dụng bắt buộc:** Kinh phí bảo trì **chỉ được dùng để bảo trì, thay thế hạng mục, trang thiết bị thuộc phần sở hữu chung** theo kế hoạch bảo trì do Hội nghị nhà chung cư thông qua (gồm cả xử lý nước thải ứ nghẹt, hút bể phốt định kỳ, cấy vi sinh hệ thống nước thải và hạng mục hợp pháp theo hợp đồng/Hội nghị). **Tuyệt đối không được dùng kinh phí bảo trì cho chi phí quản lý vận hành hoặc mục đích khác** *(Luật Nhà ở `27/2023/QH15`, Điều 155 khoản 1; Quy chế kèm `17/VBHN-BXD`, Điều 34 khoản 1–4)*.
-- **Chứng từ và báo cáo:** Mọi khoản chi bảo trì phải có hóa đơn, chứng từ và phải báo cáo trước Hội nghị nhà chung cư; khi sử dụng hết quỹ bảo trì, các chủ sở hữu có trách nhiệm đóng bổ sung theo kế hoạch bảo trì đã thông qua hoặc khi phát sinh hạng mục đột xuất *(Luật Nhà ở `27/2023/QH15`, Điều 155 khoản 2–3)*.
+- **Chứng từ và báo cáo:** Mọi khoản chi bảo trì phải có hóa đơn, chứng từ và phải **báo cáo Hội nghị nhà chung cư**; khi sử dụng hết kinh phí bảo trì đã đóng, **các chủ sở hữu** có trách nhiệm đóng bổ sung khi thực hiện bảo trì theo kế hoạch đã được Hội nghị thông qua hoặc khi phát sinh hạng mục bảo trì đột xuất *(Luật Nhà ở `27/2023/QH15`, Điều 155 khoản 2–3)*.
 
 ## 5. Phân định trách nhiệm của Chủ đầu tư, Ban quản trị và Đơn vị quản lý vận hành
 
@@ -84,7 +88,7 @@ Tài liệu giải thích nguyên tắc pháp luật về ranh giới sở hữu
 | :--- | :--- | :--- |
 | **Chủ đầu tư** | Thực hiện QLVH giai đoạn đầu (hoặc giới thiệu đơn vị đủ điều kiện); thu và bàn giao kinh phí bảo trì; chủ trì Hội nghị nhà chung cư lần đầu; lập và bàn giao hồ sơ nhà chung cư; bảo trì bằng kinh phí riêng đối với hạng mục sở hữu chung đã hết bảo hành trong thời gian chưa bàn giao quỹ bảo trì. | `27/2023/QH15` Điều 152–153; `17/VBHN-BXD` Quy chế Điều 10, Điều 40 |
 | **Ban quản trị (BQT)** | Đăng ký con dấu, tài khoản hoạt động và tài khoản kinh phí bảo trì; tiếp nhận hồ sơ từ chủ đầu tư và bàn giao cho đơn vị QLVH; yêu cầu (hoặc kiến nghị cưỡng chế) bàn giao quỹ bảo trì; quản lý, sử dụng quỹ bảo trì đúng mục đích theo quyết định của Hội nghị nhà chung cư; đề nghị thông qua giá dịch vụ QLVH. | `27/2023/QH15` Điều 147–148; `17/VBHN-BXD` Quy chế Điều 36–39 |
-| **Đơn vị quản lý vận hành** | Thực hiện các công việc QLVH (thang máy, bơm nước, máy phát điện, hệ thống báo cháy/chữa cháy, bảo vệ, vệ sinh, thu gom rác, cây xanh, côn trùng...) theo hợp đồng; thu phí QLVH theo thỏa thuận; thông báo thu nộp và tình huống khẩn cấp; báo cáo công khai định kỳ hằng năm. Không để cư dân thuê riêng lẻ từng dịch vụ QLVH thuộc danh mục tập trung. | `27/2023/QH15` Điều 149–150; `17/VBHN-BXD` Quy chế Điều 7, Điều 43 |
+| **Đơn vị quản lý vận hành** | Thực hiện các công việc QLVH (thang máy, bơm nước, máy phát điện, hệ thống báo cháy/chữa cháy, bảo vệ, vệ sinh, thu gom rác, cây xanh, côn trùng...) theo hợp đồng; thu phí QLVH theo thỏa thuận; thông báo thu nộp và tình huống khẩn cấp; báo cáo công khai định kỳ hằng năm. **Chỉ khi nhà chung cư thuộc diện phải có đơn vị quản lý vận hành theo `Điều 149 khoản 1 Luật 27/2023/QH15`** *(ví dụ nhà chung cư có thang máy)* thì chủ sở hữu, người sử dụng mới không được thuê riêng các dịch vụ khác nhau để thực hiện quản lý vận hành *(nhà chung cư không có thang máy do Hội nghị quyết định tự quản lý hoặc thuê đơn vị QLVH)*. | `27/2023/QH15` Điều 149 khoản 1–2, Điều 150; `17/VBHN-BXD` Quy chế Điều 7 khoản 2, Điều 43 |
 
 ## 6. Phân biệt pháp luật chung với hồ sơ thực tế tòa nhà và lưu ý chuyển tiếp
 

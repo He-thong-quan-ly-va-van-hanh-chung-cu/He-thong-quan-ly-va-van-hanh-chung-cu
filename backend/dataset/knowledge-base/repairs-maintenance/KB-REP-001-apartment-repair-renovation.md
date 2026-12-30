@@ -72,11 +72,16 @@ Tài liệu nêu các nguyên tắc pháp luật chung liên quan đến việc 
   - Nghiêm cấm chuyển đổi hoặc bổ sung công năng sử dụng hạng mục/công trình mà không bảo đảm an toàn PCCC theo quy định *(Luật PCCC & CNCH hợp nhất `58/VBHN-VPQH`, Điều 14 khoản 8; `SRC-VBHN-VPQH-58-2026`)*.
   - Khi lắp đặt, sửa chữa, thay thế dây dẫn điện và thiết bị điện trong nhà phải bảo đảm yêu cầu an toàn điện theo quy định pháp luật và phòng ngừa nguy cơ cháy nổ *(Luật PCCC & CNCH hợp nhất `58/VBHN-VPQH`, Điều 24 khoản 1 điểm c; `SRC-VBHN-VPQH-58-2026`)*.
 
-## 5. Khi nào cần liên hệ Ban quản lý và phần chưa có quy định nội bộ
+## 5. Phân biệt nghĩa vụ luật định, khuyến nghị an toàn và quy trình riêng của tòa nhà
 
-- **Căn cứ liên hệ đơn vị quản lý vận hành:** Đơn vị quản lý vận hành có trách nhiệm hướng dẫn việc lắp đặt thiết bị trong phần sở hữu riêng của chủ sở hữu và giám sát, bảo đảm vận hành an toàn phần sở hữu chung *(Quy chế kèm `17/VBHN-BXD`, Điều 43 khoản 3; `SRC-VBHN-BXD-17-2026`)*. Cư dân cần liên hệ BQL trước khi thực hiện các công việc có nguy cơ tác động tới hệ thống điện/nước/PCCC chung, kết cấu, chống thấm, mặt ngoài căn hộ hoặc vận chuyển vật tư/phế thải.
-- **Phần chưa thể biên soạn do thiếu tài liệu nội bộ tòa nhà (`MISSING_BUILDING_SOURCE`):**
-  - Biểu mẫu đăng ký thi công, thành phần hồ sơ bản vẽ, thời gian duyệt hồ sơ (SLA).
+- **1. Nghĩa vụ và căn cứ pháp luật hiện hành:**
+  - Cấm lấn chiếm phần sở hữu chung, làm hư hại kết cấu chịu lực, cải tạo căn hộ thuê/mượn khi chưa được chủ sở hữu đồng ý, chia tách căn hộ khi chưa được cơ quan có thẩm quyền cho phép *(Luật Nhà ở `27/2023/QH15`, Điều 3 khoản 4, 5, 8)*.
+  - Chủ sở hữu phải bảo trì phần sở hữu riêng, sửa chữa hư hỏng có ảnh hưởng đến chủ sở hữu khác, tạo điều kiện bảo trì thấm dột phần sở hữu chung, và bồi thường nếu gây thiệt hại *(Quy chế kèm `17/VBHN-BXD`, Điều 31 khoản 1 & Điều 41 khoản 1 điểm a, g, h; lưu ý phạm vi áp dụng phân biệt theo Điều 41 khoản 2 và Điều 42 đối với nhà một chủ sở hữu/người sử dụng)*.
+  - Bảo đảm an toàn điện và PCCC khi sửa chữa, cải tạo *(Luật PCCC & CNCH hợp nhất `58/VBHN-VPQH`, Điều 14 khoản 8 & Điều 24 khoản 1 điểm c)*.
+  - Đơn vị quản lý vận hành có trách nhiệm **hướng dẫn việc lắp đặt thiết bị trong phần sở hữu riêng** của chủ sở hữu *(Quy chế kèm `17/VBHN-BXD`, Điều 43 khoản 3; `SRC-VBHN-BXD-17-2026`)*.
+- **2. Khuyến nghị an toàn thực hành *(không phải nghĩa vụ luật định bổ sung)*:** Cư dân nên chủ động thông báo và phối hợp kỹ thuật với Ban quản lý trước khi thực hiện các công việc có nguy cơ tác động tới hệ thống điện/nước/PCCC chung, kết cấu, hộp kỹ thuật, chống thấm, mặt ngoài căn hộ hoặc vận chuyển vật tư/phế thải.
+- **3. Quy trình đăng ký thi công riêng của tòa nhà *(CHƯA có dữ liệu — `MISSING_BUILDING_SOURCE`)*:** Tài liệu không mô tả hoặc giả định các nội dung sau cho tới khi BQL ban hành quy trình chính thức:
+  - Biểu mẫu đăng ký thi công, thành phần hồ sơ bản vẽ, thời gian duyệt hồ sơ (SLA) và bước phê duyệt nội bộ.
   - Khung giờ được phép khoan cắt/thi công gây tiếng ồn.
   - Mức ký quỹ/đặt cọc thi công, bảng giá sửa chữa có phí (nếu tòa nhà cung cấp), quy định đăng ký nhà thầu/công nhân và đường dây nóng kỹ thuật.
 - **Ghi chú văn bản chưa có hiệu lực (`FUTURE_EFFECTIVE`):** Luật Nhà ở `56/2026/QH16` (`SRC-LAW-HOUSING-56-2026`) sẽ có hiệu lực từ `01/07/2027`; **chưa áp dụng** tại ngày `2026-12-30`.

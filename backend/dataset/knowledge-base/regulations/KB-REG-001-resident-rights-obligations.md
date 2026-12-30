@@ -29,8 +29,8 @@ sections:
     heading: "Nghĩa vụ và các hành vi bị nghiêm cấm"
     summary: "Nghĩa vụ tuân thủ nội quy, quy chế, an toàn PCCC, bảo đảm môi trường và danh mục hành vi bị nghiêm cấm."
   - sectionId: "SEC-04"
-    heading: "Trách nhiệm đối với kinh phí quản lý vận hành và kinh phí bảo trì"
-    summary: "Nguyên tắc đóng kinh phí theo diện tích sử dụng thông thủy và yêu cầu công khai minh bạch."
+    heading: "Nghĩa vụ tài chính: phân biệt rõ từng khoản kinh phí và đối tượng đóng"
+    summary: "Tách bạch kinh phí QLVH, kinh phí bảo trì 2% ban đầu, đóng bổ sung, nghĩa vụ người thuê và thù lao BQT."
   - sectionId: "SEC-05"
     heading: "Quyền yêu cầu cung cấp thông tin và công khai minh bạch"
     summary: "Quyền tiếp cận thông tin quản lý vận hành và trách nhiệm thông báo, báo cáo của đơn vị quản lý vận hành."
@@ -56,10 +56,13 @@ Tài liệu này tóm lược các quyền và nghĩa vụ **chung theo pháp lu
 ## 2. Quyền của chủ sở hữu và người sử dụng nhà chung cư
 
 - **Quyền cơ bản về sở hữu và sử dụng:** Chủ sở hữu có quyền bất khả xâm phạm đối với nhà ở hợp pháp, sử dụng đúng mục đích để ở (hoặc mục đích hợp pháp khác pháp luật không cấm), được cấp Giấy chứng nhận theo quy định, thực hiện giao dịch hợp pháp và sử dụng chung các công trình tiện ích công cộng, phần sở hữu chung trong khu nhà chung cư *(Luật Nhà ở `27/2023/QH15`, Điều 10 khoản 1 điểm a–đ; `SRC-LAW-HOUSING-27-2023`)*.
-- **Sử dụng phần sở hữu riêng và chung:** Chủ sở hữu được quyền sở hữu, sử dụng phần sở hữu riêng và sử dụng phần sở hữu chung đúng quy định pháp luật và Quy chế *(Quy chế kèm `17/VBHN-BXD`, Điều 41 khoản 1 điểm a; `SRC-VBHN-BXD-17-2026`)*.
+- **Sử dụng phần sở hữu riêng và chung:** Đối với **nhà chung cư có nhiều chủ sở hữu**, chủ sở hữu được quyền sở hữu, sử dụng phần sở hữu riêng và sử dụng phần sở hữu chung theo pháp luật và Quy chế *(Quy chế kèm `17/VBHN-BXD`, Điều 41 khoản 1 điểm a; `SRC-VBHN-BXD-17-2026`)*. Đối với **nhà chung cư có một chủ sở hữu**, chủ sở hữu thực hiện quyền sử dụng nhà chung cư và các quyền, trách nhiệm tương ứng tại các điểm b, c, d, e và k khoản 1 Điều 41 *(Quy chế kèm `17/VBHN-BXD`, Điều 41 khoản 2)*.
 - **Tham dự và biểu quyết tại Hội nghị nhà chung cư:**
-  - Chủ sở hữu có quyền yêu cầu tổ chức, tham dự và biểu quyết tại Hội nghị nhà chung cư *(Luật Nhà ở `27/2023/QH15`, Điều 145; Quy chế kèm `17/VBHN-BXD`, Điều 41 khoản 1 điểm b)*.
-  - Người sử dụng không phải chủ sở hữu (như người thuê, ở nhờ) được sử dụng phần sở hữu riêng/chung theo thỏa thuận với chủ sở hữu và quy định pháp luật; có thể thay mặt chủ sở hữu tham dự, biểu quyết tại Hội nghị nhà chung cư nhiều chủ sở hữu nếu chủ sở hữu không tham dự, theo ủy quyền đại diện khi nhiều người cùng sử dụng một căn hộ *(Quy chế kèm `17/VBHN-BXD`, Điều 42 khoản 1–4; `SRC-VBHN-BXD-17-2026`)*.
+  - Chủ sở hữu có quyền yêu cầu tổ chức, tham dự và biểu quyết tại Hội nghị nhà chung cư *(Luật Nhà ở `27/2023/QH15`, Điều 145; Quy chế kèm `17/VBHN-BXD`, Điều 41 khoản 1 điểm b, khoản 2)*.
+  - Người sử dụng không phải chủ sở hữu (như người thuê, ở nhờ):
+    - *Nhà chung cư có một chủ sở hữu:* được tham dự Hội nghị nhà chung cư *(Quy chế kèm `17/VBHN-BXD`, Điều 42 khoản 3 vế 1)*.
+    - *Nhà chung cư có nhiều chủ sở hữu:* được thay mặt chủ sở hữu tham dự, biểu quyết nếu chủ sở hữu không tham dự; nếu nhiều người cùng sử dụng một căn hộ thì ủy quyền cho một người đại diện *(Quy chế kèm `17/VBHN-BXD`, Điều 42 khoản 3 vế 2; `SRC-VBHN-BXD-17-2026`)*.
+- **Lưu ý về mô hình sở hữu của tòa nhà mục tiêu:** Tài liệu **không giả định** tòa nhà của dự án thuộc mô hình nhiều chủ sở hữu hay một chủ sở hữu cho tới khi xác minh từ hồ sơ pháp lý chính thức của tòa nhà (`MISSING_BUILDING_SOURCE`).
 
 ## 3. Nghĩa vụ và các hành vi bị nghiêm cấm
 
@@ -73,12 +76,39 @@ Tài liệu này tóm lược các quyền và nghĩa vụ **chung theo pháp lu
   - Gây mất trật tự, an toàn cháy, nổ; kinh doanh vật liệu gây cháy nổ hoặc các ngành nghề bị cấm/không bảo đảm PCCC và môi trường trong nhà chung cư.
   - Không đóng kinh phí bảo trì hoặc quản lý, sử dụng kinh phí quản lý vận hành/bảo trì trái quy định.
 
-## 4. Trách nhiệm đối với kinh phí quản lý vận hành và kinh phí bảo trì
+## 4. Nghĩa vụ tài chính: phân biệt rõ từng khoản kinh phí và đối tượng đóng
 
-- **Nguyên tắc đóng kinh phí:** Chủ sở hữu, người sử dụng phải đóng đầy đủ, đúng thời hạn kinh phí quản lý vận hành, kinh phí bảo trì phần sở hữu chung (đối với đối tượng phải đóng theo luật), kinh phí hoạt động của Ban quản trị và các chi phí dịch vụ khác theo thỏa thuận hợp đồng hoặc quy định pháp luật *(Luật Nhà ở `27/2023/QH15`, Điều 151, Điều 152; Quy chế kèm `17/VBHN-BXD`, Điều 4 khoản 3, Điều 30 & Điều 41 khoản 1 điểm đ)*.
-- **Cơ sở tính kinh phí quản lý vận hành:** Được tính bằng giá dịch vụ quản lý vận hành nhân với diện tích sử dụng căn hộ (m2 theo Giấy chứng nhận; nếu chưa có thì theo hợp đồng mua bán/thuê mua hoặc biên bản bàn giao), áp dụng định kỳ hàng tháng hoặc theo kỳ đã thống nhất kể cả khi căn hộ đã bàn giao nhưng chưa sử dụng *(Quy chế kèm `17/VBHN-BXD`, Điều 30 khoản 1–3; `SRC-VBHN-BXD-17-2026`)*.
-- **Nguyên tắc sử dụng:** Việc sử dụng kinh phí quản lý vận hành và kinh phí bảo trì phải đúng mục đích, công khai và minh bạch *(Quy chế kèm `17/VBHN-BXD`, Điều 4 khoản 3)*.
-- **Lưu ý phạm vi:** Khi có tranh chấp hoặc không đóng phí, việc xử lý thực hiện theo thỏa thuận trong hợp đồng dịch vụ, quy chế hợp pháp và quy định pháp luật — tài liệu này **không** tự đặt ra mức phạt hay biện pháp ngừng dịch vụ cụ thể (`LEGAL_REVIEW_REQUIRED` / `MISSING_BUILDING_SOURCE`).
+Không gộp chung các khoản tài chính cho mọi "cư dân". Cần phân biệt đúng căn cứ pháp lý và chủ thể chịu trách nhiệm của từng khoản:
+
+### 4.1. Kinh phí quản lý vận hành
+- **Chủ thể và kỳ đóng:** Do các **chủ sở hữu, người sử dụng nhà chung cư** đóng hằng tháng hoặc theo định kỳ (bao gồm cả trường hợp đã nhận bàn giao căn hộ/diện tích khác nhưng chưa sử dụng) để đơn vị quản lý vận hành thực hiện các công việc trong hợp đồng dịch vụ quản lý vận hành *(Quy chế kèm `17/VBHN-BXD`, Điều 30 khoản 1; `SRC-VBHN-BXD-17-2026`)*.
+- **Cơ sở tính:** Bằng giá dịch vụ quản lý vận hành nhân với diện tích sử dụng căn hộ hoặc phần diện tích khác (m² theo Giấy chứng nhận; nếu chưa được cấp thì theo hợp đồng mua bán/thuê mua hoặc biên bản bàn giao) *(Quy chế kèm `17/VBHN-BXD`, Điều 30 khoản 2–3)*.
+- **Xác định giá dịch vụ theo mô hình sở hữu:** Nhà chung cư có nhiều chủ sở hữu áp dụng theo hợp đồng mua bán/thuê mua (khi chưa họp Hội nghị lần đầu) hoặc do đơn vị QLVH và Hội nghị nhà chung cư thống nhất (khi đã họp) *(Luật Nhà ở `27/2023/QH15`, Điều 151 khoản 3)*. Nhà chung cư có một chủ sở hữu thực hiện theo thỏa thuận trong hợp đồng thuê nhà giữa chủ sở hữu và người sử dụng *(Luật Nhà ở `27/2023/QH15`, Điều 151 khoản 4; trừ trường hợp tài sản công)*.
+- **Các khoản KHÔNG nằm trong giá dịch vụ quản lý vận hành** *(Luật Nhà ở `27/2023/QH15`, Điều 151 khoản 2; `SRC-LAW-HOUSING-27-2023`)*: kinh phí mua bảo hiểm cháy, nổ; kinh phí bảo trì; chi phí trông giữ xe; chi phí sử dụng nhiên liệu, năng lượng, nước sinh hoạt; dịch vụ truyền hình, thông tin liên lạc; thù lao cho Ban quản trị nhà chung cư; và chi phí dịch vụ khác phục vụ việc sử dụng riêng của chủ sở hữu, người sử dụng.
+
+### 4.2. Kinh phí bảo trì ban đầu (2%)
+- Áp dụng trong **nhà chung cư có nhiều chủ sở hữu** *(Luật Nhà ở `27/2023/QH15`, Điều 152 khoản 1–2; `SRC-LAW-HOUSING-27-2023`)*:
+  - **Người mua, người thuê mua** phải đóng kinh phí bảo trì bằng **2%** giá trị căn hộ/phần diện tích bán, cho thuê mua (tính riêng với tiền mua/thuê mua và ghi rõ trong hợp đồng).
+  - **Chủ đầu tư** phải đóng **2%** đối với phần diện tích giữ lại không bán, không cho thuê mua hoặc chưa bán/chưa cho thuê mua tại thời điểm bàn giao đưa nhà chung cư vào sử dụng (trừ phần sở hữu chung), tính theo giá bán căn hộ cao nhất của nhà chung cư đó tại thời điểm bàn giao.
+  - Các trường hợp hợp đồng ký trước `01/07/2006` hoặc từ `01/07/2006` đến trước ngày Luật `27/2023/QH15` có hiệu lực thực hiện theo quy định chuyển tiếp tại Điều 152 khoản 3–4.
+- **Lưu ý quan trọng:** Khoản kinh phí bảo trì 2% ban đầu **KHÔNG** mặc định áp dụng cho mọi người thuê nhà, người ở nhờ hay cư dân không phải người mua/thuê mua.
+
+### 4.3. Đóng góp bổ sung kinh phí bảo trì
+- Khi đã sử dụng hết kinh phí bảo trì đã đóng, **các chủ sở hữu nhà chung cư** có trách nhiệm đóng kinh phí bảo trì bổ sung khi thực hiện bảo trì theo kế hoạch bảo trì đã được Hội nghị nhà chung cư thông qua hoặc khi xuất hiện hạng mục, trang thiết bị cần bảo trì đột xuất *(Luật Nhà ở `27/2023/QH15`, Điều 155 khoản 3; `SRC-LAW-HOUSING-27-2023`)*.
+
+### 4.4. Nghĩa vụ của người sử dụng không phải là chủ sở hữu
+- Đọc kết hợp **Điều 42 khoản 2** và **Điều 42 khoản 4** Quy chế kèm `17/VBHN-BXD` (`SRC-VBHN-BXD-17-2026`):
+  - Theo **khoản 2**: thực hiện quyền và nghĩa vụ theo đúng nội dung **đã thỏa thuận với chủ sở hữu** (ví dụ hợp đồng thuê nhà).
+  - Theo **khoản 4**: thực hiện các quyền và trách nhiệm có liên quan quy định tại các **điểm b, c, d, đ, e, g, h và k khoản 1 Điều 41** (trong đó có nghĩa vụ chấp hành nội quy, đóng góp đúng hạn các khoản phí liên quan theo pháp luật hoặc thỏa thuận, sửa chữa/bồi thường khi gây hư hỏng...).
+- Vì vậy, **không** đánh đồng mọi nghĩa vụ tài chính của chủ sở hữu (như đóng 2% kinh phí bảo trì ban đầu hay đóng bổ sung quỹ bảo trì) sang toàn bộ người thuê/người sử dụng khi không có căn cứ pháp luật hoặc thỏa thuận rõ ràng.
+
+### 4.5. Kinh phí hoạt động / thù lao của Ban quản trị
+- Khoản này **được tách riêng** khỏi giá dịch vụ quản lý vận hành *(Luật Nhà ở `27/2023/QH15`, Điều 151 khoản 2)* và **không được gộp/lấy từ kinh phí bảo trì** *(Luật Nhà ở `27/2023/QH15`, Điều 155 khoản 1)*.
+- **Không** coi đây là một khoản phí hàng tháng cố định chung cho mọi chung cư; mức thu, chi và chi trả thù lao phải căn cứ vào **quy chế hoạt động, quy chế thu – chi tài chính và quyết định hợp lệ của Hội nghị nhà chung cư** *(Luật Nhà ở `27/2023/QH15`, Điều 147 khoản 1 điểm d; Quy chế kèm `17/VBHN-BXD`, Điều 4 khoản 3, Điều 24, Điều 43 khoản 4)*.
+
+### 4.6. Nguyên tắc sử dụng và tranh chấp
+- Việc sử dụng kinh phí quản lý vận hành và kinh phí bảo trì phải đúng mục đích, công khai và minh bạch *(Quy chế kèm `17/VBHN-BXD`, Điều 4 khoản 3)*.
+- Khi chủ sở hữu không đóng kinh phí quản lý vận hành theo quy định thì giải quyết theo thỏa thuận trong hợp đồng dịch vụ quản lý vận hành giữa Ban quản trị và đơn vị quản lý vận hành; nếu chưa ký hợp đồng thì thực hiện theo nội quy đã được Hội nghị nhà chung cư thông qua *(Quy chế kèm `17/VBHN-BXD`, Điều 41 khoản 1 điểm đ)*. Tài liệu này **không** tự đặt ra mức phạt hay biện pháp ngừng dịch vụ cụ thể (`LEGAL_REVIEW_REQUIRED` / `MISSING_BUILDING_SOURCE`).
 
 ## 5. Quyền yêu cầu cung cấp thông tin và công khai minh bạch
 

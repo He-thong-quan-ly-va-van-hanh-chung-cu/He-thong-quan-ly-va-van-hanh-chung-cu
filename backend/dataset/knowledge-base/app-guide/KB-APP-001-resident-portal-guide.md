@@ -42,7 +42,7 @@ sections:
 ---
 
 > **CẢNH BÁO BẢN NHÁP (`status: DRAFT`, `doNotIndex: true`):**
-> Tài liệu này được biên soạn trực tiếp từ mã nguồn thực tế tại commit `6953abc247cb60f26a4a96de018cc72f809967da` (ngày `2026-12-30`), **CHƯA được phê duyệt** và **KHÔNG được đưa vào resident retrieval**. Không mô tả các chức năng chưa triển khai như đã hoạt động.
+> Tài liệu này được biên soạn trực tiếp từ mã nguồn thực tế tại commit `6953abc247cb60f26a4a96de018cc72f809967da` và đã đối chiếu lại tại `0b1125f53e7e763568d8ba04b7a2101cda891b25` (ngày `2026-12-30`), **CHƯA được phê duyệt** và **KHÔNG được đưa vào resident retrieval**. Tài liệu **phải được rà soát và cập nhật lại mỗi khi tuyến đường, quyền truy cập, giới hạn validation hoặc luồng API của Resident Web Portal thay đổi**. Không mô tả các chức năng chưa triển khai như đã hoạt động.
 
 ## 1. Phạm vi tài liệu và điều kiện truy cập
 
@@ -51,7 +51,7 @@ Hướng dẫn áp dụng cho người dùng có vai trò **`RESIDENT`** truy c�
 ## 2. Đăng nhập, tự đăng ký và cài đặt tài khoản
 
 - **Đăng nhập (`/login`):** Nhập tài khoản/email/SĐT và mật khẩu (`POST /api/auth/login`). Nút `DEMO` chỉ xuất hiện trong môi trường phát triển/kiểm thử; bản production khóa tính năng này.
-- **Tự đăng ký tài khoản cư dân (`/login` — chế độ đăng ký):** Gửi biểu mẫu đăng ký qua `POST /api/auth/register`. Sau khi đăng ký, tài khoản cần được Ban quản lý phê duyệt và gán căn hộ trước khi sử dụng đầy đủ chức năng theo căn hộ.
+- **Tự đăng ký tài khoản cư dân (`/login` — chế độ đăng ký):** Gửi biểu mẫu đăng ký qua `POST /api/auth/register` (`auth-access.handlers.ts`). Tài khoản mới được tạo với **`isApproved: false`** (backend từ chối nếu căn hộ chọn đã lưu trữ hoặc đang `MAINTENANCE`). Khi chưa được Ban quản lý phê duyệt (`isApproved === false`), đăng nhập trả về **`403 Forbidden`**; các chức năng theo căn hộ cũng yêu cầu tài khoản đã được gán `roomId`.
 - **Cài đặt tài khoản cá nhân (`ResidentSettingsModal.tsx`):**
   - Xem và cập nhật thông tin cá nhân qua `GET/PUT /api/auth/me`.
   - Đổi mật khẩu qua `PUT /api/auth/change-password` (giới hạn nhập tối đa `100` ký tự trên biểu mẫu).
@@ -69,11 +69,12 @@ Hướng dẫn áp dụng cho người dùng có vai trò **`RESIDENT`** truy c�
 
 - **Hóa đơn của tôi (`/resident/invoices`):**
   - Tra cứu danh sách hóa đơn của căn hộ và số tiền còn phải nộp (`GET /api/invoices/my-invoice`).
-  - Tạo/xem mã **VietQR** thanh toán cho hóa đơn (`GET /api/invoices/:id/vietqr`).
-  - **Giới hạn quan trọng:** Cổng web **không** tự động trừ tiền từ tài khoản ngân hàng hoặc ví điện tử. Sau khi chuyển khoản, việc xác nhận thanh toán phụ thuộc vào đối soát/ghi nhận của Ban quản lý. Nếu tòa nhà chưa cấu hình thông tin ngân hàng nhận tiền, chức năng sinh mã VietQR sẽ báo lỗi theo chính sách fail-closed.
+  - Tạo/xem mã **VietQR** thanh toán cho hóa đơn (`GET /api/invoices/:id/vietqr` — `invoices-read.handlers.ts`, `vietqr.ts`).
+  - **Hành vi khi thiếu cấu hình ngân hàng:** Nếu chưa cấu hình tài khoản ngân hàng nhận tiền (`BuildingConfig.bankId`/`bankAccountNo` hoặc `BQL_BANK_ID`/`BQL_ACCOUNT_NO`) và không bật chế độ demo (hoặc trên production), API **fail-closed với mã `HTTP 503`** (`VietQRConfigError`). Hóa đơn đã thanh toán `100%` trả `vietQrUrl: null`; hóa đơn lịch sử có số dư lẻ thập phân VND trả mã lỗi `VIETQR_FRACTIONAL_RECONCILIATION_REQUIRED`; đầu vào không hợp lệ trả `HTTP 400`.
+  - **Giới hạn quan trọng:** Cổng web **không** tự động trừ tiền từ tài khoản ngân hàng hoặc ví điện tử. Sau khi chuyển khoản, việc xác nhận thanh toán phụ thuộc vào đối soát/ghi nhận của Ban quản lý.
 - **Chỉ số điện / nước (`/resident/meters`):**
-  - **Chức năng đang tồn tại** ở chế độ chỉ đọc: xem danh sách đồng hồ (`GET /api/meters`) và lịch sử chỉ số theo trạng thái `APPROVED` (Đã duyệt), `PENDING_APPROVAL` (Chờ duyệt) hoặc `REJECTED` (Từ chối) qua `GET /api/meters/readings`.
-  - **Điều kiện quyền:** Yêu cầu tài khoản có quyền **`meters.view`**. Nếu chưa được cấp quyền, màn hình sẽ hiển thị thông báo: *"Tài khoản của bạn chưa được cấp quyền xem chỉ số đồng hồ (meters.view)."*
+  - **Chức năng đang tồn tại ở chế độ chỉ đọc:** `GET /api/meters` và `GET /api/meters/readings` (`backend/src/modules/finance/meters.controller.ts`) yêu cầu chính xác quyền **`meters.view`**, và backend **tự khóa phạm vi theo `req.user.roomId`** (trả danh sách rỗng nếu chưa được gán căn hộ). Cư dân xem lịch sử theo trạng thái `APPROVED` (Đã duyệt), `PENDING_APPROVAL` (Chờ duyệt) hoặc `REJECTED` (Từ chối) và **không** có quyền ghi chỉ số (`meters.read`) hay duyệt chỉ số (`meters.approve`).
+  - Nếu tài khoản chưa được cấp `meters.view`, màn hình hiển thị thông báo: *"Tài khoản của bạn chưa được cấp quyền xem chỉ số đồng hồ (meters.view)."*
 
 ## 5. Tạo yêu cầu sửa chữa, báo giá và đánh giá
 
@@ -82,19 +83,24 @@ Màn hình **Hỗ trợ sửa chữa (`/resident/tickets`)** gồm 3 phần thao
 1. **Tạo yêu cầu mới (`CreateTicketTab.tsx` — `POST /api/tickets`):**
    - Chọn loại yêu cầu: **`BUILDING_MAINTENANCE`** *(Bảo trì miễn phí — Loại A)* hoặc **`PAID_REPAIR`** *(Sửa chữa có phí — có quy trình báo giá)*.
    - Chọn mức độ ưu tiên: `LOW`, `MEDIUM`, `HIGH`, `URGENT`.
-   - Đính kèm ảnh hiện trường: **tối đa `5` ảnh** (`MAX_RESIDENT_TICKET_IMAGES = 5`), tải trực tiếp lên Cloudinary qua luồng có chữ ký (`POST /api/media/signature` → upload trực tiếp → `POST /api/media/confirm`). Biểu mẫu cư dân hiện **không hỗ trợ upload video**.
+   - Đính kèm ảnh hiện trường: giao diện cư dân cho phép **tối đa `5` ảnh** (`MAX_RESIDENT_TICKET_IMAGES = 5`), định dạng **`jpg`, `jpeg`, `png`, `webp`**, tối đa **`5 MB`/ảnh**, `deliveryType = 'authenticated'` (quyền `media.upload_tickets`), tải trực tiếp lên Cloudinary qua luồng có chữ ký (`POST /api/media/signature` → upload trực tiếp → `POST /api/media/confirm`). Biểu mẫu cư dân **không hỗ trợ upload video** *(dù chính sách backend `MEDIA_PURPOSE_POLICIES.tickets` ở tầng API có khai báo video `mp4`/`mov` tối đa `20 MB`)*.
 2. **Theo dõi tiến độ & báo giá (`TicketTimelineTab.tsx`):**
-   - Xem chi tiết phiếu (`GET /api/tickets/my-tickets`, `GET /api/tickets/:id`).
-   - Với phiếu `PAID_REPAIR`, xem lịch sử phiên bản báo giá qua `TicketQuotesHistoryPanel` và phản hồi báo giá (`POST /api/tickets/:id/quotes/:quoteId/respond`) khi ở trạng thái chờ cư dân.
-   - Hủy phiếu (`POST /api/tickets/:id/cancel`) khi trạng thái phiếu còn cho phép hủy.
-3. **Nghiệm thu & đánh giá (`TicketRatingTab.tsx`):**
-   - Cập nhật xác nhận nghiệm thu theo luồng trạng thái (`PATCH /api/tickets/:id/status`) và gửi đánh giá kèm nhận xét (tối đa `500` ký tự) qua `POST /api/tickets/:id/rate` khi phiếu đủ điều kiện.
+   - Xem chi tiết phiếu do chính tài khoản tạo (`GET /api/tickets/my-tickets`, `GET /api/tickets/:id`).
+   - Với phiếu `PAID_REPAIR`, xem lịch sử phiên bản báo giá qua `TicketQuotesHistoryPanel` và phản hồi qua `POST /api/tickets/:id/quotes/:quoteId/respond` (`tickets.quotes.handlers.ts`): yêu cầu `Role.RESIDENT`, quyền `quotes.respond` và đúng chủ phiếu (`residentId === currentUser.id`); **chỉ được phản hồi `ACCEPT` hoặc `REJECT` khi phiếu đang `PENDING`, báo giá là phiên bản mới nhất đang ở trạng thái `SENT` và chưa quá hạn `validUntil`** (quá hạn trả `409 QUOTE_EXPIRED`; có thể kèm `cancelTicket: true` khi `REJECT` để hủy phiếu `PENDING`).
+   - Hủy phiếu (`POST /api/tickets/:id/cancel`): cư dân **chỉ tự hủy được khi phiếu đang ở trạng thái `PENDING`**.
+3. **Nghiệm thu, yêu cầu sửa lại & đánh giá (`TicketRatingTab.tsx`):**
+   - Endpoint cập nhật trạng thái thực tế là **`PUT /api/tickets/:id/status`** *(không phải `PATCH`)* — cư dân tạo phiếu **không được đổi trạng thái tùy ý**. Theo state machine trong `tickets.validator.ts`, cư dân chỉ được phép thực hiện đúng **3 bước chuyển**:
+     1. **`PENDING → CANCELLED`** (tự hủy phiếu chưa xử lý).
+     2. **`COMPLETED → CLOSED`** (xác nhận nghiệm thu/đóng phiếu — hoặc dùng `POST /api/tickets/:id/rate` kèm điểm `1–5` và nhận xét tối đa `500` ký tự).
+     3. **`COMPLETED → IN_PROGRESS`** (từ chối nghiệm thu, yêu cầu sửa lại).
+   - Cư dân **không** được gán thợ, bắt đầu thi công (`ASSIGNED → IN_PROGRESS`), tự báo `COMPLETED` hoặc mở lại phiếu `CLOSED`.
 
 ## 6. Cảnh báo khẩn cấp, góp ý, bảng tin và tài liệu tòa nhà
 
 - **Khẩn cấp — SOS / Báo cháy (`/resident/emergency`):**
-  - Hai nút độc lập: **SOS — Cần hỗ trợ khẩn** (`SOS`) và **Báo cháy nội bộ** (`FIRE_ALARM`), có hộp thoại xác nhận trước khi gửi (`POST /api/emergency-alerts`), kèm mô tả tùy chọn (tối đa `500` ký tự) và lịch sử trạng thái tiếp nhận (`GET /api/emergency-alerts`).
-  - **Cảnh báo an toàn bắt buộc:** Tính năng này **chỉ gửi cảnh báo nội bộ trong tòa nhà** tới nhân sự trực; **KHÔNG tự động gọi `114`, `113` hoặc `115`**.
+  - Hai nút độc lập: **SOS — Cần hỗ trợ khẩn** (`SOS`) và **Báo cháy nội bộ** (`FIRE_ALARM`), có hộp thoại xác nhận trước khi gửi (`POST /api/emergency-alerts`, yêu cầu `Role.RESIDENT`, `emergency.trigger`, tài khoản `isApproved` và `isActive`), kèm mô tả tùy chọn (tối đa `500` ký tự) và lịch sử trạng thái tiếp nhận (`GET /api/emergency-alerts`). Không có API xóa cảnh báo.
+  - **Định tuyến nội bộ (`emergency.controller.ts` & `emergency.service.ts`):** `FIRE_ALARM` phát tới **An ninh, Ban quản lý và Kỹ thuật**; `SOS` phát tới **An ninh và Ban quản lý** (nhân sự kỹ thuật không có `emergency.acknowledge` chỉ xem `FIRE_ALARM`).
+  - **Cảnh báo an toàn bắt buộc:** Tính năng này **chỉ gửi cảnh báo nội bộ trong tòa nhà**; **KHÔNG tự động gọi `114`, `113`, `115` hay kết nối tủ báo cháy vật lý**.
 - **Góp ý của tôi (`/resident/feedback`):** Gửi góp ý mới (`POST /api/feedback`, tiêu đề tối đa `200` ký tự, nội dung tối đa `2.000` ký tự) và theo dõi phản hồi từ BQL (`GET /api/feedback/my-feedback`).
 - **Bảng tin tòa nhà (`/resident/notifications`):** Xem thông báo (`GET /api/notifications`), đánh dấu đã đọc từng thông báo (`PATCH /api/notifications/:id/read`) hoặc đọc tất cả (`POST /api/notifications/read-all`). Trạng thái đã đọc lưu trên máy chủ PostgreSQL và đồng bộ realtime.
 - **Tài liệu tòa nhà (`/resident/documents`):** Xem các tài liệu đã xuất bản dành cho cư dân (`GET /api/documents`: chỉ trả về `PUBLISHED`, `visibility = RESIDENTS`, `category != INTERNAL_SOP`, còn hiệu lực UTC) và tải tệp đính kèm có chữ ký qua `GET /api/documents/:id/download`.
