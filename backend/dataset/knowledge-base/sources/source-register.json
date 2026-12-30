@@ -1,23 +1,28 @@
 {
-  "schemaVersion": "1.0.0",
-  "updatedAt": "2026-12-30T13:58:01Z",
+  "schemaVersion": "1.1.0",
+  "updatedAt": "2026-12-30T14:15:26Z",
+  "asOfDate": "2026-12-30",
   "corpusStatus": "INCOMPLETE_MISSING_BUILDING_SOURCES",
   "approvedSourceCount": 0,
   "summary": {
-    "checkedOfficialUrls": 8,
-    "downloadedSourceCount": 7,
-    "downloadedFileCount": 10,
-    "totalDownloadedBytes": 33561013,
-    "verifiedOriginCount": 7,
-    "pendingReviewCount": 7,
+    "checkedOfficialUrls": 14,
+    "downloadedSourceCount": 9,
+    "downloadedFileCount": 17,
+    "totalDownloadedBytes": 62557877,
+    "verifiedOriginCount": 9,
+    "pendingReviewCount": 9,
+    "amendingLawReferenceCount": 7,
     "unavailableOrExcludedCount": 1,
-    "likelyScannedPdfFiles": 2,
+    "confirmedScannedPdfFiles": 3,
+    "wordAlternativeFiles": 4,
     "exceedsWave1Max100PagesFiles": 2
   },
   "governancePolicy": {
     "defaultReviewStatus": "PENDING_REVIEW",
     "autoApproveAllowed": false,
     "buildingConfigAddressStatus": "UNCONFIGURED_NULL",
+    "consolidationDateRule": "Ngày consolidatedAt là ngày lập Văn bản hợp nhất (VBHN), KHÔNG mặc định là ngày hiệu lực của toàn bộ điều khoản bên trong. Mọi VBHN đặt effectiveFrom = null và ghi rõ consolidatedInstruments[].",
+    "futureEffectiveRule": "Văn bản có legalStatus = FUTURE_EFFECTIVE (ví dụ 56/2026/QH16 hiệu lực 01/07/2027) tuyệt đối KHÔNG được dùng để khẳng định quy định đang có hiệu lực tại ngày 30/12/2026.",
     "notes": "Mọi tài liệu pháp luật tải về chỉ phục vụ đối chiếu và chuẩn bị Knowledge Corpus; tuyệt đối không tự động sử dụng để trả lời cư dân trước khi có phê duyệt chính thức và nạp vào PostgreSQL BuildingDocument (PUBLISHED, RESIDENTS, != INTERNAL_SOP, còn hiệu lực UTC)."
   },
   "sources": [
@@ -27,8 +32,9 @@
       "documentNumber": "27/2023/QH15",
       "issuingAuthority": "Quốc hội",
       "issuedAt": "2023-11-27",
+      "consolidatedAt": null,
       "effectiveFrom": "2024-08-01",
-      "effectiveTo": null,
+      "effectiveTo": "2027-06-30",
       "legalStatus": "IN_FORCE_AMENDED",
       "jurisdiction": "NATIONAL",
       "category": "regulations",
@@ -36,6 +42,21 @@
       "downloadedAt": "2026-12-30T13:58:01Z",
       "localFilePath": "backend/dataset/knowledge-base/sources/raw/luat-27-2023-qh15-part1.pdf",
       "sha256": "c647b16e5570e74ade61f6fc23128f8d878a81d979753f95160579cb5a3fb907",
+      "supersedes": [],
+      "supersededBy": [
+        "SRC-LAW-HOUSING-56-2026"
+      ],
+      "amends": [],
+      "amendedBy": [
+        "43/2024/QH15",
+        "47/2024/QH15",
+        "84/2025/QH15",
+        "90/2025/QH15",
+        "93/2025/QH15",
+        "113/2025/QH15",
+        "142/2025/QH15"
+      ],
+      "transitionalRules": "Hiệu lực gốc trên Công báo là 01/01/2025; được Luật 43/2024/QH15 đẩy sớm lên 01/08/2024. Hết hiệu lực từ 01/07/2027 theo khoản 2 Điều 128 Luật Nhà ở 56/2026/QH16, TRỪ các nội dung chuyển tiếp tại Điều 129 Luật 56/2026/QH16 (gồm khoản 11 về chỗ để xe ô tô, kinh phí bảo trì, Ban quản trị và nguồn thu phần sở hữu chung).",
       "files": [
         {
           "part": 1,
@@ -45,8 +66,10 @@
           "bytes": 1369519,
           "sha256": "c647b16e5570e74ade61f6fc23128f8d878a81d979753f95160579cb5a3fb907",
           "pageCount": 94,
-          "pdfInspection": "TEXT_EXTRACTABLE_NEEDS_FULL_CHECK",
-          "notes": "Cần lưu ý chuẩn hóa khoảng trắng giữa dấu tiếng Việt khi trích xuất text layer từ bản Công báo."
+          "pagesWithText": 93,
+          "totalNonWsChars": 156224,
+          "fullInspection": "TEXT_EXTRACTABLE_ALL_PAGES_VERIFIED",
+          "notes": "Phần 1 (Công báo Số 37 + 38/Ngày 08-01-2024). Có hiện tượng tách khoảng trắng nhỏ giữa chữ có dấu trong PDF text layer."
         },
         {
           "part": 2,
@@ -56,11 +79,72 @@
           "bytes": 770141,
           "sha256": "04e0f3730aa2e1f3fc9c5e7e0c40485a88e5fac18b3a00b9b89e923591f520eb",
           "pageCount": 61,
-          "pdfInspection": "TEXT_EXTRACTABLE_NEEDS_FULL_CHECK",
-          "notes": "Phần tiếp theo (Công báo Số 39 + 40/Ngày 08-01-2024). Tổng cộng 155 trang qua 2 tệp."
+          "pagesWithText": 61,
+          "totalNonWsChars": 100012,
+          "fullInspection": "TEXT_EXTRACTABLE_ALL_PAGES_VERIFIED",
+          "notes": "Phần 2 từ Chương VIII Quản lý, sử dụng nhà ở (Công báo Số 39 + 40/Ngày 08-01-2024)."
         }
       ],
-      "applicabilityNotes": "Áp dụng toàn quốc. Ngày hiệu lực ghi trên trang gốc là 01-01-2025, đã được đẩy sớm lên 01-08-2024 và sửa đổi/bổ sung bởi Luật 43/2024/QH15 (SRC-LAW-AMEND-43-2024). Cần đối chiếu thêm các văn bản sửa đổi/hợp nhất mới hơn nếu có trước khi phê duyệt nội dung trả lời cư dân.",
+      "alternateRepresentations": [],
+      "applicabilityNotes": "Áp dụng toàn quốc tại ngày 30/12/2026 (đọc kèm chuỗi 7 luật sửa đổi liệt kê tại Điều 128 Luật 56/2026/QH16). Bị thay thế từ 01/07/2027 bởi SRC-LAW-HOUSING-56-2026 trừ ngoại lệ chuyển tiếp Điều 129.",
+      "reviewStatus": "PENDING_REVIEW"
+    },
+    {
+      "sourceId": "SRC-LAW-HOUSING-56-2026",
+      "title": "Luật Nhà ở số 56/2026/QH16",
+      "documentNumber": "56/2026/QH16",
+      "issuingAuthority": "Quốc hội",
+      "issuedAt": "2026-11-21",
+      "consolidatedAt": null,
+      "effectiveFrom": "2027-07-01",
+      "effectiveTo": null,
+      "legalStatus": "FUTURE_EFFECTIVE",
+      "jurisdiction": "NATIONAL",
+      "category": "regulations",
+      "officialSourceUrl": "https://vanban.chinhphu.vn/?docid=220670&orggroupid=1&pageid=27160",
+      "secondaryOfficialUrls": [
+        "https://congbao.chinhphu.vn/van-ban/luat-so-56-2026-qh16-472150.htm"
+      ],
+      "downloadedAt": "2026-12-30T14:15:26Z",
+      "localFilePath": "backend/dataset/knowledge-base/sources/raw/luat-56-2026-qh16.signed.pdf",
+      "sha256": "cdb36f595323efb77e3fc51d341fbbfe97dab8963606dd83c3688e992c839c40",
+      "supersedes": [
+        "SRC-LAW-HOUSING-27-2023",
+        "Nghị quyết số 201/2025/QH15 (ngày 29/05/2025)"
+      ],
+      "amends": [],
+      "amendedBy": [],
+      "transitionalRules": "Điều 129 (14 khoản) — đặc biệt khoản 11 về quản lý, sử dụng nhà chung cư: (a) hợp đồng mua/thuê chỗ để xe ô tô ký trước 01/07/2027 tiếp tục thực hiện; (b) kinh phí bảo trì CĐT đã nộp cho phần chưa bán/thuê mua tiếp tục theo luật trước; (c) thành viên Ban quản trị đã bầu tiếp tục nhiệm kỳ đến khi miễn nhiệm/bãi nhiệm/hết nhiệm kỳ; (d) nguồn thu khai thác phần sở hữu chung đã nộp vào tài khoản kinh phí bảo trì trước 01/07/2027 tiếp tục theo Luật 27/2023/QH15.",
+      "files": [
+        {
+          "part": 1,
+          "fileName": "luat-56-2026-qh16.signed.pdf",
+          "localFilePath": "backend/dataset/knowledge-base/sources/raw/luat-56-2026-qh16.signed.pdf",
+          "downloadUrl": "https://datafiles.chinhphu.vn/cpp/files/vbpq/2026/12/luat56nhao.signed.pdf",
+          "bytes": 24324892,
+          "sha256": "cdb36f595323efb77e3fc51d341fbbfe97dab8963606dd83c3688e992c839c40",
+          "pageCount": 91,
+          "pagesWithText": 0,
+          "totalNonWsChars": 0,
+          "fullInspection": "CONFIRMED_SCANNED_IMAGE_PDF_ZERO_TEXT",
+          "notes": "Bản PDF gốc ký số (91 trang, 24.3 MB) không có lớp văn bản ở toàn bộ 91 trang. Sử dụng bản DOCX chính thức từ Công báo trong alternateRepresentations để trích xuất."
+        }
+      ],
+      "alternateRepresentations": [
+        {
+          "representationType": "OFFICIAL_WORD_DOCX",
+          "fileName": "luat-56-2026-qh16.signed.docx",
+          "localFilePath": "backend/dataset/knowledge-base/sources/raw/luat-56-2026-qh16.signed.docx",
+          "officialPageUrl": "https://congbao.chinhphu.vn/van-ban/luat-so-56-2026-qh16-472150.htm",
+          "downloadUrl": "https://congbaocdn.chinhphu.vn/180507251028987904/2026/12/28/472150-1798186650_1798428977_signed.docx?download=1",
+          "bytes": 183217,
+          "sha256": "51d8e3b8160fc9e2ba501dba598f6ec71e699631df161155f0c7b93d9d3b4b40",
+          "downloadedAt": "2026-12-30T14:15:26Z",
+          "structureInspection": "VERIFIED_XML: 13 Chương, 129 Điều, 1298 đoạn văn, 219009 ký tự Unicode tiếng Việt. Điều 128 và Điều 129 đọc rõ nguyên văn.",
+          "notes": "Cùng một văn bản pháp luật với PDF gốc; lưu dưới dạng alternate representation (không tạo bản ghi luật thứ hai)."
+        }
+      ],
+      "applicabilityNotes": "NOT_YET_IN_FORCE tại ngày 30/12/2026. Ban hành 21/11/2026, có hiệu lực từ 01/07/2027 (Điều 128.1). TUYỆT ĐỐI KHÔNG dùng để khẳng định quy định đang có hiệu lực vào ngày 30/12/2026.",
       "reviewStatus": "PENDING_REVIEW"
     },
     {
@@ -69,15 +153,22 @@
       "documentNumber": "43/2024/QH15",
       "issuingAuthority": "Quốc hội",
       "issuedAt": "2024-06-29",
+      "consolidatedAt": null,
       "effectiveFrom": "2024-08-01",
       "effectiveTo": null,
-      "legalStatus": "REVIEW_REQUIRED",
+      "legalStatus": "IN_FORCE_PARTIALLY_SUPERSEDED_FUTURE",
       "jurisdiction": "NATIONAL",
       "category": "regulations",
       "officialSourceUrl": "https://vanban.chinhphu.vn/?classid=1&docid=211201&pageid=27160&typegroupid=3",
       "downloadedAt": "2026-12-30T13:58:01Z",
       "localFilePath": "backend/dataset/knowledge-base/sources/raw/luat-43-2024-qh15.pdf",
       "sha256": "859d1f08a3a9fd5555ffc4396226cb2c86a4c48c6f577331cdd476071d2e00f4",
+      "supersedes": [],
+      "amends": [
+        "SRC-LAW-HOUSING-27-2023"
+      ],
+      "amendedBy": [],
+      "transitionalRules": "Phần sửa đổi Luật Nhà ở 27/2023/QH15 sẽ hết hiệu lực theo Luật 56/2026/QH16 từ 01/07/2027 (trừ chuyển tiếp Điều 129 Luật 56/2026/QH16).",
       "files": [
         {
           "part": 1,
@@ -87,11 +178,14 @@
           "bytes": 323968,
           "sha256": "859d1f08a3a9fd5555ffc4396226cb2c86a4c48c6f577331cdd476071d2e00f4",
           "pageCount": 2,
-          "pdfInspection": "TEXT_EXTRACTABLE_NEEDS_FULL_CHECK",
-          "notes": "Bản Công báo Số 987 + 988/Ngày 25-8-2024 (2 trang), có lớp văn bản rõ ràng."
+          "pagesWithText": 2,
+          "totalNonWsChars": 2841,
+          "fullInspection": "TEXT_EXTRACTABLE_ALL_PAGES_VERIFIED",
+          "notes": "Bản Công báo Số 987 + 988/Ngày 25-8-2024 (2 trang), lớp văn bản rõ ràng."
         }
       ],
-      "applicabilityNotes": "Áp dụng toàn quốc. Sửa đổi hiệu lực thi hành của Luật Nhà ở 27/2023/QH15 sang 01-08-2024. Đọc kèm SRC-LAW-HOUSING-27-2023; cần rà soát pháp lý để xác nhận không có văn bản thay thế/sửa đổi bổ sung mới hơn.",
+      "alternateRepresentations": [],
+      "applicabilityNotes": "Áp dụng toàn quốc. Đẩy sớm hiệu lực thi hành của Luật Nhà ở 27/2023/QH15 sang 01/08/2024.",
       "reviewStatus": "PENDING_REVIEW"
     },
     {
@@ -100,7 +194,8 @@
       "documentNumber": "17/VBHN-BXD",
       "issuingAuthority": "Bộ Xây dựng",
       "issuedAt": "2026-03-24",
-      "effectiveFrom": "2026-03-24",
+      "consolidatedAt": "2026-03-24",
+      "effectiveFrom": null,
       "effectiveTo": null,
       "legalStatus": "REVIEW_REQUIRED",
       "jurisdiction": "NATIONAL",
@@ -109,6 +204,36 @@
       "downloadedAt": "2026-12-30T13:58:01Z",
       "localFilePath": "backend/dataset/knowledge-base/sources/raw/17-vbhn-bxd-2026.pdf",
       "sha256": "58aa280aa028addc737f05e9036d4d13252f0bc79f3b311c4ad8c634e0aaf4cc",
+      "supersedes": [],
+      "amends": [],
+      "amendedBy": [],
+      "consolidatedInstruments": [
+        {
+          "documentNumber": "05/2024/TT-BXD",
+          "role": "BASE",
+          "issuedAt": "2024-07-31",
+          "effectiveFrom": "2024-08-01"
+        },
+        {
+          "documentNumber": "09/2025/TT-BXD",
+          "role": "AMENDING",
+          "issuedAt": "2025-06-13",
+          "effectiveFrom": "2025-07-01"
+        },
+        {
+          "documentNumber": "32/2025/TT-BXD",
+          "role": "AMENDING",
+          "issuedAt": "2025-11-10",
+          "effectiveFrom": "2025-11-10"
+        },
+        {
+          "documentNumber": "08/2026/TT-BXD",
+          "role": "AMENDING",
+          "issuedAt": "2026-02-15",
+          "effectiveFrom": "2026-02-15"
+        }
+      ],
+      "transitionalRules": "Văn bản hợp nhất không thay thế ngày hiệu lực của từng Thông tư gốc; cần đối chiếu điều khoản chuyển tiếp trong 05/2024, 09/2025, 32/2025 và 08/2026/TT-BXD.",
       "files": [
         {
           "part": 1,
@@ -118,8 +243,10 @@
           "bytes": 1585835,
           "sha256": "58aa280aa028addc737f05e9036d4d13252f0bc79f3b311c4ad8c634e0aaf4cc",
           "pageCount": 72,
-          "pdfInspection": "TEXT_EXTRACTABLE_NEEDS_FULL_CHECK",
-          "notes": "Văn bản chính (72 trang) từ cổng thông tin chính thức Bộ Xây dựng (moc.gov.vn)."
+          "pagesWithText": 72,
+          "totalNonWsChars": 149340,
+          "fullInspection": "TEXT_EXTRACTABLE_ALL_PAGES_VERIFIED",
+          "notes": "Văn bản chính (72/72 trang có text layer) từ moc.gov.vn."
         },
         {
           "part": 2,
@@ -129,11 +256,14 @@
           "bytes": 1183484,
           "sha256": "69c09be0c3cee05960bb6940012c000f320da9a20a04e5785e63ca3ef5a3e1c7",
           "pageCount": 74,
-          "pdfInspection": "TEXT_EXTRACTABLE_NEEDS_FULL_CHECK",
-          "notes": "Phụ lục đi kèm (74 trang). Có cảnh báo font TrueType nhỏ khi đọc bằng PDF.js; cần kiểm tra kỹ chữ tiếng Việt khi trích xuất Wave 2."
+          "pagesWithText": 74,
+          "totalNonWsChars": 108241,
+          "fullInspection": "TEXT_EXTRACTABLE_ALL_PAGES_VERIFIED",
+          "notes": "Phụ lục đi kèm (74/74 trang có text layer); có cảnh báo font TrueType nhỏ khi đọc bằng PDF.js."
         }
       ],
-      "applicabilityNotes": "Áp dụng toàn quốc. Văn bản hợp nhất (không thay thế hiệu lực pháp lý của từng Thông tư gốc được hợp nhất). Cần chuyên gia pháp chế rà soát các điều khoản thực tế về quản lý, sử dụng nhà chung cư và văn bản sửa đổi sau 24-03-2026.",
+      "alternateRepresentations": [],
+      "applicabilityNotes": "Áp dụng toàn quốc. Ngày lập VBHN (24/03/2026) KHÔNG phải ngày hiệu lực chung của mọi điều khoản — xem consolidatedInstruments[]. Cần rà soát thêm các Thông tư sửa đổi sau 24/03/2026 (nếu có).",
       "reviewStatus": "PENDING_REVIEW"
     },
     {
@@ -142,6 +272,7 @@
       "documentNumber": "21/VBHN-BXD",
       "issuingAuthority": "Bộ Xây dựng",
       "issuedAt": "2026-03-30",
+      "consolidatedAt": "2026-03-30",
       "effectiveFrom": null,
       "effectiveTo": null,
       "legalStatus": "REVIEW_REQUIRED",
@@ -151,6 +282,24 @@
       "downloadedAt": "2026-12-30T13:58:01Z",
       "localFilePath": "backend/dataset/knowledge-base/sources/raw/21-vbhn-bxd-2026.pdf",
       "sha256": "5966f9e675e0aacb3324dcf02e6c6016a9c9e917bebad4ed943840bc92d18252",
+      "supersedes": [],
+      "amends": [],
+      "amendedBy": [],
+      "consolidatedInstruments": [
+        {
+          "documentNumber": "95/2024/NĐ-CP",
+          "role": "BASE",
+          "issuedAt": "2024-07-24",
+          "effectiveFrom": "2024-08-01"
+        },
+        {
+          "documentNumber": "54/2026/NĐ-CP",
+          "role": "AMENDING",
+          "issuedAt": "2026-02-09",
+          "effectiveFrom": "2026-02-09"
+        }
+      ],
+      "transitionalRules": "Xem điều khoản chuyển tiếp của Nghị định 95/2024/NĐ-CP và Nghị định 54/2026/NĐ-CP; khi Luật 56/2026/QH16 có hiệu lực (01/07/2027) cần đối chiếu nghị định hướng dẫn mới.",
       "files": [
         {
           "part": 1,
@@ -160,8 +309,10 @@
           "bytes": 1164209,
           "sha256": "5966f9e675e0aacb3324dcf02e6c6016a9c9e917bebad4ed943840bc92d18252",
           "pageCount": 106,
-          "pdfInspection": "TEXT_EXTRACTABLE_NEEDS_FULL_CHECK",
-          "notes": "106 trang — vượt ngưỡng MAX_PDF_PAGES=100 mặc định của Wave 1; cần xử lý theo phân đoạn khi nạp ở Wave 2."
+          "pagesWithText": 106,
+          "totalNonWsChars": 215343,
+          "fullInspection": "TEXT_EXTRACTABLE_ALL_PAGES_VERIFIED",
+          "notes": "106/106 trang có text layer; vượt ngưỡng MAX_PDF_PAGES=100 mặc định của Wave 1 nên cần phân đoạn khi xử lý ở Wave 2."
         },
         {
           "part": 2,
@@ -171,11 +322,14 @@
           "bytes": 398422,
           "sha256": "f0b44e721d0ae2b2e926e1a96ad8a0799a05cd6534c10137091b3c2f396834c8",
           "pageCount": 64,
-          "pdfInspection": "TEXT_EXTRACTABLE_NEEDS_FULL_CHECK",
-          "notes": "Phụ lục kèm theo (64 trang); phát hiện tách dấu/khoảng trắng nhỏ trên trang 1."
+          "pagesWithText": 62,
+          "totalNonWsChars": 68831,
+          "fullInspection": "TEXT_EXTRACTABLE_ALL_PAGES_VERIFIED",
+          "notes": "62/64 trang có text layer (2 trang phụ lục trống/biểu mẫu); phát hiện tách dấu nhỏ ở trang 1."
         }
       ],
-      "applicabilityNotes": "Áp dụng toàn quốc. Trang metadata vanban.chinhphu.vn không liệt kê ngày hiệu lực riêng cho bản hợp nhất (cần đối chiếu ngày hiệu lực của từng Nghị định gốc bên trong). Không tự suy đoán effectiveFrom.",
+      "alternateRepresentations": [],
+      "applicabilityNotes": "Áp dụng toàn quốc. Ngày lập VBHN (30/03/2026) KHÔNG phải ngày hiệu lực chung — xem consolidatedInstruments[].",
       "reviewStatus": "PENDING_REVIEW"
     },
     {
@@ -184,15 +338,43 @@
       "documentNumber": "58/VBHN-VPQH",
       "issuingAuthority": "Văn phòng Quốc hội",
       "issuedAt": "2026-03-23",
+      "consolidatedAt": "2026-03-23",
       "effectiveFrom": null,
       "effectiveTo": null,
       "legalStatus": "REVIEW_REQUIRED",
       "jurisdiction": "NATIONAL",
       "category": "fire-safety-emergency",
       "officialSourceUrl": "https://vanban.chinhphu.vn/?classid=2629&docid=217298&orggroupid=1&pageid=27160",
+      "secondaryOfficialUrls": [
+        "https://congbao.chinhphu.vn/van-ban/van-ban-hop-nhat-so-58-vbhn-vpqh-469188.htm"
+      ],
       "downloadedAt": "2026-12-30T13:58:01Z",
       "localFilePath": "backend/dataset/knowledge-base/sources/raw/58-vbhn-vpqh-2026.pdf",
       "sha256": "de414791510821c95ac718dfdb1d7bcbbadff51f0e03fc1190de76e33580aaa7",
+      "supersedes": [],
+      "amends": [],
+      "amendedBy": [],
+      "consolidatedInstruments": [
+        {
+          "documentNumber": "55/2024/QH15",
+          "role": "BASE",
+          "issuedAt": "2024-11-29",
+          "effectiveFrom": "2025-07-01"
+        },
+        {
+          "documentNumber": "118/2025/QH15",
+          "role": "AMENDING",
+          "issuedAt": "2025-12-10",
+          "effectiveFrom": "2026-07-01"
+        },
+        {
+          "documentNumber": "135/2025/QH15",
+          "role": "AMENDING",
+          "issuedAt": "2025-12-10",
+          "effectiveFrom": "2026-07-01"
+        }
+      ],
+      "transitionalRules": "Xem điều khoản chuyển tiếp của Luật PCCC & CNCH 55/2024/QH15 (bao gồm khoản 7 điều khoản chuyển tiếp xử lý cơ sở đang bị tạm đình chỉ/đình chỉ trước 01/07/2025).",
       "files": [
         {
           "part": 1,
@@ -202,11 +384,27 @@
           "bytes": 18216306,
           "sha256": "de414791510821c95ac718dfdb1d7bcbbadff51f0e03fc1190de76e33580aaa7",
           "pageCount": 40,
-          "pdfInspection": "LIKELY_SCANNED_IMAGE_PDF",
-          "notes": "40 trang (18.2 MB), trang 1 có 0 ký tự văn bản trích xuất được qua unpdf. Cần OCR hoặc bản văn bản chính thức có text layer và rà soát thủ công trước khi nạp Wave 2."
+          "pagesWithText": 0,
+          "totalNonWsChars": 0,
+          "fullInspection": "CONFIRMED_SCANNED_IMAGE_PDF_ZERO_TEXT",
+          "notes": "Xác nhận cả 40/40 trang đều không có text layer. Dùng bản DOCX chính thức trong alternateRepresentations thay vì OCR."
         }
       ],
-      "applicabilityNotes": "Áp dụng toàn quốc. Văn bản hợp nhất PCCC & CNCH (khung pháp lý chung, KHÔNG thay thế phương án PCCC và sơ đồ thoát hiểm thực tế của tòa nhà). Trang metadata không nêu ngày hiệu lực riêng; cần kiểm duyệt pháp lý trước khi sử dụng.",
+      "alternateRepresentations": [
+        {
+          "representationType": "OFFICIAL_WORD_DOCX",
+          "fileName": "58-vbhn-vpqh-2026.signed.docx",
+          "localFilePath": "backend/dataset/knowledge-base/sources/raw/58-vbhn-vpqh-2026.signed.docx",
+          "officialPageUrl": "https://congbao.chinhphu.vn/van-ban/van-ban-hop-nhat-so-58-vbhn-vpqh-469188.htm",
+          "downloadUrl": "https://congbaocdn.chinhphu.vn/180507251028987904/2026/4/9/469188-1775627122_1775697173_signed.docx?download=1",
+          "bytes": 96987,
+          "sha256": "0e55fddb8937fab2776d103fe7d90abf544e9adaff516aa3e989d1deb1d49c44",
+          "downloadedAt": "2026-12-30T14:15:26Z",
+          "structureInspection": "VERIFIED_XML: 8 Chương, 55 Điều, 0 Phụ lục, 545 đoạn văn, 88854 ký tự Unicode tiếng Việt. Xác thực hợp nhất số 58/VBHN-VPQH ngày 23/03/2026.",
+          "notes": "Bản Word chính thức từ Công báo cho cùng văn bản pháp luật (không tạo record riêng). Không cần OCR."
+        }
+      ],
+      "applicabilityNotes": "Áp dụng toàn quốc. Ngày lập VBHN (23/03/2026) KHÔNG phải ngày hiệu lực chung — 55/2024/QH15 hiệu lực 01/07/2025, 118/2025/QH15 & 135/2025/QH15 hiệu lực 01/07/2026. Không thay thế phương án PCCC và sơ đồ thoát hiểm riêng của tòa nhà.",
       "reviewStatus": "PENDING_REVIEW"
     },
     {
@@ -215,15 +413,23 @@
       "documentNumber": "105/2025/NĐ-CP",
       "issuingAuthority": "Chính phủ",
       "issuedAt": "2025-05-15",
+      "consolidatedAt": null,
       "effectiveFrom": "2025-07-01",
       "effectiveTo": null,
       "legalStatus": "REVIEW_REQUIRED",
       "jurisdiction": "NATIONAL",
       "category": "fire-safety-emergency",
       "officialSourceUrl": "https://vanban.chinhphu.vn/?classid=1&docid=213702&pageid=27160",
+      "secondaryOfficialUrls": [
+        "https://congbao.chinhphu.vn/van-ban/nghi-dinh-so-105-2025-nd-cp-44912.htm"
+      ],
       "downloadedAt": "2026-12-30T13:58:01Z",
       "localFilePath": "backend/dataset/knowledge-base/sources/raw/nd-105-2025-nd-cp.signed.pdf",
       "sha256": "21f2c7373b57fdf0c88617a504521e72b31f1948a71279a8d2f52a40b0ae116d",
+      "supersedes": [],
+      "amends": [],
+      "amendedBy": [],
+      "transitionalRules": "Cần rà soát điều khoản chuyển tiếp trong văn bản và các nghị định sửa đổi sau 15/05/2025 (nếu có).",
       "files": [
         {
           "part": 1,
@@ -233,11 +439,94 @@
           "bytes": 6565982,
           "sha256": "21f2c7373b57fdf0c88617a504521e72b31f1948a71279a8d2f52a40b0ae116d",
           "pageCount": 181,
-          "pdfInspection": "LIKELY_SCANNED_IMAGE_PDF",
-          "notes": "181 trang (6.6 MB, ký số), trang 1 có 0 ký tự văn bản trích xuất được qua unpdf VÀ vượt ngưỡng MAX_PDF_PAGES=100 mặc định. Cần OCR + rà soát thủ công + phân đoạn trước khi nạp Wave 2."
+          "pagesWithText": 0,
+          "totalNonWsChars": 0,
+          "fullInspection": "CONFIRMED_SCANNED_IMAGE_PDF_ZERO_TEXT",
+          "notes": "Xác nhận cả 181/181 trang đều không có text layer VÀ vượt MAX_PDF_PAGES=100. Dùng 2 bản Word DOC chính thức từ Công báo trong alternateRepresentations."
         }
       ],
-      "applicabilityNotes": "Áp dụng toàn quốc (hiệu lực từ 01-07-2025 theo trang gốc). Cần rà soát các văn bản sửa đổi/bổ sung sau ngày 15-05-2025 (nếu có). Không thay thế nội quy/phương án PCCC riêng của tòa nhà.",
+      "alternateRepresentations": [
+        {
+          "representationType": "OFFICIAL_WORD_DOC_PART_1",
+          "fileName": "nd-105-2025-nd-cp-cb717-718.doc",
+          "localFilePath": "backend/dataset/knowledge-base/sources/raw/nd-105-2025-nd-cp-cb717-718.doc",
+          "officialPageUrl": "https://congbao.chinhphu.vn/van-ban/nghi-dinh-so-105-2025-nd-cp-44912.htm",
+          "downloadUrl": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2025/5/44912/56375-1-2025717-718105-2025-nd-cp.doc",
+          "bytes": 1130496,
+          "sha256": "71b03829bd03e5ee6cd2e5a4fcde9df5bc45366cedba1d99cb38f64fc0690f68",
+          "downloadedAt": "2026-12-30T14:15:26Z",
+          "structureInspection": "OLE2_BINARY_DOC_VERIFIED: Phát hiện 8 Chương (I–VIII), 48 Điều duy nhất (1..52), tham chiếu Phụ lục I–VIII. Máy hiện chưa cài LibreOffice nên chưa trích xuất sạch bảng biểu sang Markdown; cần convert cục bộ (.doc -> .docx) ở Wave 2.",
+          "notes": "Phần 1 đăng trên Công báo Số 717 + 718."
+        },
+        {
+          "representationType": "OFFICIAL_WORD_DOC_PART_2",
+          "fileName": "nd-105-2025-nd-cp-cb719-720.doc",
+          "localFilePath": "backend/dataset/knowledge-base/sources/raw/nd-105-2025-nd-cp-cb719-720.doc",
+          "officialPageUrl": "https://congbao.chinhphu.vn/van-ban/nghi-dinh-so-105-2025-nd-cp-44912.htm",
+          "downloadUrl": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2025/5/44912/56378-1-2025719-720105-2025-nd-cp.doc",
+          "bytes": 2270208,
+          "sha256": "6d045c2fe0bf812b84d6dd789370f4da512ea72f04206f8874b9f5a414a09d8d",
+          "downloadedAt": "2026-12-30T14:15:26Z",
+          "structureInspection": "OLE2_BINARY_DOC_VERIFIED: Phần tiếp theo chứa Phụ lục III, VII, VIII. Cần convert cục bộ (.doc -> .docx) ở Wave 2 để trích xuất bảng biểu chính xác.",
+          "notes": "Phần 2 đăng trên Công báo Số 719 + 720."
+        }
+      ],
+      "applicabilityNotes": "Áp dụng toàn quốc (hiệu lực 01/07/2025 theo trang gốc). Không thay thế phương án PCCC riêng của tòa nhà.",
+      "reviewStatus": "PENDING_REVIEW"
+    },
+    {
+      "sourceId": "SRC-CIRCULAR-QCVN04-31-2026",
+      "title": "Thông tư số 31/2026/TT-BXD ban hành Sửa đổi 01:2026 QCVN 04:2021/BXD Quy chuẩn kỹ thuật quốc gia về Nhà chung cư",
+      "documentNumber": "31/2026/TT-BXD",
+      "issuingAuthority": "Bộ Xây dựng",
+      "issuedAt": "2026-06-15",
+      "consolidatedAt": null,
+      "effectiveFrom": "2026-12-15",
+      "effectiveTo": null,
+      "legalStatus": "IN_FORCE",
+      "jurisdiction": "NATIONAL",
+      "category": "regulations",
+      "officialSourceUrl": "https://vanban.chinhphu.vn/?docid=218513&pageid=27160",
+      "downloadedAt": "2026-12-30T14:15:26Z",
+      "localFilePath": "backend/dataset/knowledge-base/sources/raw/tt-31-2026-tt-bxd.pdf",
+      "sha256": "05f765076a9451ea193f7204d5f2f99d090c001dda11b31f0a897bbf0e838705",
+      "supersedes": [],
+      "amends": [
+        "03/2021/TT-BXD (QCVN 04:2021/BXD)"
+      ],
+      "amendedBy": [],
+      "relatedConsolidatedSourceId": "SRC-VBHN-QCVN04-95-2026",
+      "transitionalRules": "Điều 2 khoản 2: Đối với khu vực để xe điện, khu vực sạc xe điện, khu vực đổi pin tại nhà chung cư hiện hữu, trong thời hạn 06 tháng kể từ ngày có hiệu lực (15/12/2026 → hạn 15/06/2027), chủ sở hữu hoặc tổ chức/cá nhân được ủy quyền phải hoàn thành rà soát theo điểm 3.3 của quy chuẩn và thực hiện sửa chữa, cải tạo nếu chưa tuân thủ.",
+      "files": [
+        {
+          "part": 1,
+          "fileName": "tt-31-2026-tt-bxd.pdf",
+          "localFilePath": "backend/dataset/knowledge-base/sources/raw/tt-31-2026-tt-bxd.pdf",
+          "downloadUrl": "https://datafiles.chinhphu.vn/cpp/files/vbpq/2026/6/31-bxd.pdf",
+          "bytes": 561401,
+          "sha256": "05f765076a9451ea193f7204d5f2f99d090c001dda11b31f0a897bbf0e838705",
+          "pageCount": 2,
+          "pagesWithText": 2,
+          "totalNonWsChars": 1927,
+          "fullInspection": "TEXT_EXTRACTABLE_ALL_PAGES_VERIFIED",
+          "notes": "Toàn văn Thông tư (2/2 trang có text layer)."
+        },
+        {
+          "part": 2,
+          "fileName": "tt-31-2026-tt-bxd-qcvn-kem.pdf",
+          "localFilePath": "backend/dataset/knowledge-base/sources/raw/tt-31-2026-tt-bxd-qcvn-kem.pdf",
+          "downloadUrl": "https://datafiles.chinhphu.vn/cpp/files/vbpq/2026/6/31-bxd-kem.pdf",
+          "bytes": 429663,
+          "sha256": "998207c7ed65367623468622ffc46c004fbf86b947c00dde02768e5fc11724bf",
+          "pageCount": 12,
+          "pagesWithText": 12,
+          "totalNonWsChars": 17181,
+          "fullInspection": "TEXT_EXTRACTABLE_ALL_PAGES_VERIFIED",
+          "notes": "Sửa đổi 01:2026 QCVN 04:2021/BXD (12/12 trang có text layer). Bổ sung điểm 1.1.3, 1.3 (QCVN 10:2025/BCA), 1.4.31–1.4.34, sửa 2.2.17 và bổ sung 2.10–2.11 về chỗ để xe điện, khu vực sạc và đổi pin."
+        }
+      ],
+      "alternateRepresentations": [],
+      "applicabilityNotes": "ĐÃ CÓ HIỆU LỰC từ 15/12/2026 (áp dụng cả nhà chung cư xây mới và hiện hữu đối với chỗ để xe điện/sạc/đổi pin). Tuyệt đối KHÔNG để bản QCVN 04:2021/BXD cũ ghi đè các nội dung sửa đổi này.",
       "reviewStatus": "PENDING_REVIEW"
     },
     {
@@ -246,6 +535,7 @@
       "documentNumber": "95/2026/VBHN-TT-BXD",
       "issuingAuthority": "Bộ Xây dựng",
       "issuedAt": "2026-09-30",
+      "consolidatedAt": "2026-09-30",
       "effectiveFrom": null,
       "effectiveTo": null,
       "legalStatus": "REVIEW_REQUIRED",
@@ -255,6 +545,24 @@
       "downloadedAt": "2026-12-30T13:58:01Z",
       "localFilePath": "backend/dataset/knowledge-base/sources/raw/95-2026-vbhn-tt-bxd-qcvn04-2021.pdf",
       "sha256": "2d846469e7f813d77b1dcbfde37cafb541545a7aae22dbdf5940adce19b2d091",
+      "supersedes": [],
+      "amends": [],
+      "amendedBy": [],
+      "consolidatedInstruments": [
+        {
+          "documentNumber": "03/2021/TT-BXD",
+          "role": "BASE",
+          "issuedAt": "2021-05-19",
+          "effectiveFrom": "2021-07-05"
+        },
+        {
+          "documentNumber": "31/2026/TT-BXD",
+          "role": "AMENDING",
+          "issuedAt": "2026-06-15",
+          "effectiveFrom": "2026-12-15"
+        }
+      ],
+      "transitionalRules": "Xem Điều 2 khoản 2 Thông tư 31/2026/TT-BXD (lộ trình 6 tháng đến 15/06/2027 cho khu vực để xe điện/sạc/đổi pin tại nhà chung cư hiện hữu).",
       "files": [
         {
           "part": 1,
@@ -264,11 +572,121 @@
           "bytes": 1983147,
           "sha256": "2d846469e7f813d77b1dcbfde37cafb541545a7aae22dbdf5940adce19b2d091",
           "pageCount": 29,
-          "pdfInspection": "TEXT_EXTRACTABLE_NEEDS_FULL_CHECK",
-          "notes": "Bản Công báo Số 536-VBHN/Ngày 06-10-2026 (29 trang), lớp văn bản rõ ràng."
+          "pagesWithText": 29,
+          "totalNonWsChars": 53323,
+          "fullInspection": "TEXT_EXTRACTABLE_ALL_PAGES_VERIFIED",
+          "notes": "Bản Công báo Số 536-VBHN/Ngày 06-10-2026 (29/29 trang có text layer)."
         }
       ],
-      "applicabilityNotes": "Áp dụng toàn quốc (quy chuẩn kỹ thuật nhà chung cư). Trang metadata không ghi ngày hiệu lực riêng của văn bản hợp nhất; cần đối chiếu năm thiết kế/nghiệm thu của tòa nhà để xác định quy định chuyển tiếp áp dụng.",
+      "alternateRepresentations": [],
+      "applicabilityNotes": "Áp dụng toàn quốc. Ngày lập VBHN (30/09/2026) KHÔNG phải ngày hiệu lực chung — 03/2021/TT-BXD hiệu lực 05/07/2021, phần Sửa đổi 01:2026 (TT 31/2026/TT-BXD) hiệu lực 15/12/2026. Đọc kèm SRC-CIRCULAR-QCVN04-31-2026.",
+      "reviewStatus": "PENDING_REVIEW"
+    }
+  ],
+  "amendingLawReferences": [
+    {
+      "sourceId": "REF-AMEND-43-2024-QH15",
+      "documentNumber": "43/2024/QH15",
+      "title": "Luật sửa đổi, bổ sung một số điều của Luật Đất đai, Luật Nhà ở, Luật Kinh doanh bất động sản và Luật Các tổ chức tín dụng",
+      "issuingAuthority": "Quốc hội",
+      "issuedAt": "2024-06-29",
+      "effectiveFrom": "2024-08-01",
+      "amends": "SRC-LAW-HOUSING-27-2023",
+      "officialSourceUrl": "https://vanban.chinhphu.vn/?classid=1&docid=211201&pageid=27160&typegroupid=3",
+      "downloadedSourceId": "SRC-LAW-AMEND-43-2024",
+      "amendmentScopeSummary": "Đẩy sớm hiệu lực thi hành Luật Nhà ở 27/2023/QH15 từ 01/01/2025 sang 01/08/2024.",
+      "residentImpact": "DIRECT_EFFECTIVE_DATE_CHANGE",
+      "verificationStatus": "VERIFIED_FROM_PRIMARY_PDF",
+      "reviewStatus": "PENDING_REVIEW"
+    },
+    {
+      "sourceId": "REF-AMEND-47-2024-QH15",
+      "documentNumber": "47/2024/QH15",
+      "title": "Luật Quy hoạch đô thị và nông thôn",
+      "issuingAuthority": "Quốc hội",
+      "issuedAt": "2024-11-26",
+      "effectiveFrom": "2025-07-01",
+      "amends": "SRC-LAW-HOUSING-27-2023",
+      "officialSourceUrl": "https://vanban.chinhphu.vn/?pageid=27160&docid=212475&classid=1&year=2024&typegroupid=3",
+      "downloadedSourceId": null,
+      "amendmentScopeSummary": "Khoản 5 (trang 46 bản Công báo): thay thế thuật ngữ 'quy hoạch xây dựng...' bằng 'quy hoạch đô thị và nông thôn' tại Điều 3, 4, 5, 26, 88 Luật Nhà ở 27/2023/QH15.",
+      "residentImpact": "OUT_OF_RESIDENT_SCOPE_NO_CHUNK_NEEDED",
+      "verificationStatus": "VERIFIED_FROM_PRIMARY_PDF",
+      "reviewStatus": "PENDING_REVIEW"
+    },
+    {
+      "sourceId": "REF-AMEND-84-2025-QH15",
+      "documentNumber": "84/2025/QH15",
+      "title": "Luật Thanh tra",
+      "issuingAuthority": "Quốc hội",
+      "issuedAt": "2025-06-25",
+      "effectiveFrom": "2025-07-01",
+      "amends": "SRC-LAW-HOUSING-27-2023",
+      "officialSourceUrl": "https://vanban.chinhphu.vn/?pageid=27160&docid=214594&classid=1&orggroupid=1",
+      "downloadedSourceId": null,
+      "amendmentScopeSummary": "Được liệt kê trong chuỗi sửa đổi tại Điều 128 khoản 2 Luật 56/2026/QH16. Bản PDF gốc trên vanban.chinhphu.vn là bản scan (0 ký tự text layer ở cả 37 trang); chưa trích xuất nguyên văn điều khoản sửa Luật Nhà ở.",
+      "residentImpact": "REVIEW_REQUIRED_SCAN_NOT_EXTRACTED",
+      "verificationStatus": "METADATA_VERIFIED_CLAUSE_PENDING_REVIEW",
+      "reviewStatus": "PENDING_REVIEW"
+    },
+    {
+      "sourceId": "REF-AMEND-90-2025-QH15",
+      "documentNumber": "90/2025/QH15",
+      "title": "Luật sửa đổi, bổ sung một số điều của Luật Đấu thầu, Luật Đầu tư PPP, Luật Hải quan, Luật Thuế GTGT, Luật Thuế XNK, Luật Đầu tư, Luật Đầu tư công, Luật Quản lý, sử dụng tài sản công",
+      "issuingAuthority": "Quốc hội",
+      "issuedAt": "2025-06-25",
+      "effectiveFrom": "2025-07-01",
+      "amends": "SRC-LAW-HOUSING-27-2023",
+      "officialSourceUrl": "https://vanban.chinhphu.vn/?pageid=27160&docid=214558",
+      "downloadedSourceId": null,
+      "amendmentScopeSummary": "Được liệt kê trong chuỗi sửa đổi tại Điều 128 khoản 2 Luật 56/2026/QH16. Bản PDF gốc trên vanban.chinhphu.vn là bản scan (0 ký tự text layer ở cả 60 trang); chưa trích xuất nguyên văn điều khoản sửa Luật Nhà ở.",
+      "residentImpact": "REVIEW_REQUIRED_SCAN_NOT_EXTRACTED",
+      "verificationStatus": "METADATA_VERIFIED_CLAUSE_PENDING_REVIEW",
+      "reviewStatus": "PENDING_REVIEW"
+    },
+    {
+      "sourceId": "REF-AMEND-93-2025-QH15",
+      "documentNumber": "93/2025/QH15",
+      "title": "Luật Khoa học, công nghệ và đổi mới sáng tạo",
+      "issuingAuthority": "Quốc hội",
+      "issuedAt": "2025-06-27",
+      "effectiveFrom": "2025-10-01",
+      "amends": "SRC-LAW-HOUSING-27-2023",
+      "officialSourceUrl": "https://congbao.chinhphu.vn/van-ban/luat-so-93-2025-qh15-45589.htm",
+      "downloadedSourceId": null,
+      "amendmentScopeSummary": "Khoản 8 (trang 57 bản Công báo): sửa điểm e khoản 1 Điều 45 Luật Nhà ở 27/2023/QH15 về đối tượng tổng công trình sư, nhân tài quốc gia.",
+      "residentImpact": "OUT_OF_RESIDENT_SCOPE_NO_CHUNK_NEEDED",
+      "verificationStatus": "VERIFIED_FROM_PRIMARY_PDF",
+      "reviewStatus": "PENDING_REVIEW"
+    },
+    {
+      "sourceId": "REF-AMEND-113-2025-QH15",
+      "documentNumber": "113/2025/QH15",
+      "title": "Luật Dân số",
+      "issuingAuthority": "Quốc hội",
+      "issuedAt": "2025-12-10",
+      "effectiveFrom": "2026-07-01",
+      "amends": "SRC-LAW-HOUSING-27-2023",
+      "officialSourceUrl": "https://vanban.chinhphu.vn/?pageid=27160&docid=216497&classid=1&orggroupid=1",
+      "downloadedSourceId": null,
+      "amendmentScopeSummary": "Khoản 3 (trang 14 bản PDF): bổ sung khoản 13 Điều 76 ('Người có từ 02 con đẻ trở lên') và cập nhật dẫn chiếu tại Điều 77 về đối tượng nhà ở xã hội.",
+      "residentImpact": "OUT_OF_RESIDENT_SCOPE_NO_CHUNK_NEEDED",
+      "verificationStatus": "VERIFIED_FROM_PRIMARY_PDF",
+      "reviewStatus": "PENDING_REVIEW"
+    },
+    {
+      "sourceId": "REF-AMEND-142-2025-QH15",
+      "documentNumber": "142/2025/QH15",
+      "title": "Luật Phục hồi, phá sản",
+      "issuingAuthority": "Quốc hội",
+      "issuedAt": "2025-12-11",
+      "effectiveFrom": "2026-03-01",
+      "amends": "SRC-LAW-HOUSING-27-2023",
+      "officialSourceUrl": "https://congbao.chinhphu.vn/van-ban/luat-so-142-2025-qh15-468702.htm",
+      "downloadedSourceId": null,
+      "amendmentScopeSummary": "Được liệt kê trong chuỗi sửa đổi tại Điều 128 khoản 2 Luật 56/2026/QH16. Đã quét toàn văn file DOCX Công báo (920 đoạn văn, 137447 ký tự) nhưng có 0 kết quả khớp literal '27/2023'/'Nhà ở'/'chung cư'; cần đối chiếu lại bản PDF ký số để xác minh điều khoản dẫn chiếu.",
+      "residentImpact": "REVIEW_REQUIRED_VERIFY_IN_PDF",
+      "verificationStatus": "METADATA_VERIFIED_CLAUSE_PENDING_REVIEW",
       "reviewStatus": "PENDING_REVIEW"
     }
   ],
@@ -279,6 +697,7 @@
       "documentNumber": "33/2025/QĐ-UBND",
       "issuingAuthority": "UBND TP. Hà Nội (cần xác minh trên bản gốc)",
       "issuedAt": null,
+      "consolidatedAt": null,
       "effectiveFrom": null,
       "effectiveTo": null,
       "legalStatus": "REVIEW_REQUIRED",

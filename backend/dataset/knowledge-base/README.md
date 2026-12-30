@@ -77,7 +77,7 @@ Chi tiết kiểu dữ liệu xem tại [manifest.json](manifest.json) và biể
 
 ## 3. Liên kết liên quan
 
-- Sổ đăng ký nguồn pháp luật gốc (`PENDING_REVIEW`) & danh mục `MISSING_BUILDING_SOURCE`: [sources/README.md](sources/README.md) · [sources/source-register.json](sources/source-register.json)
+- Sổ đăng ký nguồn pháp luật gốc (`v1.1.0`, 9 nguồn / 17 tệp, `PENDING_REVIEW`) & danh mục `MISSING_BUILDING_SOURCE`: [sources/README.md](sources/README.md) · [sources/source-register.json](sources/source-register.json)
 - Tổng quan 3 nhóm dữ liệu & chính sách loại trừ RAG: [../README.md](../README.md)
 - Dữ liệu operational (tuyệt đối không index): [../operational/README.md](../operational/README.md)
 - Bộ kiểm định RAG (Gold QA, Unanswerable, Red Team): [../evaluation/README.md](../evaluation/README.md)

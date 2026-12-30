@@ -1,25 +1,32 @@
 # Nguồn Tài Liệu Gốc (`backend/dataset/knowledge-base/sources/`)
 
-Thư mục này lưu trữ các tệp PDF gốc tải từ cổng thông tin pháp luật chính thức (`vanban.chinhphu.vn` / `datafiles.chinhphu.vn`, `moc.gov.vn`) và sổ đăng ký nguồn [`source-register.json`](source-register.json).
+Thư mục này lưu trữ các tệp gốc tải từ cổng thông tin pháp luật chính thức (`vanban.chinhphu.vn` / `datafiles.chinhphu.vn`, `congbao.chinhphu.vn` / `congbaocdn.chinhphu.vn`, `moc.gov.vn`) cùng sổ đăng ký nguồn [`source-register.json`](source-register.json) (`schemaVersion: "1.1.0"`).
 
 > **Cảnh báo trạng thái:** Toàn bộ tài liệu trong `raw/` hiện có `reviewStatus = "PENDING_REVIEW"` và **CHƯA được phê duyệt** để trả lời cư dân. `manifest.json` giữ nguyên `approvedDocumentCount = 0` và `documents = []`.
 
 ---
 
-## 1. Cấu trúc
+## 1. Quy mô hiện tại (tính đến `2026-12-30`)
 
-```text
-sources/
-├── README.md
-├── source-register.json    # Sổ đăng ký nguồn, SHA-256, tình trạng pháp lý & MISSING_BUILDING_SOURCE
-└── raw/                    # 10 tệp PDF gốc cho 7 văn bản pháp luật cấp quốc gia (33.56 MB)
+- **9 nguồn văn bản gốc** (**17 tệp**: 13 PDF + 2 DOCX + 2 DOC, `62,557,877` bytes).
+- **7 văn bản sửa đổi Luật Nhà ở `27/2023/QH15`** được theo dõi trong `amendingLawReferences[]` (theo Điều 128 khoản 2 Luật `56/2026/QH16`).
+- **1 văn bản địa phương** (`QĐ 33/2025/QĐ-UBND` Hà Nội) giữ tại `excludedOrUnavailableSources` (`HTTP 403` từ `vbpl.vn` + chưa xác minh địa bàn tòa nhà).
+- **10 mục thiếu nội bộ** (`9` `MISSING_BUILDING_SOURCE` + `1` `app-guide` `UNVERIFIED_NOT_AUTHORED_YET`).
+
+## 2. Phân tách thời điểm hiệu lực & bản thay thế Word
+
+1. **Phân biệt `consolidatedAt` và `effectiveFrom`:** 4 văn bản hợp nhất (`17/VBHN-BXD`, `21/VBHN-BXD`, `58/VBHN-VPQH`, `95/2026/VBHN-TT-BXD`) đặt `effectiveFrom = null` và liệt kê từng văn bản gốc/sửa đổi trong `consolidatedInstruments[]`.
+2. **Văn bản chưa có hiệu lực (`FUTURE_EFFECTIVE`):** Luật Nhà ở `56/2026/QH16` ban hành `21/11/2026`, hiệu lực từ `01/07/2027` (thay thế `27/2023/QH15`, trừ chuyển tiếp Điều 129). Tuyệt đối không dùng để khẳng định quy định đang có hiệu lực ngày `30/12/2026`.
+3. **Thông tư `31/2026/TT-BXD` (Sửa đổi `01:2026 QCVN 04:2021/BXD`):** Đã có hiệu lực từ **`15/12/2026`** (lộ trình rà soát 6 tháng đến `15/06/2027` đối với nhà chung cư hiện hữu về chỗ để xe điện/sạc/đổi pin).
+4. **PDF scan đã xác nhận toàn bộ trang & bản Word chính thức (`alternateRepresentations`):**
+   - `luat-56-2026-qh16.signed.pdf` (91/91 trang 0 ký tự) → đã có `luat-56-2026-qh16.signed.docx` (`13` Chương, `129` Điều).
+   - `58-vbhn-vpqh-2026.pdf` (40/40 trang 0 ký tự) → đã có `58-vbhn-vpqh-2026.signed.docx` (`8` Chương, `55` Điều).
+   - `nd-105-2025-nd-cp.signed.pdf` (181/181 trang 0 ký tự) → đã có 2 tệp OLE2 `.doc` chính thức (`cb717-718.doc` & `cb719-720.doc`).
+
+## 3. Kiểm tra tự động
+
+Chạy trong `backend/` (được gắn vào `npm run test:dataset` và job CI `Dataset Validation & Generator Tests`):
+
+```bash
+npm run test:dataset
 ```
-
-## 2. Nguyên tắc quản trị bắt buộc
-
-1. **Không tự động phê duyệt:** Tài liệu tải về mặc định `PENDING_REVIEW`; chỉ được đưa vào `BuildingDocument` (`PUBLISHED`, `RESIDENTS`, khác `INTERNAL_SOP`) sau khi rà soát pháp lý và nội dung.
-2. **Văn bản địa phương (`QĐ 33/2025/QĐ-UBND` Hà Nội):** Chưa đưa vào danh mục nguồn áp dụng vì địa bàn tòa nhà chưa được xác minh (`BuildingConfig.address = null`) và liên kết tải trực tiếp trên `vbpl.vn` trả `HTTP 403 Forbidden` (ghi nhận tại `excludedOrUnavailableSources`).
-3. **PDF bản scan & vượt ngưỡng 100 trang:**
-   - `58-vbhn-vpqh-2026.pdf` (40 trang, 18.2 MB) và `nd-105-2025-nd-cp.signed.pdf` (181 trang, 6.6 MB) trả `0` ký tự ở trang 1 (`LIKELY_SCANNED_IMAGE_PDF`) → cần OCR/rà soát thủ công trước Wave 2.
-   - `21-vbhn-bxd-2026.pdf` (106 trang) và `nd-105-2025-nd-cp.signed.pdf` (181 trang) vượt `MAX_PDF_PAGES = 100` mặc định của Wave 1 → cần phân đoạn khi xử lý ở Wave 2.
-4. **Không bịa đặt tài liệu nội bộ:** Mọi chính sách, biểu phí, số điện thoại, giờ hoạt động, sơ đồ thoát hiểm riêng của tòa nhà phải do Ban Quản Lý/Ban Quản Trị cung cấp; hiện được đánh dấu `MISSING_BUILDING_SOURCE` trong `source-register.json`.
