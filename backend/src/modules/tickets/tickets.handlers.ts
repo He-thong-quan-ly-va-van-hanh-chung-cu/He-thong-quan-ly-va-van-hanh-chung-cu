@@ -2,7 +2,17 @@
 // SHARED TICKET ROUTE HANDLERS (Dùng chung cho /api/tickets & /api/technician/tickets)
 // =========================================================================
 import { Request, Response } from 'express';
-import { AuditSeverity, TicketStatus, Role } from '@prisma/client';
+import {
+  AuditSeverity,
+  NotificationAudienceType,
+  NotificationPriority,
+  NotificationTargetScope,
+  Role,
+  StaffDepartment,
+  TicketPriority,
+  TicketStatus,
+  TicketType,
+} from '@prisma/client';
 import prisma from '../../database/prisma';
 import { hasRequestPermission } from '../../common/middleware/auth';
 import { sanitizeForLog } from '../../common/middleware/error-handler';
@@ -20,15 +30,16 @@ import {
   isValidTicketPriority,
   canTransitionTicketStatus,
   expandTicketCategoryFilterTerms,
+  validateReworkReason,
 } from './tickets.validator';
 import { verifyTicketMediaOwnership } from '../media/media.service';
-import { emitActivityEvent } from '../notifications/notifications.socket';
+import { normalizeAudienceEntries } from '../notifications/notification-audience.policy';
+import { emitActivityEvent, emitNewNotification, NotificationPayload } from '../notifications/notifications.socket';
 import { buildAuditContextFromRequest, writeAuditLog } from '../audit/audit.service';
 import { createRepairInvoiceFromAcceptedQuoteTx } from '../invoices/invoices.repair.service';
 import { recordTicketHistory } from './tickets.history';
 import { attachSlaInfo } from './tickets.sla';
 import { hasAcceptedQuoteForTicket } from './tickets.quotes.service';
-import { TicketPriority, TicketType } from '@prisma/client';
 
 const TICKET_STATUS_VI: Record<string, string> = {
   PENDING: 'Chờ tiếp nhận',
@@ -357,7 +368,7 @@ export async function getTicketDetailHandler(req: Request, res: Response) {
 export async function updateTicketStatusHandler(req: Request, res: Response) {
   try {
     const ticketId = parsePositiveInt(req.params.id);
-    const { status, completedMediaUrl } = req.body;
+    const { status, completedMediaUrl, reworkReason } = req.body;
 
     if (!ticketId) {
       return res.status(400).json({ success: false, data: null, message: 'ID phiếu không hợp lệ.' });
@@ -459,6 +470,30 @@ export async function updateTicketStatusHandler(req: Request, res: Response) {
         completedMediaAssetId = mediaOwnership.assetId;
       }
 
+      const isCompletionReject =
+        ticket.status === TicketStatus.COMPLETED && status === TicketStatus.IN_PROGRESS;
+      const isResidentRework = isCompletionReject && currentUser.role === Role.RESIDENT;
+
+      let sanitizedReworkReason: string | null = null;
+      if (isResidentRework) {
+        const reworkCheck = validateReworkReason(reworkReason);
+        if (!reworkCheck.isValid) {
+          throw new Error(`INVALID_REWORK_REASON: ${reworkCheck.error}`);
+        }
+        sanitizedReworkReason = reworkCheck.sanitized!;
+      } else if (
+        isCompletionReject &&
+        reworkReason !== undefined &&
+        reworkReason !== null &&
+        String(reworkReason).trim() !== ''
+      ) {
+        const reworkCheck = validateReworkReason(reworkReason);
+        if (!reworkCheck.isValid) {
+          throw new Error(`INVALID_REWORK_REASON: ${reworkCheck.error}`);
+        }
+        sanitizedReworkReason = reworkCheck.sanitized!;
+      }
+
       const isNoOp = ticket.status === status && !completedMediaUrl;
       if (isNoOp) {
         const unchanged = await tx.ticket.findUnique({
@@ -469,8 +504,11 @@ export async function updateTicketStatusHandler(req: Request, res: Response) {
             technician: { select: { id: true, fullName: true, phone: true } },
           },
         });
-        return { ticket: unchanged as any, changed: false };
+        return { ticket: unchanged as any, changed: false, reworkNotification: null as any };
       }
+
+      const previousCompletedAt = ticket.completedAt ? ticket.completedAt.toISOString() : null;
+      const previousCompletedMediaUrl = ticket.completedMediaUrl ?? null;
 
       const now = new Date();
       const updateData: any = { status: status as TicketStatus, lastActivityAt: now };
@@ -502,6 +540,12 @@ export async function updateTicketStatusHandler(req: Request, res: Response) {
         updateData.technicianId = null;
       }
 
+      // Từ chối nghiệm thu (COMPLETED -> IN_PROGRESS): xóa trạng thái hoàn thành hiện hành sau khi đã lưu bằng chứng lịch sử; giữ nguyên technicianId, assignedAt, startedAt, slaDueAt
+      if (isCompletionReject) {
+        updateData.completedAt = null;
+        updateData.completedMediaUrl = null;
+      }
+
       // Mở lại phiếu đã CLOSED -> xóa đánh giá nghiệm thu cũ để bảo toàn bất biến dữ liệu
       if (ticket.status === TicketStatus.CLOSED && status === TicketStatus.IN_PROGRESS) {
         updateData.rating = null;
@@ -509,7 +553,7 @@ export async function updateTicketStatusHandler(req: Request, res: Response) {
         updateData.closedAt = null;
       }
 
-      if (completedMediaUrl) {
+      if (completedMediaUrl && !isCompletionReject) {
         updateData.completedMediaUrl = completedMediaUrl;
       }
 
@@ -544,35 +588,139 @@ export async function updateTicketStatusHandler(req: Request, res: Response) {
         }
       }
 
+      let reworkNotification: any = null;
       if (ticket.status !== status) {
         const isReopen = ticket.status === TicketStatus.CLOSED && status === TicketStatus.IN_PROGRESS;
         const isCancel = status === TicketStatus.CANCELLED;
         await recordTicketHistory(tx, {
           ticketId,
           actorUserId: currentUser.id,
-          eventType: isReopen ? 'TICKET_REOPENED' : isCancel ? 'TICKET_CANCELLED' : 'STATUS_CHANGED',
+          eventType: isResidentRework
+            ? 'TICKET_REWORK_REQUESTED'
+            : isReopen
+              ? 'TICKET_REOPENED'
+              : isCancel
+                ? 'TICKET_CANCELLED'
+                : 'STATUS_CHANGED',
           fromStatus: ticket.status,
           toStatus: status as TicketStatus,
-          content: isReopen
-            ? 'Mở lại phiếu đã đóng để xử lý tiếp.'
-            : isCancel
-              ? `Phiếu đã chuyển sang trạng thái Đã hủy.${updateData.cancellationReason ? ` Lý do: ${updateData.cancellationReason}` : ''}`
-              : `Chuyển trạng thái từ ${TICKET_STATUS_VI[ticket.status] || ticket.status} sang ${TICKET_STATUS_VI[status] || status}.`,
+          content: isResidentRework
+            ? `Cư dân từ chối nghiệm thu và yêu cầu sửa lại: ${sanitizedReworkReason}`
+            : isReopen
+              ? 'Mở lại phiếu đã đóng để xử lý tiếp.'
+              : isCancel
+                ? `Phiếu đã chuyển sang trạng thái Đã hủy.${updateData.cancellationReason ? ` Lý do: ${updateData.cancellationReason}` : ''}`
+                : isCompletionReject && sanitizedReworkReason
+                  ? `Chuyển trạng thái từ ${TICKET_STATUS_VI[ticket.status] || ticket.status} sang ${TICKET_STATUS_VI[status] || status}. Lý do: ${sanitizedReworkReason}`
+                  : `Chuyển trạng thái từ ${TICKET_STATUS_VI[ticket.status] || ticket.status} sang ${TICKET_STATUS_VI[status] || status}.`,
+          metadata: sanitizedReworkReason ? { reworkReason: sanitizedReworkReason } : undefined,
           isInternal: false,
         });
+
+        // Bảo tồn bằng chứng hoàn thành cũ trong lịch sử nội bộ (chỉ nhân sự được phép xem)
+        if (isCompletionReject && (previousCompletedAt || previousCompletedMediaUrl)) {
+          await recordTicketHistory(tx, {
+            ticketId,
+            actorUserId: currentUser.id,
+            eventType: 'COMPLETION_EVIDENCE_ARCHIVED',
+            fromStatus: TicketStatus.COMPLETED,
+            toStatus: TicketStatus.IN_PROGRESS,
+            content: 'Lưu trữ bằng chứng hoàn thành trước đó khi phiếu chuyển sang sửa lại.',
+            metadata: {
+              previousCompletedAt,
+              previousCompletedMediaUrl,
+            },
+            isInternal: true,
+          });
+        }
 
         await writeAuditLog(
           {
             ...buildAuditContextFromRequest(req),
-            action: isReopen ? 'TICKET_REOPEN' : isCancel ? 'TICKET_CANCELLED' : 'TICKET_STATUS_UPDATE',
+            action: isResidentRework
+              ? 'TICKET_REWORK_REQUESTED'
+              : isReopen
+                ? 'TICKET_REOPEN'
+                : isCancel
+                  ? 'TICKET_CANCELLED'
+                  : 'TICKET_STATUS_UPDATE',
             entityType: 'Ticket',
             entityId: ticketId,
-            severity: isReopen || isCancel ? AuditSeverity.WARNING : AuditSeverity.INFO,
-            beforeData: { status: ticket.status, technicianId: ticket.technicianId, ...(isReopen ? { rating: ticket.rating } : {}) },
-            afterData: { status: updatedTicket.status, technicianId: updatedTicket.technicianId, ...(isReopen ? { rating: null } : {}) },
+            severity: isResidentRework || isReopen || isCancel ? AuditSeverity.WARNING : AuditSeverity.INFO,
+            reason: sanitizedReworkReason ?? (isCancel ? (updateData.cancellationReason ?? null) : null),
+            beforeData: {
+              status: ticket.status,
+              technicianId: ticket.technicianId,
+              ...(isCompletionReject
+                ? { completedAt: previousCompletedAt, completedMediaUrl: previousCompletedMediaUrl }
+                : {}),
+              ...(isReopen ? { rating: ticket.rating } : {}),
+            },
+            afterData: {
+              status: updatedTicket.status,
+              technicianId: updatedTicket.technicianId,
+              ...(isCompletionReject ? { completedAt: null, completedMediaUrl: null } : {}),
+              ...(isReopen ? { rating: null } : {}),
+            },
           },
           tx
         );
+
+        // Tạo thông báo bền vững trong cùng transaction khi cư dân yêu cầu sửa lại (COMPLETED -> IN_PROGRESS)
+        if (isResidentRework) {
+          let hasActiveAssignedTech = false;
+          if (ticket.technicianId) {
+            const assignedTech = await tx.user.findUnique({
+              where: { id: ticket.technicianId },
+              select: { id: true, isActive: true },
+            });
+            hasActiveAssignedTech = Boolean(assignedTech && assignedTech.isActive);
+          }
+
+          const rawAudiences: Array<{
+            targetType: NotificationAudienceType;
+            targetDepartment?: StaffDepartment;
+            targetUserId?: number;
+          }> = [
+            { targetType: NotificationAudienceType.DEPARTMENT, targetDepartment: StaffDepartment.RECEPTION },
+            { targetType: NotificationAudienceType.DEPARTMENT, targetDepartment: StaffDepartment.OPERATIONS },
+          ];
+          if (hasActiveAssignedTech && ticket.technicianId) {
+            rawAudiences.push({ targetType: NotificationAudienceType.USER, targetUserId: ticket.technicianId });
+          } else {
+            rawAudiences.push({
+              targetType: NotificationAudienceType.DEPARTMENT,
+              targetDepartment: StaffDepartment.TECHNICAL,
+            });
+          }
+          const audiences = normalizeAudienceEntries(rawAudiences);
+
+          reworkNotification = await tx.notification.create({
+            data: {
+              title: `Yêu cầu sửa lại phiếu #${ticketId}`,
+              content: `Cư dân đã từ chối nghiệm thu và yêu cầu khắc phục. Vui lòng kiểm tra phiếu. Lý do: ${sanitizedReworkReason}`,
+              targetScope: NotificationTargetScope.MULTI,
+              targetRoom: null,
+              targetRoomId: null,
+              targetDepartment: null,
+              targetRole: null,
+              targetUserId: null,
+              priority: NotificationPriority.HIGH,
+              entityType: 'Ticket',
+              entityId: String(ticketId),
+              targetPath: hasActiveAssignedTech ? '/technician/tasks' : '/tickets/dispatch',
+              authorId: currentUser.id,
+              audiences: { create: audiences },
+            },
+            include: {
+              author: {
+                select: { id: true, fullName: true, role: true, department: true, username: true },
+              },
+              room: { select: { id: true, roomNumber: true } },
+              audiences: true,
+            },
+          });
+        }
 
         // Nếu phiếu PAID_REPAIR chuyển từ COMPLETED -> CLOSED, tự lập hóa đơn sửa chữa PENDING_APPROVAL (idempotent)
         if (
@@ -588,8 +736,39 @@ export async function updateTicketStatusHandler(req: Request, res: Response) {
         }
       }
 
-      return { ticket: updatedTicket, changed: true };
+      return { ticket: updatedTicket, changed: true, reworkNotification };
     });
+
+    if (updated.changed && updated.reworkNotification) {
+      try {
+        const n = updated.reworkNotification;
+        const notifPayload: NotificationPayload = {
+          id: n.id,
+          title: n.title,
+          content: n.content,
+          targetScope: n.targetScope,
+          targetRoom: n.targetRoom,
+          targetRoomId: n.targetRoomId,
+          targetDepartment: n.targetDepartment,
+          targetRole: n.targetRole,
+          targetUserId: n.targetUserId,
+          priority: n.priority,
+          entityType: n.entityType,
+          entityId: n.entityId,
+          targetPath: n.targetPath,
+          audiences: n.audiences,
+          authorId: n.authorId,
+          author: n.author,
+          createdAt: n.createdAt,
+        };
+        emitNewNotification(notifPayload);
+      } catch (socketErr: any) {
+        console.warn(
+          '[Tickets Warning]: Phát sự kiện notification:new khi yêu cầu sửa lại gặp lỗi:',
+          sanitizeForLog(String(socketErr?.message || 'Unknown error'))
+        );
+      }
+    }
 
     if (updated.changed) {
       try {
@@ -598,10 +777,12 @@ export async function updateTicketStatusHandler(req: Request, res: Response) {
         const updatedIso = t.updatedAt ? new Date(t.updatedAt).toISOString() : new Date().toISOString();
         const statusLabel = TICKET_STATUS_VI[status] || status;
         emitActivityEvent(
-          {
-            staffAll: true,
-            userIds: [t.residentId, ...(t.technicianId ? [t.technicianId] : [])],
-          },
+          updated.reworkNotification
+            ? { userIds: [t.residentId] }
+            : {
+                staffAll: true,
+                userIds: [t.residentId, ...(t.technicianId ? [t.technicianId] : [])],
+              },
           {
             id: `ticket-${t.id}-${updatedIso}`,
             type: 'TICKET_UPDATED',
@@ -642,6 +823,14 @@ export async function updateTicketStatusHandler(req: Request, res: Response) {
     }
     if (error.message?.startsWith('NOT_FOUND:')) {
       return res.status(404).json({ success: false, data: null, message: error.message.replace(/^[A-Z0-9_]+:\s*/, '') });
+    }
+    if (error.message?.startsWith('INVALID_REWORK_REASON:')) {
+      return res.status(400).json({
+        success: false,
+        data: null,
+        code: 'INVALID_REWORK_REASON',
+        message: error.message.replace(/^[A-Z0-9_]+:\s*/, ''),
+      });
     }
     if (error.message?.startsWith('INVALID_TRANSITION:')) {
       return res.status(400).json({ success: false, data: null, message: error.message.replace(/^[A-Z0-9_]+:\s*/, '') });

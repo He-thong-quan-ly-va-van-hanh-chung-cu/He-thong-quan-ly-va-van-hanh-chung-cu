@@ -3,9 +3,12 @@ import axiosClient from '../../../api/axiosClient';
 import { API_ENDPOINTS } from '../../../api/endpoints';
 import { ApiEnvelope } from '../../../utils/auth';
 import {
+  RESIDENT_REWORK_REASON_MAX,
   ResidentTicket,
+  buildResidentReworkPayload,
   formatResidentDate,
   validateResidentRatingInput,
+  validateResidentReworkReason,
 } from '../../../utils/residentPortal';
 import { formatTicketCategoryLabel } from '../../../constants/ticketCategories';
 import {
@@ -14,7 +17,6 @@ import {
   Button,
   Card,
   CardContent,
-  ConfirmDialog,
   EmptyState,
   LoadingSpinner,
   Modal,
@@ -27,6 +29,7 @@ export const TicketRatingTab: React.FC = () => {
   const listSeqRef = useRef(0);
   const detailSeqRef = useRef(0);
   const submitLockRef = useRef(false);
+  const rejectLockRef = useRef(false);
 
   const [tickets, setTickets] = useState<ResidentTicket[]>([]);
   const [page, setPage] = useState(1);
@@ -48,6 +51,16 @@ export const TicketRatingTab: React.FC = () => {
   const [rateError, setRateError] = useState('');
   const [confirmRejectOpen, setConfirmRejectOpen] = useState(false);
   const [rejectLoading, setRejectLoading] = useState(false);
+  const [reworkReason, setReworkReason] = useState('');
+  const [reworkError, setReworkError] = useState('');
+  const [reworkTouched, setReworkTouched] = useState(false);
+
+  const resetReworkState = useCallback(() => {
+    setConfirmRejectOpen(false);
+    setReworkReason('');
+    setReworkError('');
+    setReworkTouched(false);
+  }, []);
 
   const fetchCompleted = useCallback(async (targetPage: number, silent = false) => {
     const seq = ++listSeqRef.current;
@@ -122,14 +135,16 @@ export const TicketRatingTab: React.FC = () => {
     if (selectedId === null) {
       setDetailTicket(null);
       setDetailError('');
+      resetReworkState();
       return;
     }
     setRating(0);
     setComment('');
     setAccepted(false);
     setRateError('');
+    resetReworkState();
     void fetchDetail(selectedId);
-  }, [fetchDetail, selectedId]);
+  }, [fetchDetail, resetReworkState, selectedId]);
 
   const handleSubmitRating = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -171,25 +186,47 @@ export const TicketRatingTab: React.FC = () => {
     }
   };
 
+  const handleOpenRejectModal = () => {
+    setReworkReason('');
+    setReworkError('');
+    setReworkTouched(false);
+    setConfirmRejectOpen(true);
+  };
+
+  const handleCloseRejectModal = () => {
+    if (rejectLoading) return;
+    resetReworkState();
+  };
+
   const handleRejectCompletion = async () => {
-    if (selectedId === null || rejectLoading) return;
+    if (selectedId === null || rejectLockRef.current || rejectLoading) return;
+    setReworkTouched(true);
+    const validationErr = validateResidentReworkReason(reworkReason);
+    if (validationErr) {
+      setReworkError(validationErr);
+      return;
+    }
+
+    rejectLockRef.current = true;
     setRejectLoading(true);
+    setReworkError('');
     setRateError('');
     try {
-      await axiosClient.put(API_ENDPOINTS.TICKETS.TICKET_STATUS(selectedId), {
-        status: 'IN_PROGRESS',
-      });
+      await axiosClient.put(
+        API_ENDPOINTS.TICKETS.TICKET_STATUS(selectedId),
+        buildResidentReworkPayload(reworkReason)
+      );
       if (!isMountedRef.current) return;
       const rejectedId = selectedId;
-      setConfirmRejectOpen(false);
+      resetReworkState();
       setSelectedId(null);
-      setSuccessNotice(`Đã từ chối nghiệm thu phiếu #${rejectedId} và chuyển lại kỹ thuật viên xử lý tiếp.`);
+      setSuccessNotice(`Đã từ chối nghiệm thu phiếu #${rejectedId} và chuyển lại kỹ thuật viên xử lý tiếp. Phiếu đã được chuyển sang mục Lịch sử.`);
       void fetchCompleted(page);
     } catch (err: unknown) {
       if (!isMountedRef.current) return;
-      setConfirmRejectOpen(false);
-      setRateError((err as { message?: string })?.message || 'Không thể gửi yêu cầu sửa lại lúc này.');
+      setReworkError((err as { message?: string })?.message || 'Không thể gửi yêu cầu sửa lại lúc này.');
     } finally {
+      rejectLockRef.current = false;
       if (isMountedRef.current) {
         setRejectLoading(false);
       }
@@ -386,7 +423,7 @@ export const TicketRatingTab: React.FC = () => {
                     type="button"
                     variant="danger"
                     disabled={submitting || rejectLoading}
-                    onClick={() => setConfirmRejectOpen(true)}
+                    onClick={handleOpenRejectModal}
                   >
                     Yêu cầu sửa lại
                   </Button>
@@ -410,16 +447,68 @@ export const TicketRatingTab: React.FC = () => {
         ) : null}
       </Modal>
 
-      <ConfirmDialog
+      <Modal
         isOpen={confirmRejectOpen}
-        onClose={() => !rejectLoading && setConfirmRejectOpen(false)}
-        onConfirm={handleRejectCompletion}
+        onClose={handleCloseRejectModal}
         title="Từ Chối Nghiệm Thu & Yêu Cầu Sửa Lại"
-        message={`Bạn xác nhận việc sửa chữa cho phiếu #${selectedId} chưa đạt yêu cầu và muốn trả phiếu về trạng thái Đang xử lý để kỹ thuật viên khắc phục lại?`}
-        confirmLabel="Yêu cầu sửa lại"
-        confirmVariant="danger"
-        isLoading={rejectLoading}
-      />
+        maxWidth="md"
+        footer={
+          <>
+            <Button variant="secondary" onClick={handleCloseRejectModal} disabled={rejectLoading}>
+              Hủy bỏ
+            </Button>
+            <Button
+              variant="danger"
+              onClick={handleRejectCompletion}
+              isLoading={rejectLoading}
+              disabled={rejectLoading || Boolean(validateResidentReworkReason(reworkReason))}
+            >
+              Yêu cầu sửa lại
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          <p className="text-sm text-slate-600 leading-relaxed">
+            Bạn xác nhận việc sửa chữa cho phiếu <strong>#{selectedId}</strong> chưa đạt yêu cầu và muốn trả phiếu về trạng thái <strong>Đang xử lý</strong> để kỹ thuật viên khắc phục lại.
+          </p>
+
+          {reworkError && (
+            <AlertBanner type="error" message={reworkError} onClose={() => setReworkError('')} />
+          )}
+
+          <div>
+            <label htmlFor="res-rework-reason" className="block text-sm font-semibold text-slate-700 mb-1">
+              Lý do yêu cầu sửa lại <span className="text-rose-500">*</span>
+            </label>
+            <textarea
+              id="res-rework-reason"
+              rows={4}
+              maxLength={RESIDENT_REWORK_REASON_MAX}
+              value={reworkReason}
+              onChange={(e) => {
+                setReworkReason(e.target.value);
+                if (reworkTouched) {
+                  setReworkError(validateResidentReworkReason(e.target.value));
+                } else if (reworkError) {
+                  setReworkError('');
+                }
+              }}
+              onBlur={() => {
+                setReworkTouched(true);
+                setReworkError(validateResidentReworkReason(reworkReason));
+              }}
+              disabled={rejectLoading}
+              placeholder="Vui lòng mô tả hạng mục chưa đạt yêu cầu và nội dung cần khắc phục."
+              className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-rose-500"
+            />
+            <div className="mt-1 flex items-center justify-between text-xs text-slate-500">
+              <span>Tối thiểu 5 ký tự, tách biệt với nhận xét đánh giá.</span>
+              <span>{reworkReason.trim().length}/{RESIDENT_REWORK_REASON_MAX} ký tự</span>
+            </div>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 };

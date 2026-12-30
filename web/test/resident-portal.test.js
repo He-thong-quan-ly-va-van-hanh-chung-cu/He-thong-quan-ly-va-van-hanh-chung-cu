@@ -35,6 +35,10 @@ const {
   validateResidentTicketInput,
   validateResidentFeedbackInput,
   validateResidentRatingInput,
+  validateResidentReworkReason,
+  buildResidentReworkPayload,
+  RESIDENT_REWORK_REASON_MIN,
+  RESIDENT_REWORK_REASON_MAX,
   getResidentTicketStatusLabel,
   getResidentInvoiceDueInfo,
 } = await import('../src/utils/residentPortal.ts');
@@ -286,5 +290,50 @@ describe('Resident Portal Helpers & Security Contracts', () => {
       assert.ok(src.includes('getTicketIncidentMediaUrls'), `${rel} phải dùng getTicketIncidentMediaUrls`);
       assert.ok(src.includes('SecureMediaViewer'), `${rel} phải dùng SecureMediaViewer`);
     }
+  });
+
+  it('RP-09: Yêu cầu sửa lại (COMPLETED -> IN_PROGRESS) bắt buộc lý do reworkReason tách biệt với nhận xét đánh giá', () => {
+    assert.strictEqual(RESIDENT_REWORK_REASON_MIN, 5);
+    assert.strictEqual(RESIDENT_REWORK_REASON_MAX, 500);
+
+    assert.ok(validateResidentReworkReason(''), 'Phải chặn lý do rỗng');
+    assert.ok(validateResidentReworkReason('     \t\n '), 'Phải chặn lý do chỉ có khoảng trắng');
+    assert.ok(validateResidentReworkReason('1234'), 'Phải chặn lý do ngắn hơn 5 ký tự');
+    assert.ok(validateResidentReworkReason('a'.repeat(501)), 'Phải chặn lý do vượt 500 ký tự');
+    assert.ok(
+      validateResidentReworkReason('Ảnh lỗi data:image/png;base64,AAA'),
+      'Phải chặn payload Base64 trong lý do sửa lại'
+    );
+    assert.strictEqual(
+      validateResidentReworkReason('   Vẫn còn rò rỉ nước dưới chậu rửa.   '),
+      '',
+      'Lý do hợp lệ sau trim phải đạt'
+    );
+
+    const payload = buildResidentReworkPayload('   Vẫn còn rò rỉ nước dưới chậu rửa.   ');
+    assert.deepStrictEqual(payload, {
+      status: 'IN_PROGRESS',
+      reworkReason: 'Vẫn còn rò rỉ nước dưới chậu rửa.',
+    });
+    assert.ok(!('ratingComment' in payload) && !('comment' in payload));
+
+    const ratingSrc = fs.readFileSync(
+      path.join(webRoot, 'src/pages/resident-portal/tickets/TicketRatingTab.tsx'),
+      'utf8'
+    );
+    assert.ok(ratingSrc.includes('Lý do yêu cầu sửa lại'), 'Phải có nhãn "Lý do yêu cầu sửa lại"');
+    assert.ok(ratingSrc.includes('Yêu cầu sửa lại'), 'Phải giữ nhãn nút "Yêu cầu sửa lại"');
+    assert.ok(ratingSrc.includes('buildResidentReworkPayload'), 'Phải dùng buildResidentReworkPayload');
+    assert.ok(ratingSrc.includes('validateResidentReworkReason'), 'Phải dùng validateResidentReworkReason');
+    assert.ok(ratingSrc.includes('rejectLockRef'), 'Phải có khóa chống submit trùng lặp');
+    assert.ok(ratingSrc.includes('resetReworkState'), 'Phải reset reworkReason khi đóng/hủy/đổi phiếu');
+    assert.ok(ratingSrc.includes('mục Lịch sử'), 'Phải thông báo phiếu đã chuyển sang mục Lịch sử');
+
+    const techNotifSrc = fs.readFileSync(
+      path.join(webRoot, 'src/pages/TechnicianNotificationsPage.tsx'),
+      'utf8'
+    );
+    assert.ok(techNotifSrc.includes('isSafeInternalTargetPath'), 'Trang thông báo kỹ thuật phải kiểm duyệt targetPath');
+    assert.ok(techNotifSrc.includes('Đi tới công việc'), 'Trang thông báo kỹ thuật phải có nút điều hướng tới công việc');
   });
 });

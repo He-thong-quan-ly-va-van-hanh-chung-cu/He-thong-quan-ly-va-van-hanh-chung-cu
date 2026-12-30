@@ -8,11 +8,15 @@ import {
   canTransitionTicketStatus,
   validateTicketInput,
   validateRatingInput,
+  validateReworkReason,
+  REWORK_REASON_MIN_LENGTH,
+  REWORK_REASON_MAX_LENGTH,
   expandTicketCategoryFilterTerms,
   MAX_TICKET_IMAGES,
   extractNormalizedTicketMediaUrls,
   attachTicketMediaUrls,
 } from './tickets.validator';
+import { computeSlaStatus } from './tickets.sla';
 import { isValidMediaUrl, sanitizeMaterials, containsBase64Payload } from '../../common/utils/validation';
 import ticketsRouter from './tickets.controller';
 import prisma from '../../database/prisma';
@@ -1035,6 +1039,91 @@ async function runAsyncTests() {
   (prisma.room as any).findUnique = originalRoomFindUnique;
   (prisma.ticket as any).findMany = originalFindMany;
   (prisma.ticket as any).count = originalCount;
+
+  // -------------------------------------------------------------------------
+  // KIỂM THỬ YÊU CẦU SỬA LẠI (COMPLETED -> IN_PROGRESS) & SLA
+  // -------------------------------------------------------------------------
+  console.log('\nKiểm thử Rework Reason, Transition Guards & SLA:');
+  assert(
+    REWORK_REASON_MIN_LENGTH === 5 && REWORK_REASON_MAX_LENGTH === 500,
+    'REWORK: Hằng số độ dài lý do sửa lại là 5..500 ký tự'
+  );
+  const rwValid = validateReworkReason('   Vẫn còn rò rỉ nước dưới chậu rửa.   ');
+  assert(
+    rwValid.isValid && rwValid.sanitized === 'Vẫn còn rò rỉ nước dưới chậu rửa.',
+    'REWORK: Chấp nhận lý do hợp lệ và trim khoảng trắng đầu/cuối'
+  );
+  assert(!validateReworkReason(undefined).isValid, 'REWORK: Từ chối khi thiếu reworkReason');
+  assert(!validateReworkReason(null).isValid, 'REWORK: Từ chối khi reworkReason = null');
+  assert(!validateReworkReason(12345 as any).isValid, 'REWORK: Từ chối khi reworkReason không phải string');
+  assert(!validateReworkReason('').isValid, 'REWORK: Từ chối khi reworkReason rỗng');
+  assert(!validateReworkReason('     \t\n  ').isValid, 'REWORK: Từ chối khi reworkReason chỉ có khoảng trắng');
+  assert(!validateReworkReason('1234').isValid, 'REWORK: Từ chối khi reworkReason < 5 ký tự');
+  assert(!validateReworkReason('a'.repeat(501)).isValid, 'REWORK: Từ chối khi reworkReason > 500 ký tự');
+  assert(
+    !validateReworkReason('Xem ảnh data:image/png;base64,iVBORw0KGgo=').isValid,
+    'REWORK: Từ chối khi reworkReason chứa payload Base64'
+  );
+  assert(
+    !validateReworkReason('Lỗi rò\x00rỉ nước').isValid,
+    'REWORK: Từ chối khi reworkReason chứa ký tự điều khiển'
+  );
+
+  // Transition guards for COMPLETED -> IN_PROGRESS
+  assert(
+    !canTransitionTicketStatus(TicketStatus.COMPLETED, TicketStatus.IN_PROGRESS, Role.RESIDENT, false, false).allowed &&
+      canTransitionTicketStatus(TicketStatus.COMPLETED, TicketStatus.IN_PROGRESS, Role.RESIDENT, false, false).errorType === 'FORBIDDEN',
+    'REWORK: Cư dân không phải chủ phiếu bị chặn FORBIDDEN trên COMPLETED -> IN_PROGRESS'
+  );
+  assert(
+    !canTransitionTicketStatus(TicketStatus.PENDING, TicketStatus.IN_PROGRESS, Role.RESIDENT, false, true).allowed,
+    'REWORK: Cư dân không được chuyển PENDING -> IN_PROGRESS'
+  );
+  assert(
+    !canTransitionTicketStatus(TicketStatus.CLOSED, TicketStatus.IN_PROGRESS, Role.RESIDENT, false, true).allowed,
+    'REWORK: Cư dân không được mở lại phiếu CLOSED -> IN_PROGRESS'
+  );
+  assert(
+    canTransitionTicketStatus(TicketStatus.COMPLETED, TicketStatus.IN_PROGRESS, Role.STAFF, false, false, {
+      userDepartment: StaffDepartment.RECEPTION,
+      canManage: true,
+    }).allowed,
+    'REWORK: Điều phối viên RECEPTION (canManage) vẫn được phép chuyển COMPLETED -> IN_PROGRESS'
+  );
+  assert(
+    !canTransitionTicketStatus(TicketStatus.COMPLETED, TicketStatus.IN_PROGRESS, Role.STAFF, true, false, {
+      userDepartment: StaffDepartment.TECHNICAL,
+      canManage: false,
+      canWorkOrderUpdate: true,
+    }).allowed,
+    'REWORK: Kỹ thuật viên không được tự chuyển COMPLETED -> IN_PROGRESS'
+  );
+
+  // SLA evaluation when returned to IN_PROGRESS with completedAt cleared
+  const baseCreated = new Date('2026-12-29T00:00:00Z');
+  const futureDue = new Date('2026-12-31T00:00:00Z');
+  const pastDue = new Date('2026-12-29T12:00:00Z');
+  assert(
+    computeSlaStatus(
+      { status: TicketStatus.IN_PROGRESS, createdAt: baseCreated, slaDueAt: futureDue, completedAt: null },
+      new Date('2026-12-29T06:00:00Z')
+    ) === 'ON_TRACK',
+    'SLA: IN_PROGRESS với completedAt=null trước hạn trả về ON_TRACK'
+  );
+  assert(
+    computeSlaStatus(
+      { status: TicketStatus.IN_PROGRESS, createdAt: baseCreated, slaDueAt: futureDue, completedAt: null },
+      new Date('2026-12-30T22:00:00Z')
+    ) === 'AT_RISK',
+    'SLA: IN_PROGRESS với completedAt=null sát hạn trả về AT_RISK'
+  );
+  assert(
+    computeSlaStatus(
+      { status: TicketStatus.IN_PROGRESS, createdAt: baseCreated, slaDueAt: pastDue, completedAt: null },
+      new Date('2026-12-30T00:00:00Z')
+    ) === 'OVERDUE',
+    'SLA: IN_PROGRESS với completedAt=null quá hạn slaDueAt gốc trả về OVERDUE'
+  );
 }
 
 runAsyncTests()

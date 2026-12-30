@@ -398,6 +398,33 @@ export function validateResidentFeedbackInput(title: string, content: string): s
   return '';
 }
 
+export const RESIDENT_REWORK_REASON_MIN = 5;
+export const RESIDENT_REWORK_REASON_MAX = 500;
+
+export function validateResidentReworkReason(reason: string): string {
+  const trimmed = typeof reason === 'string' ? reason.trim() : '';
+  if (trimmed.length < RESIDENT_REWORK_REASON_MIN) {
+    return `Vui lòng nhập lý do yêu cầu sửa lại (tối thiểu ${RESIDENT_REWORK_REASON_MIN} ký tự).`;
+  }
+  if (trimmed.length > RESIDENT_REWORK_REASON_MAX) {
+    return `Lý do yêu cầu sửa lại tối đa ${RESIDENT_REWORK_REASON_MAX} ký tự.`;
+  }
+  if (/data:(image|video|application)\/[a-zA-Z0-9.+-]+;base64,/i.test(trimmed) || trimmed.includes(';base64,')) {
+    return 'Lý do yêu cầu sửa lại không được chứa dữ liệu Base64.';
+  }
+  return '';
+}
+
+export function buildResidentReworkPayload(reworkReason: string): {
+  status: 'IN_PROGRESS';
+  reworkReason: string;
+} {
+  return {
+    status: 'IN_PROGRESS',
+    reworkReason: String(reworkReason || '').trim(),
+  };
+}
+
 export function validateResidentRatingInput(
   status: string | undefined,
   rating: number,

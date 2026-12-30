@@ -548,6 +548,62 @@ export function validateRatingInput(rating: any, comment?: any): { isValid: bool
   return { isValid: true };
 }
 
+export const REWORK_REASON_MIN_LENGTH = 5;
+export const REWORK_REASON_MAX_LENGTH = 500;
+
+export interface ReworkReasonValidationResult {
+  isValid: boolean;
+  sanitized?: string;
+  error?: string;
+}
+
+/**
+ * Xác thực lý do cư dân từ chối nghiệm thu và yêu cầu sửa lại (COMPLETED -> IN_PROGRESS).
+ * - Chuẩn hóa khoảng trắng đầu/cuối.
+ * - Bắt buộc từ 5 đến 500 ký tự.
+ * - Chặn ký tự điều khiển và payload Base64.
+ */
+export function validateReworkReason(raw: unknown): ReworkReasonValidationResult {
+  if (typeof raw !== 'string') {
+    return {
+      isValid: false,
+      error: `Vui lòng nhập lý do yêu cầu sửa lại (tối thiểu ${REWORK_REASON_MIN_LENGTH} ký tự).`,
+    };
+  }
+
+  const trimmed = raw.trim();
+  // eslint-disable-next-line no-control-regex
+  if (/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/.test(trimmed)) {
+    return {
+      isValid: false,
+      error: 'Lý do yêu cầu sửa lại chứa ký tự điều khiển không hợp lệ.',
+    };
+  }
+
+  if (trimmed.length < REWORK_REASON_MIN_LENGTH) {
+    return {
+      isValid: false,
+      error: `Lý do yêu cầu sửa lại phải có ít nhất ${REWORK_REASON_MIN_LENGTH} ký tự.`,
+    };
+  }
+
+  if (trimmed.length > REWORK_REASON_MAX_LENGTH) {
+    return {
+      isValid: false,
+      error: `Lý do yêu cầu sửa lại không được vượt quá ${REWORK_REASON_MAX_LENGTH} ký tự.`,
+    };
+  }
+
+  if (containsBase64Payload(trimmed)) {
+    return {
+      isValid: false,
+      error: 'Lý do yêu cầu sửa lại không được chứa dữ liệu Base64.',
+    };
+  }
+
+  return { isValid: true, sanitized: trimmed };
+}
+
 const TICKET_CATEGORY_ALIAS_GROUPS: ReadonlyArray<ReadonlyArray<string>> = [
   ['cháy', 'pccc', 'cứu nạn'],
   ['khóa', 'cửa', 'nhôm kính'],

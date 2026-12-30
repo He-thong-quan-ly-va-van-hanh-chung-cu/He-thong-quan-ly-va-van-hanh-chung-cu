@@ -10,9 +10,10 @@ import jwt from 'jsonwebtoken';
 import express from 'express';
 import http from 'http';
 import { v2 as cloudinary } from 'cloudinary';
-import { Role, StaffDepartment, TicketStatus } from '@prisma/client';
+import { Role, StaffDepartment, TicketStatus, TicketType } from '@prisma/client';
 import ticketsRouter from './tickets.controller';
 import mediaRouter from '../media/media.controller';
+import { NotificationService } from '../notifications/notifications.service';
 import { getJwtSecret } from '../../common/middleware/auth';
 import { getCloudinaryConfig } from '../media/media.config';
 import { createTestSessionToken, ResourceTracker } from '../../test/integration-setup';
@@ -1450,6 +1451,362 @@ export async function runTicketsIntegrationTests(
     assert(
       rateStatuses[0] === 200 && rateStatuses[1] === 400,
       `TC-TCK-30: Chính xác 1 request nghiệm thu thành công (200) và 1 request bị chặn ALREADY_CLOSED (400) [Thực tế: ${rateStatuses.join(', ')}]`
+    );
+
+    // -----------------------------------------------------------------------
+    // TC-TCK-31: YÊU CẦU SỬA LẠI (COMPLETED -> IN_PROGRESS)
+    //   - Bắt buộc reworkReason (5..500 ký tự)
+    //   - Bảo tồn bằng chứng hoàn thành cũ & xóa trường active completedAt/completedMediaUrl
+    //   - Giữ nguyên technicianId, assignedAt, startedAt, slaDueAt
+    //   - Ghi TicketHistory (visible) + archive (internal) + AuditLog
+    //   - Tạo Notification bền vững MULTI đúng người nhận (không rò sang cư dân/thợ khác)
+    //   - Chống trùng lặp khi gửi đồng thời & fallback DEPT:TECHNICAL khi chưa gán thợ
+    // -----------------------------------------------------------------------
+    console.log('\n15. Kiểm thử Rework Workflow (COMPLETED -> IN_PROGRESS):');
+    const fixedAssignedAt = new Date('2026-12-28T08:00:00.000Z');
+    const fixedStartedAt = new Date('2026-12-28T09:00:00.000Z');
+    const fixedCompletedAt = new Date('2026-12-28T11:30:00.000Z');
+    const fixedSlaDueAt = new Date('2026-12-31T08:00:00.000Z');
+
+    const reworkTicket = await prisma.ticket.create({
+      data: {
+        title: `Rework ${RUN_KEY}`,
+        category: `Rework-${RUN_KEY}`,
+        description: 'Rò rỉ ống nước nhà bếp kiểm thử yêu cầu sửa lại',
+        roomId: room1.id,
+        residentId: residentUser1.id,
+        technicianId: techUser1.id,
+        status: TicketStatus.COMPLETED,
+        assignedAt: fixedAssignedAt,
+        startedAt: fixedStartedAt,
+        completedAt: fixedCompletedAt,
+        slaDueAt: fixedSlaDueAt,
+        completedMediaUrl: sampleFixedMediaUrl,
+      },
+    });
+    tracker.trackTicket(reworkTicket.id);
+
+    // TC-TCK-31A: Thiếu / rỗng / quá dài reworkReason -> HTTP 400 INVALID_REWORK_REASON và giữ nguyên dữ liệu
+    const rwMissing = await invokeTickets({
+      method: 'PUT',
+      url: `/${reworkTicket.id}/status`,
+      token: residentToken1,
+      body: { status: TicketStatus.IN_PROGRESS },
+    });
+    assert(
+      rwMissing.statusCode === 400 && rwMissing.body?.code === 'INVALID_REWORK_REASON',
+      'TC-TCK-31A1: Từ chối thiếu reworkReason (HTTP 400 INVALID_REWORK_REASON)'
+    );
+
+    const rwBlank = await invokeTickets({
+      method: 'PUT',
+      url: `/${reworkTicket.id}/status`,
+      token: residentToken1,
+      body: { status: TicketStatus.IN_PROGRESS, reworkReason: '     \t\n   ' },
+    });
+    assert(
+      rwBlank.statusCode === 400 && rwBlank.body?.code === 'INVALID_REWORK_REASON',
+      'TC-TCK-31A2: Từ chối reworkReason chỉ chứa khoảng trắng (HTTP 400)'
+    );
+
+    const rwTooLong = await invokeTickets({
+      method: 'PUT',
+      url: `/${reworkTicket.id}/status`,
+      token: residentToken1,
+      body: { status: TicketStatus.IN_PROGRESS, reworkReason: 'A'.repeat(501) },
+    });
+    assert(
+      rwTooLong.statusCode === 400 && rwTooLong.body?.code === 'INVALID_REWORK_REASON',
+      'TC-TCK-31A3: Từ chối reworkReason vượt quá 500 ký tự (HTTP 400)'
+    );
+
+    const untouchedAfterInvalid = await prisma.ticket.findUnique({ where: { id: reworkTicket.id } });
+    assert(
+      untouchedAfterInvalid?.status === TicketStatus.COMPLETED &&
+        untouchedAfterInvalid?.completedAt?.getTime() === fixedCompletedAt.getTime() &&
+        untouchedAfterInvalid?.completedMediaUrl === sampleFixedMediaUrl,
+      'TC-TCK-31A4: Sau các request invalid, ticket giữ nguyên COMPLETED và bằng chứng hoàn thành'
+    );
+
+    // TC-TCK-31B: Cư dân khác phòng gửi kèm reworkReason hợp lệ -> HTTP 403
+    const rwOtherResident = await invokeTickets({
+      method: 'PUT',
+      url: `/${reworkTicket.id}/status`,
+      token: residentToken3InRoom2,
+      body: { status: TicketStatus.IN_PROGRESS, reworkReason: 'Cư dân phòng khác thử gửi yêu cầu sửa lại' },
+    });
+    assert(
+      rwOtherResident.statusCode === 403,
+      'TC-TCK-31B: Chặn cư dân không tạo phiếu yêu cầu sửa lại (HTTP 403 Forbidden)'
+    );
+
+    // TC-TCK-31C: Cư dân không thể dùng reworkReason để mở lại phiếu đã CLOSED
+    const rwClosedAttempt = await invokeTickets({
+      method: 'PUT',
+      url: `/${concRateTicket.id}/status`,
+      token: residentToken1,
+      body: { status: TicketStatus.IN_PROGRESS, reworkReason: 'Thử mở lại phiếu đã CLOSED qua rework' },
+    });
+    assert(
+      rwClosedAttempt.statusCode === 403 || rwClosedAttempt.statusCode === 400,
+      `TC-TCK-31C: Chặn cư dân mở lại phiếu đã CLOSED (${rwClosedAttempt.statusCode})`
+    );
+
+    // TC-TCK-31D: Phiếu PAID_REPAIR không có báo giá ACCEPTED vẫn bị chặn QUOTE_ACCEPTANCE_REQUIRED (409)
+    const paidNoQuoteTicket = await prisma.ticket.create({
+      data: {
+        title: `PaidNoQuote ${RUN_KEY}`,
+        category: `PaidNoQuote-${RUN_KEY}`,
+        description: 'Kiểm thử PAID_REPAIR vẫn giữ điều kiện báo giá ACCEPTED',
+        roomId: room1.id,
+        residentId: residentUser1.id,
+        technicianId: techUser1.id,
+        ticketType: TicketType.PAID_REPAIR,
+        status: TicketStatus.COMPLETED,
+        completedAt: fixedCompletedAt,
+      },
+    });
+    tracker.trackTicket(paidNoQuoteTicket.id);
+    const rwPaidNoQuote = await invokeTickets({
+      method: 'PUT',
+      url: `/${paidNoQuoteTicket.id}/status`,
+      token: residentToken1,
+      body: { status: TicketStatus.IN_PROGRESS, reworkReason: 'Cần sửa lại hạng mục có phí chưa báo giá' },
+    });
+    assert(
+      rwPaidNoQuote.statusCode === 409 && rwPaidNoQuote.body?.code === 'QUOTE_ACCEPTANCE_REQUIRED',
+      `TC-TCK-31D: PAID_REPAIR thiếu báo giá ACCEPTED bị chặn HTTP 409 QUOTE_ACCEPTANCE_REQUIRED (${rwPaidNoQuote.statusCode})`
+    );
+
+    // TC-TCK-31E: Gửi yêu cầu sửa lại hợp lệ (có khoảng trắng đầu/cuối)
+    const reworkReasonRaw = '   Vẫn còn rò rỉ nước dưới chậu rửa sau khi sửa chữa.   ';
+    const reworkReasonTrimmed = reworkReasonRaw.trim();
+    const rwSuccess = await invokeTickets({
+      method: 'PUT',
+      url: `/${reworkTicket.id}/status`,
+      token: residentToken1,
+      body: { status: TicketStatus.IN_PROGRESS, reworkReason: reworkReasonRaw },
+    });
+    assert(
+      rwSuccess.statusCode === 200 && rwSuccess.body?.data?.status === TicketStatus.IN_PROGRESS,
+      'TC-TCK-31E1: Cư dân từ chối nghiệm thu thành công (HTTP 200, IN_PROGRESS)'
+    );
+
+    const dbReworked = await prisma.ticket.findUnique({ where: { id: reworkTicket.id } });
+    assert(
+      dbReworked?.status === TicketStatus.IN_PROGRESS &&
+        dbReworked?.completedAt === null &&
+        dbReworked?.completedMediaUrl === null &&
+        dbReworked?.technicianId === techUser1.id &&
+        dbReworked?.assignedAt?.getTime() === fixedAssignedAt.getTime() &&
+        dbReworked?.startedAt?.getTime() === fixedStartedAt.getTime() &&
+        dbReworked?.slaDueAt?.getTime() === fixedSlaDueAt.getTime(),
+      'TC-TCK-31E2: Xóa active completedAt/completedMediaUrl và giữ nguyên technicianId, assignedAt, startedAt, slaDueAt'
+    );
+
+    // MediaAsset gốc KHÔNG bị xóa
+    const preservedAsset = await prisma.mediaAsset.findUnique({ where: { id: mediaAssetTech1.id } });
+    assert(Boolean(preservedAsset), 'TC-TCK-31E3: MediaAsset gốc không bị xóa khi clear completedMediaUrl');
+
+    // TicketHistory: 1 public rework + 1 internal completion archive
+    const rwHistories = await prisma.ticketHistory.findMany({
+      where: { ticketId: reworkTicket.id },
+      orderBy: { id: 'asc' },
+    });
+    const publicReworkHist = rwHistories.find((h: any) => h.eventType === 'TICKET_REWORK_REQUESTED');
+    const internalArchiveHist = rwHistories.find((h: any) => h.eventType === 'COMPLETION_EVIDENCE_ARCHIVED');
+    assert(
+      Boolean(
+        publicReworkHist &&
+          !publicReworkHist.isInternal &&
+          publicReworkHist.fromStatus === TicketStatus.COMPLETED &&
+          publicReworkHist.toStatus === TicketStatus.IN_PROGRESS &&
+          publicReworkHist.content.includes(reworkReasonTrimmed)
+      ),
+      'TC-TCK-31E4: TicketHistory ghi nhận TICKET_REWORK_REQUESTED (public) kèm lý do đã trim'
+    );
+    assert(
+      Boolean(
+        internalArchiveHist &&
+          internalArchiveHist.isInternal &&
+          internalArchiveHist.metadata?.previousCompletedAt === fixedCompletedAt.toISOString() &&
+          internalArchiveHist.metadata?.previousCompletedMediaUrl === sampleFixedMediaUrl
+      ),
+      'TC-TCK-31E5: TicketHistory nội bộ bảo tồn previousCompletedAt và previousCompletedMediaUrl'
+    );
+
+    // Kiểm tra quyền xem lịch sử qua API: cư dân không thấy bản internal archive, nhân sự thấy đầy đủ
+    const histResResident = await invokeTickets({
+      method: 'GET',
+      url: `/${reworkTicket.id}/history`,
+      token: residentToken1,
+    });
+    const histResStaff = await invokeTickets({
+      method: 'GET',
+      url: `/${reworkTicket.id}/history`,
+      token: techToken1,
+    });
+    assert(
+      histResResident.statusCode === 200 &&
+        Array.isArray(histResResident.body?.data) &&
+        histResResident.body.data.some((h: any) => h.eventType === 'TICKET_REWORK_REQUESTED') &&
+        !histResResident.body.data.some((h: any) => h.eventType === 'COMPLETION_EVIDENCE_ARCHIVED'),
+      'TC-TCK-31E6: GET /:id/history cho cư dân chỉ trả rework reason, ẩn bằng chứng lưu trữ nội bộ'
+    );
+    assert(
+      histResStaff.statusCode === 200 &&
+        Array.isArray(histResStaff.body?.data) &&
+        histResStaff.body.data.some((h: any) => h.eventType === 'COMPLETION_EVIDENCE_ARCHIVED'),
+      'TC-TCK-31E7: GET /:id/history cho thợ/nhân sự thấy đầy đủ bằng chứng hoàn thành đã lưu trữ'
+    );
+
+    // AuditLog ghi nhận beforeData/afterData
+    const rwAudit = await prisma.auditLog.findFirst({
+      where: {
+        entityType: 'Ticket',
+        entityId: String(reworkTicket.id),
+        action: 'TICKET_REWORK_REQUESTED',
+      },
+      orderBy: { id: 'desc' },
+    });
+    assert(
+      Boolean(
+        rwAudit &&
+          rwAudit.reason === reworkReasonTrimmed &&
+          rwAudit.beforeData?.status === 'COMPLETED' &&
+          rwAudit.beforeData?.completedAt === fixedCompletedAt.toISOString() &&
+          rwAudit.beforeData?.completedMediaUrl === sampleFixedMediaUrl &&
+          rwAudit.afterData?.status === 'IN_PROGRESS' &&
+          rwAudit.afterData?.completedAt === null &&
+          rwAudit.afterData?.completedMediaUrl === null
+      ),
+      'TC-TCK-31E8: AuditLog ghi nhận TICKET_REWORK_REQUESTED kèm lý do và old/new completion fields'
+    );
+
+    // Durable Notification + audience isolation
+    const rwNotifs = await prisma.notification.findMany({
+      where: { entityType: 'Ticket', entityId: String(reworkTicket.id) },
+      include: { audiences: true },
+    });
+    for (const n of rwNotifs) tracker.trackNotification(n.id);
+    assert(
+      rwNotifs.length === 1 &&
+        rwNotifs[0].title === `Yêu cầu sửa lại phiếu #${reworkTicket.id}` &&
+        rwNotifs[0].targetScope === 'MULTI' &&
+        rwNotifs[0].priority === 'HIGH',
+      'TC-TCK-31E9: Tạo đúng 1 Notification bền vững MULTI/HIGH trong PostgreSQL'
+    );
+    const rwNotifId = rwNotifs[0]?.id;
+
+    const tech1Inbox = await NotificationService.getNotifications({
+      user: { id: techUser1.id, role: Role.STAFF, department: StaffDepartment.TECHNICAL } as any,
+      limit: 50,
+    }, prisma);
+    const bqlInbox = await NotificationService.getNotifications({
+      user: { id: bqlUser.id, role: Role.STAFF, department: StaffDepartment.RECEPTION } as any,
+      limit: 50,
+    }, prisma);
+    const tech2Inbox = await NotificationService.getNotifications({
+      user: { id: techUser2.id, role: Role.STAFF, department: StaffDepartment.TECHNICAL } as any,
+      limit: 50,
+    }, prisma);
+    const res1Inbox = await NotificationService.getNotifications({
+      user: { id: residentUser1.id, role: Role.RESIDENT, roomId: room1.id } as any,
+      limit: 50,
+    }, prisma);
+    const res3Inbox = await NotificationService.getNotifications({
+      user: { id: residentUser3InRoom2.id, role: Role.RESIDENT, roomId: room2.id } as any,
+      limit: 50,
+    }, prisma);
+
+    assert(
+      tech1Inbox.notifications.some((n: any) => n.id === rwNotifId) &&
+        bqlInbox.notifications.some((n: any) => n.id === rwNotifId) &&
+        !tech2Inbox.notifications.some((n: any) => n.id === rwNotifId) &&
+        !res1Inbox.notifications.some((n: any) => n.id === rwNotifId) &&
+        !res3Inbox.notifications.some((n: any) => n.id === rwNotifId),
+      'TC-TCK-31E10: Notification chỉ gửi cho thợ phụ trách & điều phối viên, không rò sang thợ/cư dân khác'
+    );
+
+    // TC-TCK-31F: Concurrent / repeated rework requests -> chỉ 1 history & 1 notification
+    const concReworkTicket = await prisma.ticket.create({
+      data: {
+        title: `ConcRework ${RUN_KEY}`,
+        category: `ConcRework-${RUN_KEY}`,
+        description: 'Kiểm thử gửi yêu cầu sửa lại đồng thời',
+        roomId: room1.id,
+        residentId: residentUser1.id,
+        technicianId: techUser1.id,
+        status: TicketStatus.COMPLETED,
+        completedAt: fixedCompletedAt,
+      },
+    });
+    tracker.trackTicket(concReworkTicket.id);
+    const [concRwA, concRwB] = await Promise.all([
+      invokeTickets({
+        method: 'PUT',
+        url: `/${concReworkTicket.id}/status`,
+        token: residentToken1,
+        body: { status: TicketStatus.IN_PROGRESS, reworkReason: 'Yêu cầu sửa lại đồng thời A' },
+      }),
+      invokeTickets({
+        method: 'PUT',
+        url: `/${concReworkTicket.id}/status`,
+        token: residentToken1,
+        body: { status: TicketStatus.IN_PROGRESS, reworkReason: 'Yêu cầu sửa lại đồng thời B' },
+      }),
+    ]);
+    const concRwHistCount = await prisma.ticketHistory.count({
+      where: { ticketId: concReworkTicket.id, eventType: 'TICKET_REWORK_REQUESTED' },
+    });
+    const concRwNotifs = await prisma.notification.findMany({
+      where: { entityType: 'Ticket', entityId: String(concReworkTicket.id) },
+    });
+    for (const n of concRwNotifs) tracker.trackNotification(n.id);
+    assert(
+      concRwA.statusCode === 200 &&
+        concRwB.statusCode === 200 &&
+        concRwHistCount === 1 &&
+        concRwNotifs.length === 1,
+      `TC-TCK-31F: Concurrent rework chỉ tạo đúng 1 TicketHistory và 1 Notification (hist=${concRwHistCount}, notif=${concRwNotifs.length})`
+    );
+
+    // TC-TCK-31G: Fallback khi phiếu COMPLETED chưa có technicianId -> thông báo tới DEPT:TECHNICAL
+    const unassignedRwTicket = await prisma.ticket.create({
+      data: {
+        title: `UnassignedRework ${RUN_KEY}`,
+        category: `UnassignedRework-${RUN_KEY}`,
+        description: 'Kiểm thử fallback hàng đợi kỹ thuật khi chưa gán thợ',
+        roomId: room1.id,
+        residentId: residentUser1.id,
+        technicianId: null,
+        status: TicketStatus.COMPLETED,
+        completedAt: fixedCompletedAt,
+      },
+    });
+    tracker.trackTicket(unassignedRwTicket.id);
+    const rwFallback = await invokeTickets({
+      method: 'PUT',
+      url: `/${unassignedRwTicket.id}/status`,
+      token: residentToken1,
+      body: { status: TicketStatus.IN_PROGRESS, reworkReason: 'Chưa có thợ phụ trách nhưng cần xử lý lại' },
+    });
+    const fallbackNotifs = await prisma.notification.findMany({
+      where: { entityType: 'Ticket', entityId: String(unassignedRwTicket.id) },
+      include: { audiences: true },
+    });
+    for (const n of fallbackNotifs) tracker.trackNotification(n.id);
+    const fallbackKeys = new Set(
+      (fallbackNotifs[0]?.audiences || []).map((a: any) => a.audienceKey)
+    );
+    assert(
+      rwFallback.statusCode === 200 &&
+        fallbackNotifs.length === 1 &&
+        fallbackKeys.has('DEPT:TECHNICAL') &&
+        fallbackKeys.has('DEPT:RECEPTION') &&
+        fallbackKeys.has('DEPT:OPERATIONS') &&
+        fallbackNotifs[0].targetPath === '/tickets/dispatch',
+      'TC-TCK-31G: Không có technicianId vẫn tạo notification fallback tới DEPT:TECHNICAL/RECEPTION/OPERATIONS'
     );
   } finally {
     // Không cleanup ở đây; cleanup được Runner quản lý tập trung trong khối finally của tiến trình

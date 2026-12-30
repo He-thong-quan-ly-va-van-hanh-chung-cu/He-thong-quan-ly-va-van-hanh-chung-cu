@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import axiosClient from '../api/axiosClient';
 import { API_ENDPOINTS } from '../api/endpoints';
 import { ApiEnvelope } from '../utils/auth';
-import { getNotificationPriorityMeta } from '../utils/activityNotifications';
+import { getNotificationPriorityMeta, isSafeInternalTargetPath } from '../utils/activityNotifications';
 import { subscribeRealtimeEvent } from '../utils/realtimeClient';
 import { formatResidentDate, ResidentNotice } from '../utils/residentPortal';
 import {
@@ -19,6 +20,7 @@ import {
 } from '../components/common';
 
 export const TechnicianNotificationsPage: React.FC = () => {
+  const navigate = useNavigate();
   const isMountedRef = useRef(true);
   const fetchSeqRef = useRef(0);
 
@@ -104,6 +106,31 @@ export const TechnicianNotificationsPage: React.FC = () => {
     }
   };
 
+  const handleGoToTarget = (notice: ResidentNotice) => {
+    if (!notice.targetPath || !isSafeInternalTargetPath(notice.targetPath)) return;
+    if (!notice.isRead) {
+      setNotices((prev) =>
+        prev.map((n) => (n.id === notice.id ? { ...n, isRead: true, readAt: new Date().toISOString() } : n))
+      );
+      void axiosClient.post(API_ENDPOINTS.NOTIFICATIONS.MARK_READ(notice.id)).catch(() => undefined);
+    }
+    setSelectedNotice(null);
+    navigate(notice.targetPath);
+  };
+
+  const getScopeBadge = (notice: ResidentNotice): { label: string; variant: 'success' | 'warning' | 'cyan' } => {
+    if (notice.targetScope === 'DEPARTMENT' && notice.targetDepartment === 'TECHNICAL') {
+      return { label: 'Bộ phận Kỹ thuật', variant: 'success' };
+    }
+    if (notice.targetScope === 'MULTI' && notice.entityType === 'Ticket') {
+      return { label: 'Yêu cầu kỹ thuật', variant: 'warning' };
+    }
+    if (notice.targetScope === 'USER') {
+      return { label: 'Gửi trực tiếp', variant: 'warning' };
+    }
+    return { label: 'Toàn tòa nhà', variant: 'cyan' };
+  };
+
   const handleMarkAllRead = async () => {
     const before = new Date().toISOString();
     try {
@@ -155,7 +182,12 @@ export const TechnicianNotificationsPage: React.FC = () => {
         <div className="space-y-4">
           {notices.map((notice) => {
             const prio = getNotificationPriorityMeta(notice.priority);
-            const isTechScoped = notice.targetScope === 'DEPARTMENT' && notice.targetDepartment === 'TECHNICAL';
+            const scopeBadge = getScopeBadge(notice);
+            const canGoToTarget = Boolean(
+              notice.targetPath &&
+                notice.targetPath !== '/technician/notifications' &&
+                isSafeInternalTargetPath(notice.targetPath)
+            );
             return (
               <Card
                 key={notice.id}
@@ -166,8 +198,8 @@ export const TechnicianNotificationsPage: React.FC = () => {
                 <CardContent className="space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-2">
-                      <Badge variant={isTechScoped ? 'success' : 'cyan'}>
-                        {isTechScoped ? 'Bộ phận Kỹ thuật' : 'Toàn tòa nhà'}
+                      <Badge variant={scopeBadge.variant}>
+                        {scopeBadge.label}
                       </Badge>
                       <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold ${prio.className}`}>
                         {prio.label}
@@ -182,10 +214,15 @@ export const TechnicianNotificationsPage: React.FC = () => {
                   </div>
                   <h3 className="text-base font-bold text-slate-900">{notice.title}</h3>
                   <p className="text-sm text-slate-600 line-clamp-3 whitespace-pre-wrap">{notice.content}</p>
-                  <div className="pt-1">
+                  <div className="pt-1 flex flex-wrap gap-2">
                     <Button variant="secondary" size="sm" onClick={() => handleOpenNotice(notice)}>
                       Đọc chi tiết
                     </Button>
+                    {canGoToTarget && (
+                      <Button variant="primary" size="sm" onClick={() => handleGoToTarget(notice)}>
+                        Đi tới công việc
+                      </Button>
+                    )}
                   </div>
                 </CardContent>
               </Card>
@@ -209,16 +246,25 @@ export const TechnicianNotificationsPage: React.FC = () => {
         title={selectedNotice?.title || 'Chi tiết thông báo'}
         maxWidth="lg"
         footer={
-          <Button variant="primary" onClick={() => setSelectedNotice(null)}>
-            Đóng
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            {selectedNotice?.targetPath &&
+              selectedNotice.targetPath !== '/technician/notifications' &&
+              isSafeInternalTargetPath(selectedNotice.targetPath) && (
+                <Button variant="primary" onClick={() => handleGoToTarget(selectedNotice)}>
+                  Đi tới công việc
+                </Button>
+              )}
+            <Button variant="secondary" onClick={() => setSelectedNotice(null)}>
+              Đóng
+            </Button>
+          </div>
         }
       >
         {selectedNotice && (
           <div className="space-y-3">
             <div className="text-xs text-slate-500 flex flex-wrap items-center justify-between gap-2">
-              <Badge variant="success">
-                {selectedNotice.targetScope === 'DEPARTMENT' ? 'Bộ phận Kỹ thuật' : 'Toàn tòa nhà'}
+              <Badge variant={getScopeBadge(selectedNotice).variant}>
+                {getScopeBadge(selectedNotice).label}
               </Badge>
               <span>
                 {formatResidentDate(selectedNotice.createdAt)} ·{' '}
