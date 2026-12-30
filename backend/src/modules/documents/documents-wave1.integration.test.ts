@@ -137,6 +137,10 @@ export async function runDocumentsWave1IntegrationTests(
 
     const recep = await mkUser('w1_rec', Role.STAFF, StaffDepartment.RECEPTION, null);
     const recep2 = await mkUser('w1_rec2', Role.STAFF, StaffDepartment.RECEPTION, null);
+    const ops = await mkUser('w1_ops', Role.STAFF, StaffDepartment.OPERATIONS, null);
+    const tech = await mkUser('w1_tech', Role.STAFF, StaffDepartment.TECHNICAL, null);
+    const security = await mkUser('w1_sec', Role.STAFF, StaffDepartment.SECURITY, null);
+    const bqt = await mkUser('w1_bqt', Role.BQT, null, null);
     const admin = await mkUser('w1_adm', Role.ADMIN, null, null);
     const resident = await mkUser('w1_res', Role.RESIDENT, null, room.id);
 
@@ -433,6 +437,255 @@ export async function runDocumentsWave1IntegrationTests(
     assert(
       ingestOff.statusCode === 503 && ingestOff.body?.code === 'RAG_INGESTION_DISABLED',
       'W1-ING-1: /api/documents/:id/ingest returns 503 when RAG_INGESTION_ENABLED is off'
+    );
+
+    // 6. KM-ADMIN-01 Governance: Summary, Filters, RBAC, Maker-Checker, Rework/Reject, Withdraw & Resident Isolation
+    const summaryRes = await callApi({ method: 'GET', path: '/documents/summary', token: admin.token });
+    assert(
+      summaryRes.statusCode === 200 &&
+        typeof summaryRes.body?.data?.total === 'number' &&
+        typeof summaryRes.body?.data?.pendingReview === 'number' &&
+        typeof summaryRes.body?.data?.withdrawn === 'number' &&
+        typeof summaryRes.body?.data?.needsManualReview === 'number',
+      'KM-API-1: GET /documents/summary returns governance counters for staff/admin'
+    );
+
+    const summaryResident = await callApi({ method: 'GET', path: '/documents/summary', token: resident.token });
+    assert(summaryResident.statusCode === 403, 'KM-RBAC-1: RESIDENT blocked from GET /documents/summary (403)');
+
+    // Unauthorized role/dept checks
+    for (const [label, tok] of [
+      ['TECHNICAL', tech.token],
+      ['SECURITY', security.token],
+      ['BQT', bqt.token],
+      ['RESIDENT', resident.token],
+    ] as const) {
+      const deniedCreate = await callApi({
+        method: 'POST',
+        path: '/documents',
+        token: tok,
+        body: { title: `Denied ${label}`, category: 'REGULATIONS', content: 'Denied' },
+      });
+      assert(deniedCreate.statusCode === 403, `KM-RBAC-2-${label}: ${label} blocked from POST /documents (403)`);
+    }
+
+    // OPERATIONS creates draft -> extract-preview -> manual transcription -> submit-review
+    const kmCode = `KM-GOV-${CODE_TAG}`;
+    const kmDraft = await callApi({
+      method: 'POST',
+      path: '/documents',
+      token: ops.token,
+      body: {
+        title: `Hướng dẫn sử dụng thang máy ${RUN}`,
+        documentCode: kmCode,
+        category: 'UTILITY_GUIDE',
+        visibility: 'RESIDENTS',
+        ownerDepartment: 'OPERATIONS',
+        sourceAuthority: 'Ban Quản Lý Tòa Nhà',
+        sourceReference: `HD-${CODE_TAG}`,
+        effectiveFrom: new Date('2026-01-01T00:00:00.000Z').toISOString(),
+        content: '# Hướng dẫn thang máy\nƯu tiên người già và trẻ nhỏ.',
+      },
+    });
+    const kmDocId = kmDraft.body?.data?.id;
+    if (kmDocId) tracker.trackBuildingDocument(kmDocId);
+    assert(
+      kmDraft.statusCode === 201 && kmDraft.body?.data?.ownerDepartment === StaffDepartment.OPERATIONS,
+      'KM-WF-1: OPERATIONS creates DRAFT with ownerDepartment=OPERATIONS'
+    );
+
+    const previewRes = await callApi({
+      method: 'POST',
+      path: `/documents/${kmDocId}/extract-preview`,
+      token: ops.token,
+    });
+    assert(
+      previewRes.statusCode === 200 && previewRes.body?.data?.ingestionStatus === 'EXTRACTED',
+      'KM-WF-2: extract-preview parses Markdown content without overwriting original'
+    );
+
+    const transRes = await callApi({
+      method: 'PUT',
+      path: `/documents/${kmDocId}/transcription`,
+      token: ops.token,
+      body: { manualTranscriptionText: 'Bản chép tay kiểm chứng cho hướng dẫn thang máy tòa nhà.' },
+    });
+    assert(
+      transRes.statusCode === 200 && transRes.body?.data?.hasManualTranscription === true,
+      'KM-WF-3: manual transcription saved separately from immutable source'
+    );
+
+    const submitRes = await callApi({
+      method: 'POST',
+      path: `/documents/${kmDocId}/submit-review`,
+      token: ops.token,
+    });
+    assert(
+      submitRes.statusCode === 200 && submitRes.body?.data?.status === DocumentStatus.PENDING_REVIEW,
+      'KM-WF-4: OPERATIONS submits DRAFT -> PENDING_REVIEW'
+    );
+
+    // Track review notification created by submit-review
+    const reviewNotifs = await prisma.notification.findMany({
+      where: { entityType: 'BuildingDocument', entityId: String(kmDocId) },
+      select: { id: true },
+    });
+    for (const n of reviewNotifs) tracker.trackNotification(n.id);
+    assert(reviewNotifs.length >= 1, 'KM-WF-5: submit-review persists durable Notification to reviewers');
+
+    // OPERATIONS lacks documents.review -> 403
+    const opsSelfApprove = await callApi({
+      method: 'POST',
+      path: `/documents/${kmDocId}/approve`,
+      token: ops.token,
+    });
+    assert(opsSelfApprove.statusCode === 403, 'KM-RBAC-3: OPERATIONS blocked from approve (403)');
+
+    // ADMIN self-approval test (NO bypass allowed even for ADMIN!)
+    const adminOwnCode = `KM-ADM-${CODE_TAG}`;
+    const adminOwnDraft = await callApi({
+      method: 'POST',
+      path: '/documents',
+      token: admin.token,
+      body: {
+        title: `Tài liệu tự duyệt ADMIN ${RUN}`,
+        documentCode: adminOwnCode,
+        category: 'REGULATIONS',
+        visibility: 'RESIDENTS',
+        sourceAuthority: 'Ban Quản Lý Tòa Nhà',
+        sourceReference: `ADM-${CODE_TAG}`,
+        content: 'ADMIN không được tự phê duyệt tài liệu của chính mình.',
+      },
+    });
+    const adminOwnId = adminOwnDraft.body?.data?.id;
+    if (adminOwnId) tracker.trackBuildingDocument(adminOwnId);
+    await callApi({ method: 'POST', path: `/documents/${adminOwnId}/submit-review`, token: admin.token });
+    const adminOwnNotifs = await prisma.notification.findMany({
+      where: { entityType: 'BuildingDocument', entityId: String(adminOwnId) },
+      select: { id: true },
+    });
+    for (const n of adminOwnNotifs) tracker.trackNotification(n.id);
+
+    const adminSelfApprove = await callApi({
+      method: 'POST',
+      path: `/documents/${adminOwnId}/approve`,
+      token: admin.token,
+    });
+    assert(
+      adminSelfApprove.statusCode === 403 && adminSelfApprove.body?.code === 'MAKER_CHECKER_VIOLATION',
+      'KM-MC-1: Strict Maker-Checker blocks ADMIN self-approval with 403 MAKER_CHECKER_VIOLATION'
+    );
+
+    // request-changes -> DRAFT -> re-submit -> reject (reason required) -> edit resets to DRAFT -> re-submit -> approve
+    const badReasonReject = await callApi({
+      method: 'POST',
+      path: `/documents/${kmDocId}/reject`,
+      token: admin.token,
+      body: { reason: 'ok' },
+    });
+    assert(badReasonReject.statusCode === 400, 'KM-WF-6: reject requires reason >= 5 chars (400)');
+
+    const reqChanges = await callApi({
+      method: 'POST',
+      path: `/documents/${kmDocId}/request-changes`,
+      token: admin.token,
+      body: { reason: 'Vui lòng bổ sung số điện thoại bảo trì thang máy.' },
+    });
+    assert(
+      reqChanges.statusCode === 200 && reqChanges.body?.data?.status === DocumentStatus.DRAFT,
+      'KM-WF-7: request-changes returns PENDING_REVIEW -> DRAFT with reviewNote'
+    );
+
+    await callApi({ method: 'POST', path: `/documents/${kmDocId}/submit-review`, token: ops.token });
+    const rejectRes = await callApi({
+      method: 'POST',
+      path: `/documents/${kmDocId}/reject`,
+      token: admin.token,
+      body: { reason: 'Chưa xác minh phiên bản ban hành chính thức.' },
+    });
+    assert(
+      rejectRes.statusCode === 200 && rejectRes.body?.data?.status === DocumentStatus.REJECTED,
+      'KM-WF-8: reject moves PENDING_REVIEW -> REJECTED'
+    );
+
+    const editRejected = await callApi({
+      method: 'PUT',
+      path: `/documents/${kmDocId}`,
+      token: ops.token,
+      body: { description: 'Đã cập nhật theo góp ý kiểm duyệt.' },
+    });
+    assert(
+      editRejected.statusCode === 200 && editRejected.body?.data?.status === DocumentStatus.DRAFT,
+      'KM-WF-9: Editing REJECTED document automatically resets status to DRAFT'
+    );
+
+    await callApi({ method: 'POST', path: `/documents/${kmDocId}/submit-review`, token: ops.token });
+    const kmNotifs2 = await prisma.notification.findMany({
+      where: { entityType: 'BuildingDocument', entityId: String(kmDocId) },
+      select: { id: true },
+    });
+    for (const n of kmNotifs2) tracker.trackNotification(n.id);
+
+    const approveRes = await callApi({
+      method: 'POST',
+      path: `/documents/${kmDocId}/approve`,
+      token: admin.token,
+      body: { note: 'Đã đối chiếu nội dung, đủ điều kiện phát hành.' },
+    });
+    assert(
+      approveRes.statusCode === 200 &&
+        approveRes.body?.data?.status === DocumentStatus.PUBLISHED &&
+        approveRes.body?.data?.aiIndexing?.state === 'NOT_IMPLEMENTED',
+      'KM-WF-10: Independent ADMIN approves -> PUBLISHED with honest AI indexing status'
+    );
+
+    // Server-side filters check
+    const filterDept = await callApi({
+      method: 'GET',
+      path: `/documents?ownerDepartment=OPERATIONS&effectiveState=ACTIVE&fileType=TEXT_ONLY&search=${kmDocId}`,
+      token: admin.token,
+    });
+    assert(
+      filterDept.statusCode === 200 && filterDept.body?.data?.some((d: any) => d.id === kmDocId),
+      'KM-FIL-1: GET /documents filters by ownerDepartment, effectiveState, fileType and numeric ID'
+    );
+
+    // Resident detail view strips staff-only governance fields
+    const resDetail = await callApi({
+      method: 'GET',
+      path: `/documents/${kmDocId}`,
+      token: resident.token,
+    });
+    assert(
+      resDetail.statusCode === 200 &&
+        resDetail.body?.data?.reviewNote === undefined &&
+        resDetail.body?.data?.manualTranscriptionText === undefined &&
+        resDetail.body?.data?.auditHistory === undefined &&
+        resDetail.body?.data?.validationChecklist === undefined &&
+        resDetail.body?.data?.aiIndexing === undefined,
+      'KM-SEC-1: RESIDENT detail strips staff-only review/transcription/audit/checklist fields'
+    );
+
+    // Withdraw immediately revokes resident access and prevents re-publish
+    const withdrawRes = await callApi({
+      method: 'POST',
+      path: `/documents/${kmDocId}/withdraw`,
+      token: admin.token,
+      body: { reason: 'Phát hiện sai sót quy định giờ vận hành thang máy.' },
+    });
+    assert(
+      withdrawRes.statusCode === 200 && withdrawRes.body?.data?.status === DocumentStatus.WITHDRAWN,
+      'KM-WD-1: withdraw moves PUBLISHED -> WITHDRAWN with mandatory reason'
+    );
+
+    const resAfterWithdraw = await callApi({ method: 'GET', path: `/documents/${kmDocId}`, token: resident.token });
+    const resListAfterWithdraw = await callApi({ method: 'GET', path: `/documents?search=${kmCode}`, token: resident.token });
+    const repubWithdraw = await callApi({ method: 'POST', path: `/documents/${kmDocId}/publish`, token: admin.token });
+    assert(
+      resAfterWithdraw.statusCode === 403 &&
+        !(resListAfterWithdraw.body?.data || []).some((d: any) => d.id === kmDocId) &&
+        repubWithdraw.statusCode === 409,
+      'KM-WD-2: WITHDRAWN immediately revokes resident access and blocks re-publish (409)'
     );
   } finally {
     server.close();

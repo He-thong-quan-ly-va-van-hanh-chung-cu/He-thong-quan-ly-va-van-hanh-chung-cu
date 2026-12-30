@@ -10,7 +10,11 @@ import prisma from '../../../database/prisma';
 import {
   DocumentIngestionOutcome,
   MAX_INGESTION_ERROR_LENGTH,
+  MAX_PDF_BYTES,
+  PDF_EXTRACT_TIMEOUT_MS,
 } from './ingestion.types';
+import { generateSignedAccessUrl } from '../../media/services/media-upload.service';
+import { validateDocumentForPublish } from '../documents.validator';
 import { parseMarkdownDocument } from './markdown.parser';
 import { extractPdfTextSafe, PdfExtractOptions } from './pdf.extractor';
 
@@ -132,4 +136,248 @@ export async function runDocumentIngestion(
   });
 
   return { disabled: false, outcome };
+}
+
+async function defaultFetchPdfFromSignedMedia(mediaAsset: {
+  publicId: string;
+  resourceType: string;
+  deliveryType: string;
+  format: string | null;
+  bytes: number;
+}): Promise<{ buffer: Buffer | null; error?: string }> {
+  if (mediaAsset.bytes > MAX_PDF_BYTES) {
+    return {
+      buffer: null,
+      error: `Tệp PDF vượt quá giới hạn trích xuất ${Math.round(MAX_PDF_BYTES / (1024 * 1024))} MB.`,
+    };
+  }
+  const rType: 'image' | 'video' | 'raw' =
+    mediaAsset.resourceType === 'raw'
+      ? 'raw'
+      : mediaAsset.resourceType === 'video'
+        ? 'video'
+        : 'image';
+  const dType =
+    mediaAsset.deliveryType === 'authenticated' || mediaAsset.deliveryType === 'private'
+      ? mediaAsset.deliveryType
+      : 'upload';
+
+  let signedUrl: string;
+  try {
+    signedUrl = generateSignedAccessUrl(mediaAsset.publicId, rType, 180, mediaAsset.format, dType);
+  } catch (err: any) {
+    if (String(err?.message || '').startsWith('CLOUDINARY_NOT_CONFIGURED')) {
+      return {
+        buffer: null,
+        error: 'Máy chủ chưa cấu hình Cloudinary để tải tệp PDF trích xuất tự động; cần rà soát hoặc nhập bản chép tay thủ công.',
+      };
+    }
+    return {
+      buffer: null,
+      error: 'Không thể tạo đường dẫn bảo mật để trích xuất tệp PDF; cần rà soát thủ công.',
+    };
+  }
+
+  let parsedUrl: URL;
+  try {
+    parsedUrl = new URL(signedUrl);
+  } catch {
+    return { buffer: null, error: 'Đường dẫn tệp PDF không hợp lệ.' };
+  }
+  if (parsedUrl.protocol !== 'https:' || parsedUrl.hostname !== 'res.cloudinary.com') {
+    return { buffer: null, error: 'Nguồn lưu trữ PDF không thuộc tên miền được phép (res.cloudinary.com).' };
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), PDF_EXTRACT_TIMEOUT_MS);
+  if (typeof timer.unref === 'function') timer.unref();
+
+  try {
+    const resp = await fetch(signedUrl, { signal: controller.signal });
+    if (!resp.ok) {
+      return {
+        buffer: null,
+        error: `Không tải được tệp PDF để trích xuất (HTTP ${resp.status}); cần rà soát thủ công.`,
+      };
+    }
+    const contentLen = Number(resp.headers.get('content-length') || 0);
+    if (Number.isFinite(contentLen) && contentLen > MAX_PDF_BYTES) {
+      return { buffer: null, error: 'Tệp PDF vượt quá giới hạn dung lượng 10 MB.' };
+    }
+    const arrayBuf = await resp.arrayBuffer();
+    if (arrayBuf.byteLength > MAX_PDF_BYTES) {
+      return { buffer: null, error: 'Tệp PDF vượt quá giới hạn dung lượng 10 MB.' };
+    }
+    return { buffer: Buffer.from(arrayBuf) };
+  } catch {
+    return {
+      buffer: null,
+      error: 'Không thể tải hoặc quá thời gian trích xuất tệp PDF; cần rà soát thủ công.',
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export function buildDocumentValidationChecklist(doc: any): {
+  missingMetadata: string[];
+  warnings: string[];
+  requiresManualReview: boolean;
+  readyForReview: boolean;
+} {
+  const publishCheck = validateDocumentForPublish(doc);
+  const missingMetadata: string[] = [];
+  if (!doc.documentCode) missingMetadata.push('documentCode');
+  if (!doc.sourceAuthority) missingMetadata.push('sourceAuthority');
+  if (!doc.sourceReference) missingMetadata.push('sourceReference');
+  if (!doc.ownerDepartment) missingMetadata.push('ownerDepartment');
+  if (!doc.effectiveFrom) missingMetadata.push('effectiveFrom');
+
+  const warnings: string[] = [];
+  if (doc.ingestionStatus === DocumentIngestionStatus.NEEDS_MANUAL_REVIEW) {
+    warnings.push(
+      doc.ingestionError || 'Nội dung cần rà soát thủ công hoặc bổ sung bản chép tay trước khi duyệt.'
+    );
+  } else if (doc.ingestionStatus === DocumentIngestionStatus.FAILED) {
+    warnings.push(doc.ingestionError || 'Trích xuất tự động thất bại; vui lòng kiểm tra lại tệp gốc.');
+  }
+  if (!doc.ownerDepartment) {
+    warnings.push('Chưa gán phòng ban phụ trách (ownerDepartment).');
+  }
+  if (!doc.effectiveFrom) {
+    warnings.push('Chưa đặt ngày bắt đầu hiệu lực UTC (effectiveFrom) — tài liệu sẽ có hiệu lực ngay khi phát hành.');
+  }
+  if (doc.manualTranscriptionText) {
+    warnings.push('Tài liệu có bản chép tay riêng (manualTranscriptionText), được tách biệt khỏi tệp gốc bất biến.');
+  }
+
+  const requiresManualReview =
+    doc.ingestionStatus === DocumentIngestionStatus.NEEDS_MANUAL_REVIEW ||
+    doc.ingestionStatus === DocumentIngestionStatus.FAILED;
+
+  return {
+    missingMetadata,
+    warnings,
+    requiresManualReview,
+    readyForReview: publishCheck.isValid,
+  };
+}
+
+/**
+ * Trích xuất xem trước phục vụ giao diện Quản lý tri thức AI (KM-ADMIN-01).
+ * KHÔNG ghi đè `content` gốc hoặc `mediaAssetId`, chỉ cập nhật `extractedText`, `extractedPageCount`,
+ * `extractedAt`, `contentSha256`, `ingestionStatus`, `ingestionError`.
+ */
+export async function extractDocumentPreviewAndPersist(
+  documentId: number,
+  options: {
+    dbClient?: any;
+    pdfOptions?: PdfExtractOptions;
+    fetchPdfBytes?: (mediaAsset: any) => Promise<{ buffer: Buffer | null; error?: string }>;
+  } = {}
+): Promise<{
+  outcome: DocumentIngestionOutcome;
+  pageCount: number | null;
+  warnings: string[];
+  missingMetadata: string[];
+  requiresManualReview: boolean;
+  readyForReview: boolean;
+}> {
+  const db = options.dbClient ?? prisma;
+  const doc = await db.buildingDocument.findUnique({
+    where: { id: documentId },
+    include: {
+      mediaAsset: {
+        select: {
+          id: true,
+          publicId: true,
+          resourceType: true,
+          deliveryType: true,
+          format: true,
+          bytes: true,
+          isConfirmed: true,
+        },
+      },
+    },
+  });
+
+  if (!doc) {
+    throw new Error('DOCUMENT_NOT_FOUND');
+  }
+
+  let outcome: DocumentIngestionOutcome;
+  let pageCount: number | null = null;
+
+  if (typeof doc.content === 'string' && doc.content.trim().length > 0) {
+    outcome = await ingestDocumentSource({ content: doc.content });
+  } else if (doc.mediaAsset && doc.mediaAsset.isConfirmed) {
+    const fmt = String(doc.mediaAsset.format || '').toLowerCase();
+    if (fmt === 'pdf') {
+      const fetcher = options.fetchPdfBytes ?? defaultFetchPdfFromSignedMedia;
+      const fetched = await fetcher(doc.mediaAsset);
+      if (!fetched.buffer) {
+        outcome = {
+          status: DocumentIngestionStatus.NEEDS_MANUAL_REVIEW,
+          extractedText: null,
+          contentSha256: null,
+          sections: [],
+          pageCount: undefined,
+          errorCode: 'PDF_FETCH_UNAVAILABLE',
+          errorMessage: sanitizeIngestionError(
+            fetched.error || 'Không thể tải tệp PDF để trích xuất; cần rà soát thủ công.'
+          ),
+        };
+      } else {
+        outcome = await ingestDocumentSource({
+          pdfBuffer: fetched.buffer,
+          pdfOptions: options.pdfOptions,
+        });
+        pageCount = outcome.pageCount ?? null;
+      }
+    } else if (['jpg', 'jpeg', 'png', 'webp'].includes(fmt)) {
+      outcome = {
+        status: DocumentIngestionStatus.NEEDS_MANUAL_REVIEW,
+        extractedText: null,
+        contentSha256: null,
+        sections: [],
+        errorCode: 'IMAGE_MANUAL_REVIEW_REQUIRED',
+        errorMessage: sanitizeIngestionError(
+          'Tệp đính kèm dạng hình ảnh không hỗ trợ OCR tự động; vui lòng nhập bản chép tay và rà soát thủ công.'
+        ),
+      };
+    } else {
+      outcome = {
+        status: DocumentIngestionStatus.FAILED,
+        extractedText: null,
+        contentSha256: null,
+        sections: [],
+        errorCode: 'UNSUPPORTED_ATTACHMENT_FORMAT',
+        errorMessage: sanitizeIngestionError(`Định dạng tệp .${fmt || 'unknown'} không được hỗ trợ trích xuất tự động.`),
+      };
+    }
+  } else {
+    outcome = await ingestDocumentSource({ content: null, pdfBuffer: null });
+  }
+
+  const saved = await db.buildingDocument.update({
+    where: { id: documentId },
+    data: {
+      extractedText: outcome.status === DocumentIngestionStatus.EXTRACTED ? outcome.extractedText : null,
+      extractedPageCount: pageCount,
+      extractedAt: outcome.status === DocumentIngestionStatus.EXTRACTED ? new Date() : null,
+      contentSha256: outcome.contentSha256 ?? doc.contentSha256 ?? null,
+      ingestionStatus: outcome.status as DocumentIngestionStatus,
+      ingestionError: outcome.status === DocumentIngestionStatus.EXTRACTED ? null : outcome.errorMessage ?? null,
+    },
+  });
+
+  const checklist = buildDocumentValidationChecklist(saved);
+  return {
+    outcome,
+    pageCount,
+    warnings: checklist.warnings,
+    missingMetadata: checklist.missingMetadata,
+    requiresManualReview: checklist.requiresManualReview,
+    readyForReview: checklist.readyForReview,
+  };
 }

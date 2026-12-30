@@ -76,3 +76,32 @@ export function doEffectiveWindowsOverlap(
 export function computeAdjustedEffectiveTo(newEffectiveFrom: Date): Date {
   return new Date(newEffectiveFrom.getTime() - 1);
 }
+
+export type DocumentEffectiveState = 'NOT_PUBLISHED' | 'ACTIVE' | 'FUTURE' | 'EXPIRED';
+
+/**
+ * Phân loại trạng thái hiệu lực UTC của tài liệu cho giao diện quản trị & bộ lọc server-side.
+ * Chỉ tài liệu PUBLISHED mới mang ACTIVE / FUTURE / EXPIRED.
+ */
+export function classifyDocumentEffectiveState(
+  doc: Pick<DocumentPolicyTarget, 'status' | 'effectiveFrom' | 'effectiveTo'>,
+  now: Date = new Date()
+): DocumentEffectiveState {
+  if (doc.status !== DocumentStatus.PUBLISHED) return 'NOT_PUBLISHED';
+  const nowMs = now.getTime();
+  const fromMs = toUtcMs(doc.effectiveFrom);
+  const toMs = toUtcMs(doc.effectiveTo);
+  if (fromMs !== null && nowMs < fromMs) return 'FUTURE';
+  if (toMs !== null && nowMs > toMs) return 'EXPIRED';
+  return 'ACTIVE';
+}
+
+export const AI_INDEXING_HONEST_LABEL = 'AI indexing: Not implemented yet (RAG Wave 2 pending)';
+
+export function buildAiIndexingStatus(doc: DocumentPolicyTarget, now: Date = new Date()) {
+  return {
+    state: 'NOT_IMPLEMENTED' as const,
+    label: AI_INDEXING_HONEST_LABEL,
+    eligibleForFutureWave2: isDocumentAccessibleToResident(doc, now),
+  };
+}

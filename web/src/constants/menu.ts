@@ -79,6 +79,15 @@ export const MENU_ITEMS: MenuItem[] = [
     group: 'Quản trị hệ thống',
     badgeIcon: '',
   },
+  {
+    title: 'Quản lý tri thức AI',
+    path: '/admin/knowledge-base',
+    roles: ['ADMIN', 'STAFF'],
+    requiredAnyPermissions: ['documents.manage', 'documents.review', 'documents.publish', 'documents.withdraw'],
+    accent: 'indigo',
+    group: 'Quản trị hệ thống',
+    badgeIcon: '',
+  },
   // Nhóm Vận hành tòa nhà
   {
     title: 'Trung tâm Khẩn cấp',

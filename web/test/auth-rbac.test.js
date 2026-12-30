@@ -326,11 +326,11 @@ describe('2. Role-Based Access Control (RBAC) & Route Guards', () => {
     assert.strictEqual(getRootRedirectPath(undefined), '/login');
   });
 
-  it('TC20: Kiểm tra MENU_ITEMS production - Có 44 mục (35 quản trị/vận hành/BQT + 9 cư dân), tách biệt vai trò chặt chẽ', () => {
-    assert.strictEqual(MENU_ITEMS.length, 44);
+  it('TC20: Kiểm tra MENU_ITEMS production - Có 45 mục (36 quản trị/vận hành/BQT + 9 cư dân), tách biệt vai trò chặt chẽ', () => {
+    assert.strictEqual(MENU_ITEMS.length, 45);
     const staffItems = MENU_ITEMS.filter((item) => !item.roles.includes('RESIDENT'));
     const residentItems = MENU_ITEMS.filter((item) => item.roles.includes('RESIDENT'));
-    assert.strictEqual(staffItems.length, 35);
+    assert.strictEqual(staffItems.length, 36);
     assert.strictEqual(residentItems.length, 9);
     MENU_ITEMS.forEach((item) => {
       assert.strictEqual(

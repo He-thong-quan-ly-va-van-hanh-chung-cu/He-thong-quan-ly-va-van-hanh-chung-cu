@@ -12,19 +12,26 @@ import {
   DocumentIngestionStatus,
   DocumentStatus,
   DocumentVisibility,
+  StaffDepartment,
 } from '@prisma/client';
 import { parsePositiveInt } from '../../common/utils/validation';
 
 export const VALID_DOC_CATEGORIES = Object.values(DocumentCategory);
 export const VALID_DOC_VISIBILITIES = Object.values(DocumentVisibility);
 export const VALID_DOC_STATUSES = Object.values(DocumentStatus);
+export const VALID_STAFF_DEPARTMENTS = Object.values(StaffDepartment);
+export const VALID_INGESTION_STATUSES = Object.values(DocumentIngestionStatus);
 
 export const MAX_DOCUMENT_TITLE_LENGTH = 200;
 export const MAX_DOCUMENT_DESCRIPTION_LENGTH = 1_000;
 export const MAX_DOCUMENT_CONTENT_LENGTH = 100_000;
+export const MIN_REVIEW_REASON_LENGTH = 5;
+export const MAX_REVIEW_REASON_LENGTH = 500;
+export const MIN_TRANSCRIPTION_LENGTH = 10;
 export const MAX_PROVENANCE_LENGTH = 200;
 export const DOCUMENT_CODE_REGEX = /^[A-Z0-9][A-Z0-9._-]{2,63}$/;
 export const PLACEHOLDER_MARKER_REGEX = /\[PLACEHOLDER\b[^\]]*\]/i;
+const BASE64_DATA_URI_REGEX = /data:(?:image|video|application)\/[a-zA-Z0-9.+-]+;base64,|;base64,/i;
 
 export function normalizeDocumentText(raw: string): string {
   return raw
@@ -163,6 +170,16 @@ export function validateCreateDocumentInput(body: any) {
   );
   const lastReviewedAt = parseOptionalDate(body.lastReviewedAt, 'lastReviewedAt', errors);
 
+  let ownerDepartment: StaffDepartment | null = null;
+  if (body.ownerDepartment !== undefined && body.ownerDepartment !== null && body.ownerDepartment !== '') {
+    const depStr = String(body.ownerDepartment).trim().toUpperCase();
+    if (!VALID_STAFF_DEPARTMENTS.includes(depStr as StaffDepartment)) {
+      errors.push(`Phòng ban phụ trách (ownerDepartment) không hợp lệ. Chấp nhận: ${VALID_STAFF_DEPARTMENTS.join(', ')}.`);
+    } else {
+      ownerDepartment = depStr as StaffDepartment;
+    }
+  }
+
   let mediaAssetId: number | null = null;
   if (body.mediaAssetId !== undefined && body.mediaAssetId !== null && body.mediaAssetId !== '') {
     const mid = parsePositiveInt(body.mediaAssetId);
@@ -203,6 +220,7 @@ export function validateCreateDocumentInput(body: any) {
       contentSha256: computeContentSha256(content),
       sourceAuthority,
       sourceReference,
+      ownerDepartment,
       lastReviewedAt,
       mediaAssetId,
       previousVersionId,
@@ -262,6 +280,18 @@ export function validateUpdateDocumentInput(body: any) {
   if (Object.prototype.hasOwnProperty.call(body, 'lastReviewedAt')) {
     parsed.lastReviewedAt = parseOptionalDate(body.lastReviewedAt, 'lastReviewedAt', errors);
   }
+  if (Object.prototype.hasOwnProperty.call(body, 'ownerDepartment')) {
+    if (body.ownerDepartment === null || body.ownerDepartment === '') {
+      parsed.ownerDepartment = null;
+    } else {
+      const depStr = String(body.ownerDepartment).trim().toUpperCase();
+      if (!VALID_STAFF_DEPARTMENTS.includes(depStr as StaffDepartment)) {
+        errors.push(`Phòng ban phụ trách (ownerDepartment) không hợp lệ. Chấp nhận: ${VALID_STAFF_DEPARTMENTS.join(', ')}.`);
+      } else {
+        parsed.ownerDepartment = depStr as StaffDepartment;
+      }
+    }
+  }
   if (Object.prototype.hasOwnProperty.call(body, 'description')) {
     if (body.description === null || body.description === '') {
       parsed.description = null;
@@ -314,6 +344,64 @@ export function validateUpdateDocumentInput(body: any) {
   return errors.length > 0 ? { isValid: false, errors } : { isValid: true, errors: [], parsed };
 }
 
+export function validateReviewDecisionReason(
+  raw: unknown,
+  fieldLabel = 'Lý do'
+): { isValid: boolean; sanitized?: string; error?: string } {
+  if (typeof raw !== 'string') {
+    return {
+      isValid: false,
+      error: `Vui lòng nhập ${fieldLabel.toLowerCase()} (tối thiểu ${MIN_REVIEW_REASON_LENGTH} ký tự).`,
+    };
+  }
+  const trimmed = normalizeDocumentText(raw);
+  // eslint-disable-next-line no-control-regex
+  if (/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/.test(trimmed)) {
+    return { isValid: false, error: `${fieldLabel} chứa ký tự điều khiển không hợp lệ.` };
+  }
+  if (trimmed.length < MIN_REVIEW_REASON_LENGTH) {
+    return {
+      isValid: false,
+      error: `${fieldLabel} phải có ít nhất ${MIN_REVIEW_REASON_LENGTH} ký tự.`,
+    };
+  }
+  if (trimmed.length > MAX_REVIEW_REASON_LENGTH) {
+    return {
+      isValid: false,
+      error: `${fieldLabel} không được vượt quá ${MAX_REVIEW_REASON_LENGTH} ký tự.`,
+    };
+  }
+  if (BASE64_DATA_URI_REGEX.test(trimmed)) {
+    return { isValid: false, error: `${fieldLabel} không được chứa dữ liệu Base64.` };
+  }
+  return { isValid: true, sanitized: trimmed };
+}
+
+export function validateManualTranscriptionInput(
+  raw: unknown
+): { isValid: boolean; sanitized?: string; error?: string } {
+  if (typeof raw !== 'string') {
+    return { isValid: false, error: 'Bản chép tay (manualTranscriptionText) phải là chuỗi văn bản.' };
+  }
+  const normalized = normalizeDocumentText(raw);
+  if (normalized.length < MIN_TRANSCRIPTION_LENGTH) {
+    return {
+      isValid: false,
+      error: `Bản chép tay phải có ít nhất ${MIN_TRANSCRIPTION_LENGTH} ký tự.`,
+    };
+  }
+  if (normalized.length > MAX_DOCUMENT_CONTENT_LENGTH) {
+    return {
+      isValid: false,
+      error: `Bản chép tay không được vượt quá ${MAX_DOCUMENT_CONTENT_LENGTH} ký tự.`,
+    };
+  }
+  if (BASE64_DATA_URI_REGEX.test(normalized)) {
+    return { isValid: false, error: 'Bản chép tay không được chứa dữ liệu Base64.' };
+  }
+  return { isValid: true, sanitized: normalized };
+}
+
 export function validateDocumentForPublish(doc: {
   title?: string | null;
   documentCode?: string | null;
@@ -321,6 +409,8 @@ export function validateDocumentForPublish(doc: {
   visibility?: DocumentVisibility | string | null;
   description?: string | null;
   content?: string | null;
+  extractedText?: string | null;
+  manualTranscriptionText?: string | null;
   mediaAssetId?: number | null;
   sourceAuthority?: string | null;
   sourceReference?: string | null;
@@ -358,6 +448,7 @@ export function validateDocumentForPublish(doc: {
     ['title', doc.title],
     ['description', doc.description],
     ['content', doc.content],
+    ['manualTranscriptionText', doc.manualTranscriptionText],
     ['sourceAuthority', doc.sourceAuthority],
     ['sourceReference', doc.sourceReference],
   ];
@@ -376,17 +467,25 @@ export function validateDocumentForPublish(doc: {
   }
 
   const hasContent = typeof doc.content === 'string' && normalizeDocumentText(doc.content).length > 0;
-  if (!hasContent && !doc.mediaAssetId) {
-    errors.push('Tài liệu phải có nội dung văn bản hoặc tệp đính kèm hợp lệ trước khi phát hành.');
+  const hasTranscription =
+    typeof doc.manualTranscriptionText === 'string' &&
+    normalizeDocumentText(doc.manualTranscriptionText).length > 0;
+  const hasExtractedText =
+    typeof doc.extractedText === 'string' && normalizeDocumentText(doc.extractedText).length > 0;
+  const hasReadableText = hasContent || hasTranscription || hasExtractedText;
+
+  if (!hasReadableText && !doc.mediaAssetId) {
+    errors.push('Tài liệu phải có nội dung văn bản, bản chép tay hoặc tệp đính kèm hợp lệ trước khi phát hành.');
   }
 
   if (
     !hasContent &&
+    !hasTranscription &&
     (doc.ingestionStatus === DocumentIngestionStatus.NEEDS_MANUAL_REVIEW ||
       doc.ingestionStatus === DocumentIngestionStatus.FAILED)
   ) {
     errors.push(
-      `Tệp đính kèm đang ở trạng thái ${doc.ingestionStatus}; cần rà soát/bổ sung nội dung trước khi phát hành.`
+      `Tệp đính kèm đang ở trạng thái ${doc.ingestionStatus}; cần rà soát hoặc bổ sung bản chép tay trước khi phát hành.`
     );
   }
 

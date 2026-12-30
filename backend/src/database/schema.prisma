@@ -303,10 +303,13 @@ enum DocumentVisibility {
   STAFF_ONLY
 }
 
-// 4j. Trạng thái vòng đời tài liệu tòa nhà
+// 4j. Trạng thái vòng đời tài liệu tòa nhà (mở rộng KM-ADMIN-01)
 enum DocumentStatus {
   DRAFT
+  PENDING_REVIEW
   PUBLISHED
+  REJECTED
+  WITHDRAWN
   ARCHIVED
 }
 
@@ -658,7 +661,11 @@ model User {
   approvedVehicles           Vehicle[]           @relation("ApprovedVehicles")
   revokedVehicles            Vehicle[]           @relation("RevokedVehicles")
   createdDocuments           BuildingDocument[]  @relation("CreatedBuildingDocuments")
+  submittedDocuments         BuildingDocument[]  @relation("SubmittedBuildingDocuments")
+  reviewedDocuments          BuildingDocument[]  @relation("ReviewedBuildingDocuments")
   publishedDocuments         BuildingDocument[]  @relation("PublishedBuildingDocuments")
+  withdrawnDocuments         BuildingDocument[]  @relation("WithdrawnBuildingDocuments")
+  transcribedDocuments       BuildingDocument[]  @relation("TranscribedBuildingDocuments")
   archivedDocuments          BuildingDocument[]  @relation("ArchivedBuildingDocuments")
 
   // Quan hệ Tài sản / Bảo trì / WorkOrder / Kho / Nhà cung cấp / Hợp đồng (Prompt 6/10)
@@ -1653,31 +1660,50 @@ model BuildingDocument {
   nextVersion       BuildingDocument?       @relation("DocumentVersions")
   mediaAssetId      Int?
   mediaAsset        MediaAsset?             @relation("DocumentMediaAsset", fields: [mediaAssetId], references: [id], onDelete: Restrict)
-  sourceAuthority   String?
-  sourceReference   String?
-  lastReviewedAt    DateTime?
-  contentSha256     String?
-  extractedText     String?
-  extractedAt       DateTime?
-  ingestionStatus   DocumentIngestionStatus @default(NOT_PROCESSED)
-  ingestionError    String?
-  createdById       Int
-  createdBy         User                    @relation("CreatedBuildingDocuments", fields: [createdById], references: [id], onDelete: Restrict)
-  publishedById     Int?
-  publishedBy       User?                   @relation("PublishedBuildingDocuments", fields: [publishedById], references: [id], onDelete: SetNull)
-  publishedAt       DateTime?
-  effectiveFrom     DateTime?
-  effectiveTo       DateTime?
-  archivedById      Int?
-  archivedBy        User?                   @relation("ArchivedBuildingDocuments", fields: [archivedById], references: [id], onDelete: SetNull)
-  archivedAt        DateTime?
-  archiveReason     String?
-  createdAt         DateTime                @default(now())
-  updatedAt         DateTime                @updatedAt
+  sourceAuthority         String?
+  sourceReference         String?
+  ownerDepartment         StaffDepartment?
+  lastReviewedAt          DateTime?
+  contentSha256           String?
+  extractedText           String?
+  extractedPageCount      Int?
+  extractedAt             DateTime?
+  manualTranscriptionText String?
+  manualTranscriptionById Int?
+  manualTranscriptionBy   User?                   @relation("TranscribedBuildingDocuments", fields: [manualTranscriptionById], references: [id], onDelete: SetNull)
+  manualTranscriptionAt   DateTime?
+  ingestionStatus         DocumentIngestionStatus @default(NOT_PROCESSED)
+  ingestionError          String?
+  createdById             Int
+  createdBy               User                    @relation("CreatedBuildingDocuments", fields: [createdById], references: [id], onDelete: Restrict)
+  submittedById           Int?
+  submittedBy             User?                   @relation("SubmittedBuildingDocuments", fields: [submittedById], references: [id], onDelete: SetNull)
+  submittedAt             DateTime?
+  reviewedById            Int?
+  reviewedBy              User?                   @relation("ReviewedBuildingDocuments", fields: [reviewedById], references: [id], onDelete: SetNull)
+  reviewedAt              DateTime?
+  reviewNote              String?
+  publishedById           Int?
+  publishedBy             User?                   @relation("PublishedBuildingDocuments", fields: [publishedById], references: [id], onDelete: SetNull)
+  publishedAt             DateTime?
+  effectiveFrom           DateTime?
+  effectiveTo             DateTime?
+  withdrawnById           Int?
+  withdrawnBy             User?                   @relation("WithdrawnBuildingDocuments", fields: [withdrawnById], references: [id], onDelete: SetNull)
+  withdrawnAt             DateTime?
+  withdrawalReason        String?
+  archivedById            Int?
+  archivedBy              User?                   @relation("ArchivedBuildingDocuments", fields: [archivedById], references: [id], onDelete: SetNull)
+  archivedAt              DateTime?
+  archiveReason           String?
+  createdAt               DateTime                @default(now())
+  updatedAt               DateTime                @updatedAt
 
   @@unique([documentCode, version])
   @@index([visibility, status])
   @@index([category, status])
+  @@index([status, effectiveFrom, effectiveTo])
+  @@index([ownerDepartment])
   @@index([mediaAssetId])
   @@index([documentCode])
   @@index([ingestionStatus])

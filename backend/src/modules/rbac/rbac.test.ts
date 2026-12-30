@@ -59,7 +59,7 @@ assert(isDemoModeAllowed('test', 'false') === false, 'test + false -> false');
 
 // 2. Permission Catalog & Least-Privilege Defaults (DEF-03)
 console.log('\n2. Permission Catalog & ADMIN Least-Privilege (DEF-03):');
-assert(PERMISSION_CATALOG.length === 156, `Catalog có đúng 156 mã quyền chuẩn (thực tế: ${PERMISSION_CATALOG.length})`);
+assert(PERMISSION_CATALOG.length === 158, `Catalog có đúng 158 mã quyền chuẩn (thực tế: ${PERMISSION_CATALOG.length})`);
 assert(!PERMISSION_KEY_SET.has('*') && !PERMISSION_KEY_SET.has('ALL_PERMISSIONS'), 'Không tồn tại wildcard * hay ALL_PERMISSIONS');
 
 const adminDefaults = new Set(DEFAULT_ROLE_PERMISSIONS[Role.ADMIN]);

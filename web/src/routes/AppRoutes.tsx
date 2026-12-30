@@ -84,6 +84,9 @@ const VehiclesPage = React.lazy(() =>
 const DocumentsPage = React.lazy(() =>
   import('../pages/documents/DocumentsPage').then((m) => ({ default: m.DocumentsPage }))
 );
+const KnowledgeBaseAdminPage = React.lazy(() =>
+  import('../pages/knowledge-base/KnowledgeBaseAdminPage').then((m) => ({ default: m.KnowledgeBaseAdminPage }))
+);
 const AssetsPage = React.lazy(() =>
   import('../pages/assets/AssetsPage').then((m) => ({ default: m.AssetsPage }))
 );
@@ -216,6 +219,17 @@ export const AppRoutes: React.FC = () => {
             }
           >
             <Route path="/admin/settings" element={<AdminSettingsPage />} />
+          </Route>
+
+          <Route
+            element={
+              <RequirePermission
+                allowedRoles={['ADMIN', 'STAFF']}
+                requiredAnyPermissions={['documents.manage', 'documents.review', 'documents.publish', 'documents.withdraw']}
+              />
+            }
+          >
+            <Route path="/admin/knowledge-base" element={<KnowledgeBaseAdminPage />} />
           </Route>
 
           {/* Vận hành tòa nhà (Permission-driven) */}

@@ -3,9 +3,12 @@
 // Run: npm run test:documents-wave1
 // =========================================================================
 
-import { DocumentCategory, DocumentIngestionStatus, DocumentVisibility } from '@prisma/client';
+import { DocumentCategory, DocumentIngestionStatus, DocumentStatus, DocumentVisibility, StaffDepartment } from '@prisma/client';
 import {
+  AI_INDEXING_HONEST_LABEL,
+  buildAiIndexingStatus,
   buildResidentEffectiveDocumentWhere,
+  classifyDocumentEffectiveState,
   computeAdjustedEffectiveTo,
   doEffectiveWindowsOverlap,
   isDocumentAccessibleToResident,
@@ -16,6 +19,8 @@ import {
   MAX_DOCUMENT_DESCRIPTION_LENGTH,
   validateCreateDocumentInput,
   validateDocumentForPublish,
+  validateManualTranscriptionInput,
+  validateReviewDecisionReason,
   validateUpdateDocumentInput,
 } from './documents.validator';
 import { parseMarkdownDocument } from './ingestion/markdown.parser';
@@ -312,6 +317,98 @@ async function main() {
   assert(
     mdOutcome.status === DocumentIngestionStatus.EXTRACTED && mdOutcome.sections.length === 1,
     'W1-ING-1: ingestDocumentSource processes Markdown directly without embeddings'
+  );
+
+  // 7. KM-ADMIN-01 Governance, Review Reason, Manual Transcription & Honest AI Indexing
+  console.log('\n7. KM-ADMIN-01 Governance & Validators:');
+  assert(
+    validateReviewDecisionReason('Cần bổ sung căn cứ pháp lý').isValid &&
+      !validateReviewDecisionReason('ngắn').isValid &&
+      !validateReviewDecisionReason('a'.repeat(501)).isValid &&
+      !validateReviewDecisionReason('bad\x07ctrl').isValid &&
+      !validateReviewDecisionReason('data:image/png;base64,iVBORw0KGgo=').isValid,
+    'KM-VAL-1: validateReviewDecisionReason enforces 5-500 chars, no control chars, no Base64'
+  );
+
+  assert(
+    validateManualTranscriptionInput('Bản chép tay đầy đủ nội dung tài liệu scan.').isValid &&
+      !validateManualTranscriptionInput('quá ngắn').isValid &&
+      !validateManualTranscriptionInput('a'.repeat(MAX_DOCUMENT_CONTENT_LENGTH + 1)).isValid &&
+      !validateManualTranscriptionInput('data:application/pdf;base64,JVBERi0xLjQ=').isValid,
+    'KM-VAL-2: validateManualTranscriptionInput enforces 10-100,000 chars and rejects Base64'
+  );
+
+  const nowRef = new Date('2026-12-30T12:00:00.000Z');
+  assert(
+    classifyDocumentEffectiveState({ status: DocumentStatus.DRAFT }, nowRef) === 'NOT_PUBLISHED' &&
+      classifyDocumentEffectiveState({ status: DocumentStatus.PENDING_REVIEW }, nowRef) === 'NOT_PUBLISHED' &&
+      classifyDocumentEffectiveState({ status: DocumentStatus.REJECTED }, nowRef) === 'NOT_PUBLISHED' &&
+      classifyDocumentEffectiveState({ status: DocumentStatus.WITHDRAWN }, nowRef) === 'NOT_PUBLISHED' &&
+      classifyDocumentEffectiveState({ status: DocumentStatus.PUBLISHED, effectiveFrom: '2026-01-01T00:00:00Z', effectiveTo: '2027-01-01T00:00:00Z' }, nowRef) === 'ACTIVE' &&
+      classifyDocumentEffectiveState({ status: DocumentStatus.PUBLISHED, effectiveFrom: '2027-02-01T00:00:00Z' }, nowRef) === 'FUTURE' &&
+      classifyDocumentEffectiveState({ status: DocumentStatus.PUBLISHED, effectiveTo: '2026-06-01T00:00:00Z' }, nowRef) === 'EXPIRED',
+    'KM-POL-1: classifyDocumentEffectiveState handles all lifecycle and UTC effective states'
+  );
+
+  const deptValid = validateCreateDocumentInput({
+    title: 'Hướng dẫn vận hành',
+    category: 'UTILITY_GUIDE',
+    ownerDepartment: 'OPERATIONS',
+    content: 'Nội dung hướng dẫn.',
+  });
+  const deptInvalid = validateCreateDocumentInput({
+    title: 'Hướng dẫn sai phòng ban',
+    category: 'UTILITY_GUIDE',
+    ownerDepartment: 'FAKE_DEPT',
+    content: 'Nội dung hướng dẫn.',
+  });
+  assert(
+    deptValid.isValid && deptValid.parsed?.ownerDepartment === StaffDepartment.OPERATIONS && !deptInvalid.isValid,
+    'KM-VAL-3: ownerDepartment validates against StaffDepartment enum'
+  );
+
+  const pubWithTranscription = validateDocumentForPublish({
+    title: 'PDF scan đã chép tay',
+    documentCode: 'DOC-SCAN-001',
+    category: DocumentCategory.REGULATIONS,
+    visibility: DocumentVisibility.RESIDENTS,
+    sourceAuthority: 'Ban Quản Lý Tòa Nhà',
+    sourceReference: 'QĐ-09/2026',
+    mediaAssetId: 12,
+    content: null,
+    manualTranscriptionText: 'Nội dung bản chép tay chính thức đã đối chiếu.',
+    ingestionStatus: DocumentIngestionStatus.NEEDS_MANUAL_REVIEW,
+  });
+  assert(
+    pubWithTranscription.isValid,
+    'KM-PUB-1: validateDocumentForPublish permits NEEDS_MANUAL_REVIEW PDF when manualTranscriptionText is provided'
+  );
+
+  const pubWithPlaceholderTrans = validateDocumentForPublish({
+    title: 'PDF scan còn placeholder',
+    documentCode: 'DOC-SCAN-002',
+    category: DocumentCategory.REGULATIONS,
+    visibility: DocumentVisibility.RESIDENTS,
+    sourceAuthority: 'Ban Quản Lý Tòa Nhà',
+    sourceReference: 'QĐ-10/2026',
+    mediaAssetId: 12,
+    content: null,
+    manualTranscriptionText: 'Phí: [PLACEHOLDER: điền sau]',
+    ingestionStatus: DocumentIngestionStatus.NEEDS_MANUAL_REVIEW,
+  });
+  assert(!pubWithPlaceholderTrans.isValid, 'KM-PUB-2: validateDocumentForPublish rejects [PLACEHOLDER] inside manualTranscriptionText');
+
+  const aiIdx = buildAiIndexingStatus(
+    {
+      category: DocumentCategory.REGULATIONS,
+      visibility: DocumentVisibility.RESIDENTS,
+      status: DocumentStatus.PUBLISHED,
+    },
+    nowRef
+  );
+  assert(
+    aiIdx.state === 'NOT_IMPLEMENTED' && aiIdx.label === AI_INDEXING_HONEST_LABEL && aiIdx.eligibleForFutureWave2 === true,
+    'KM-AI-1: buildAiIndexingStatus reports honest NOT_IMPLEMENTED state without faking embeddings'
   );
 
   console.log(`\n📊 KẾT QUẢ DOCUMENTS WAVE 1 UNIT: ${passed} ĐẠT | ${failed} THẤT BẠI\n`);
