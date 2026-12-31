@@ -4,6 +4,7 @@ import axiosClient from '../../api/axiosClient';
 import { API_ENDPOINTS } from '../../api/endpoints';
 import { useAuth } from '../../contexts/AuthContext';
 import { ApiEnvelope } from '../../utils/auth';
+import { getKnowledgeDocumentUiActions } from '../../utils/knowledgeBase';
 import { executeDirectSignedUpload } from '../../utils/mediaUpload';
 import {
   AlertBanner,
@@ -25,6 +26,7 @@ interface BuildingDocRow {
   description?: string | null;
   content?: string | null;
   visibility: 'RESIDENTS' | 'STAFF_ONLY';
+  ownerDepartment?: string | null;
   status: 'DRAFT' | 'PENDING_REVIEW' | 'PUBLISHED' | 'REJECTED' | 'WITHDRAWN' | 'ARCHIVED';
   version: number;
   hasAttachment?: boolean;
@@ -101,9 +103,8 @@ const INITIAL_FORM = {
 
 export const DocumentsPage: React.FC = () => {
   const navigate = useNavigate();
-  const { hasPermission } = useAuth();
+  const { activeUser, hasPermission } = useAuth();
   const canManage = hasPermission('documents.manage');
-  const canReviewOrPublish = hasPermission('documents.review') || hasPermission('documents.publish') || hasPermission('documents.withdraw');
   const canUpload = hasPermission('media.upload_documents');
 
   const [items, setItems] = useState<BuildingDocRow[]>([]);
@@ -281,6 +282,7 @@ export const DocumentsPage: React.FC = () => {
                 {items.map((d) => {
                   const st = DOC_STATUS_BADGE[d.status] || { label: d.status, variant: 'neutral' as const };
                   const ing = INGESTION_STATUS_BADGE[d.ingestionStatus || 'NOT_PROCESSED'] || INGESTION_STATUS_BADGE.NOT_PROCESSED;
+                  const actions = getKnowledgeDocumentUiActions(d, activeUser);
                   return (
                     <tr key={d.id} className="hover:bg-slate-50">
                       <td className="px-4 py-3">
@@ -301,12 +303,12 @@ export const DocumentsPage: React.FC = () => {
                       <td className="px-4 py-3 text-right">
                         <div className="flex flex-wrap justify-end gap-2">
                           {d.hasAttachment && <Button size="sm" variant="secondary" onClick={() => void handleDownload(d.id)}>Tải tệp</Button>}
-                          {(canManage || canReviewOrPublish) && (d.status === 'DRAFT' || d.status === 'PENDING_REVIEW' || d.status === 'PUBLISHED') && (
+                          {actions.canOpenReviewConsole && (
                             <Button size="sm" variant="primary" onClick={() => navigate('/admin/knowledge-base')}>
                               {d.status === 'DRAFT' ? 'Gửi duyệt' : 'Xử lý duyệt'}
                             </Button>
                           )}
-                          {canManage && d.status === 'PUBLISHED' && (
+                          {actions.canCreateNewVersion && (
                             <Button
                               size="sm"
                               variant="secondary"
@@ -332,7 +334,7 @@ export const DocumentsPage: React.FC = () => {
                               Phiên bản mới
                             </Button>
                           )}
-                          {canManage && (d.status === 'DRAFT' || d.status === 'REJECTED' || d.status === 'WITHDRAWN') && (
+                          {actions.canArchive && (d.status === 'DRAFT' || d.status === 'REJECTED' || d.status === 'WITHDRAWN') && (
                             <Button size="sm" variant="danger" onClick={() => void handleArchive(d.id)}>Lưu trữ</Button>
                           )}
                         </div>

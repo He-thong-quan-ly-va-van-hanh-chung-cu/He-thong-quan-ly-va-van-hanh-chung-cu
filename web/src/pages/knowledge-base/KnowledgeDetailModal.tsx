@@ -12,6 +12,7 @@ import {
   KM_STATUS_META,
   canUserApproveDocument,
   getEffectiveStateMeta,
+  getKnowledgeDocumentUiActions,
   validateReviewReason,
 } from '../../utils/knowledgeBase';
 import { AlertBanner, Badge, Button, LoadingSpinner, Modal } from '../../components/common';
@@ -50,10 +51,7 @@ export const KnowledgeDetailModal: React.FC<KnowledgeDetailModalProps> = ({
   onCreateNewVersion,
   onOpenDocumentId,
 }) => {
-  const { activeUser, hasPermission } = useAuth();
-  const canManage = hasPermission('documents.manage');
-  const canReview = hasPermission('documents.review');
-  const canWithdraw = hasPermission('documents.withdraw');
+  const { activeUser } = useAuth();
 
   const [doc, setDoc] = useState<KmDocumentRecord | null>(null);
   const [loading, setLoading] = useState(false);
@@ -216,6 +214,7 @@ export const KnowledgeDetailModal: React.FC<KnowledgeDetailModalProps> = ({
     }
   };
 
+  const uiActions = getKnowledgeDocumentUiActions(doc, activeUser);
   const approveCheck = doc ? canUserApproveDocument(doc, activeUser) : { allowed: false };
   const isMaker = doc
     ? doc.createdById === activeUser?.id || (doc.submittedById !== null && doc.submittedById !== undefined && doc.submittedById === activeUser?.id)
@@ -242,12 +241,12 @@ export const KnowledgeDetailModal: React.FC<KnowledgeDetailModalProps> = ({
                     Tải tệp gốc (Signed URL)
                   </Button>
                 )}
-                {(canManage || canReview) && (doc.status === 'DRAFT' || doc.status === 'REJECTED') && (
+                {uiActions.canExtractPreview && (doc.status === 'DRAFT' || doc.status === 'REJECTED') && (
                   <Button size="sm" variant="secondary" isLoading={busy} onClick={() => void handleRunExtract()}>
                     Trích xuất xem trước
                   </Button>
                 )}
-                {canManage && (doc.status === 'DRAFT' || doc.status === 'REJECTED') && (
+                {uiActions.canEditDraft && (doc.status === 'DRAFT' || doc.status === 'REJECTED') && (
                   <>
                     <Button size="sm" variant="secondary" onClick={() => onEditDraft(doc)}>
                       Chỉnh sửa
@@ -257,7 +256,7 @@ export const KnowledgeDetailModal: React.FC<KnowledgeDetailModalProps> = ({
                     </Button>
                   </>
                 )}
-                {canReview && doc.status === 'PENDING_REVIEW' && (
+                {uiActions.canReviewActions && (
                   <>
                     <Button
                       size="sm"
@@ -296,12 +295,12 @@ export const KnowledgeDetailModal: React.FC<KnowledgeDetailModalProps> = ({
                     </Button>
                   </>
                 )}
-                {canManage && doc.status === 'PUBLISHED' && (
+                {uiActions.canCreateNewVersion && (
                   <Button size="sm" variant="secondary" onClick={() => onCreateNewVersion(doc)}>
                     Tạo phiên bản mới
                   </Button>
                 )}
-                {canWithdraw && doc.status === 'PUBLISHED' && (
+                {uiActions.canWithdraw && (
                   <Button
                     size="sm"
                     variant="danger"
@@ -347,7 +346,7 @@ export const KnowledgeDetailModal: React.FC<KnowledgeDetailModalProps> = ({
               <Badge variant="warning">RAG Wave 2 pending</Badge>
             </div>
 
-            {doc.status === 'PENDING_REVIEW' && isMaker && canReview && (
+            {doc.status === 'PENDING_REVIEW' && isMaker && uiActions.canReviewInScope && (
               <AlertBanner
                 type="warning"
                 message="Maker-Checker: Bạn là người tạo hoặc gửi duyệt tài liệu này nên không thể tự phê duyệt, yêu cầu chỉnh sửa hoặc từ chối (không có ngoại lệ cho ADMIN)."
@@ -419,12 +418,13 @@ export const KnowledgeDetailModal: React.FC<KnowledgeDetailModalProps> = ({
             </div>
 
             {/* Bản chép tay tách biệt */}
+            {(uiActions.inScope || Boolean(doc.manualTranscriptionText)) && (
             <div className="p-3 rounded-lg border border-indigo-200 bg-indigo-50/40 space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="text-xs font-bold text-indigo-900">
                   Bản chép tay (manualTranscriptionText) — tách biệt hoàn toàn với tệp gốc bất biến
                 </div>
-                {canManage && (doc.status === 'DRAFT' || doc.status === 'REJECTED') && (
+                {uiActions.canEditTranscription && (doc.status === 'DRAFT' || doc.status === 'REJECTED') && (
                   <Button size="sm" variant="secondary" onClick={() => setTranscriptionOpen((v) => !v)}>
                     {transcriptionOpen ? 'Ẩn biểu mẫu' : doc.manualTranscriptionText ? 'Cập nhật bản chép tay' : 'Thêm bản chép tay'}
                   </Button>
@@ -460,6 +460,7 @@ export const KnowledgeDetailModal: React.FC<KnowledgeDetailModalProps> = ({
                 </div>
               )}
             </div>
+            )}
 
             {/* Lịch sử phiên bản */}
             {Array.isArray(doc.versions) && doc.versions.length > 0 && (

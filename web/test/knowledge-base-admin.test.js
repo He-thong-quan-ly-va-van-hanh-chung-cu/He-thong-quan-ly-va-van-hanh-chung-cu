@@ -17,6 +17,8 @@ import {
   AI_INDEXING_HONEST_STATUS,
   canUserApproveDocument,
   getEffectiveStateMeta,
+  getKnowledgeDocumentUiActions,
+  isDocumentInUserDepartmentScope,
   validateKnowledgeFormInput,
   validateKnowledgeUploadFile,
   validateReviewReason,
@@ -262,5 +264,162 @@ describe('KM-ADMIN-01 — AI Knowledge Management Admin Console', () => {
     assert.strictEqual(legacySrc.includes("d.status !== 'ARCHIVED'"), false);
     assert(legacySrc.includes("d.status === 'DRAFT' || d.status === 'REJECTED' || d.status === 'WITHDRAWN'"));
     assert(legacySrc.includes('/admin/knowledge-base'));
+  });
+
+  it('KM-11: Same-department STAFF with documents.manage sees own-department lifecycle actions (AUD-C02)', () => {
+    const opsStaff = {
+      id: 21,
+      role: 'STAFF',
+      department: 'OPERATIONS',
+      username: 'ops1',
+      fullName: 'Ops Staff',
+      permissions: ['documents.view', 'documents.manage'],
+    };
+
+    const draftActions = getKnowledgeDocumentUiActions({ status: 'DRAFT', ownerDepartment: 'OPERATIONS' }, opsStaff);
+    assert.strictEqual(draftActions.inScope, true);
+    assert.strictEqual(draftActions.canExtractPreview, true);
+    assert.strictEqual(draftActions.canEditDraft, true);
+    assert.strictEqual(draftActions.canEditTranscription, true);
+    assert.strictEqual(draftActions.canSubmitReview, true);
+    assert.strictEqual(draftActions.canArchive, true);
+    assert.strictEqual(draftActions.canOpenReviewConsole, true);
+    assert.strictEqual(draftActions.canReviewActions, false);
+    assert.strictEqual(draftActions.canWithdraw, false);
+
+    const pubActions = getKnowledgeDocumentUiActions({ status: 'PUBLISHED', ownerDepartment: 'OPERATIONS' }, opsStaff);
+    assert.strictEqual(pubActions.canCreateNewVersion, true);
+    assert.strictEqual(pubActions.canArchive, false);
+    assert.strictEqual(pubActions.canWithdraw, false);
+    assert.strictEqual(pubActions.canOpenReviewConsole, false);
+  });
+
+  it('KM-12: Cross-department STAFF does not see version or review actions on another department document (AUD-C02)', () => {
+    const techStaff = {
+      id: 22,
+      role: 'STAFF',
+      department: 'TECHNICAL',
+      username: 'tech1',
+      fullName: 'Tech Staff',
+      permissions: ['documents.view', 'documents.manage', 'documents.review', 'documents.publish', 'documents.withdraw'],
+    };
+    const foreignPub = { status: 'PUBLISHED', ownerDepartment: 'OPERATIONS' };
+    const foreignPending = { status: 'PENDING_REVIEW', ownerDepartment: 'SECURITY', createdById: 99, submittedById: 99 };
+
+    const pubActions = getKnowledgeDocumentUiActions(foreignPub, techStaff);
+    assert.strictEqual(pubActions.inScope, false);
+    assert.strictEqual(pubActions.canCreateNewVersion, false);
+    assert.strictEqual(pubActions.canOpenReviewConsole, false);
+    assert.strictEqual(pubActions.canWithdraw, false);
+    assert.strictEqual(pubActions.canArchive, false);
+
+    const pendingActions = getKnowledgeDocumentUiActions(foreignPending, techStaff);
+    assert.strictEqual(pendingActions.canReviewActions, false);
+    assert.strictEqual(pendingActions.canEditDraft, false);
+    assert.strictEqual(canUserApproveDocument(foreignPending, techStaff).allowed, false);
+  });
+
+  it('KM-13: STAFF with missing/non-maker department or document missing ownerDepartment fails closed (AUD-C02)', () => {
+    const staffNoDept = {
+      id: 23,
+      role: 'STAFF',
+      department: null,
+      username: 'nodept',
+      fullName: 'No Dept',
+      permissions: ['documents.view', 'documents.manage', 'documents.review', 'documents.publish'],
+    };
+    const otherStaff = {
+      id: 24,
+      role: 'STAFF',
+      department: 'OTHER',
+      username: 'other1',
+      fullName: 'Other Staff',
+      permissions: ['documents.view', 'documents.manage'],
+    };
+    const opsStaff = {
+      id: 25,
+      role: 'STAFF',
+      department: 'OPERATIONS',
+      username: 'ops2',
+      fullName: 'Ops Staff',
+      permissions: ['documents.view', 'documents.manage'],
+    };
+
+    assert.strictEqual(isDocumentInUserDepartmentScope({ ownerDepartment: 'OPERATIONS' }, staffNoDept), false);
+    assert.strictEqual(isDocumentInUserDepartmentScope({ ownerDepartment: 'OTHER' }, otherStaff), false);
+    assert.strictEqual(isDocumentInUserDepartmentScope({ ownerDepartment: null }, opsStaff), false);
+    assert.strictEqual(isDocumentInUserDepartmentScope({ ownerDepartment: undefined }, opsStaff), false);
+
+    const failClosed = getKnowledgeDocumentUiActions({ status: 'PUBLISHED', ownerDepartment: null }, opsStaff);
+    assert.strictEqual(failClosed.canCreateNewVersion, false);
+    assert.strictEqual(failClosed.canOpenReviewConsole, false);
+  });
+
+  it('KM-14: ADMIN sees only actions permitted by actual permissions and keeps strict Maker-Checker (AUD-C02)', () => {
+    const adminNoWithdraw = {
+      id: 30,
+      role: 'ADMIN',
+      username: 'admin_partial',
+      fullName: 'Admin Partial',
+      permissions: ['documents.view', 'documents.manage', 'documents.review', 'documents.publish'],
+    };
+    const pubDoc = { status: 'PUBLISHED', ownerDepartment: 'SECURITY' };
+    const pubActions = getKnowledgeDocumentUiActions(pubDoc, adminNoWithdraw);
+    assert.strictEqual(pubActions.inScope, true);
+    assert.strictEqual(pubActions.canCreateNewVersion, true);
+    assert.strictEqual(pubActions.canWithdraw, false);
+    assert.strictEqual(pubActions.canOpenReviewConsole, false);
+
+    const adminFull = {
+      id: 31,
+      role: 'ADMIN',
+      username: 'admin_full',
+      fullName: 'Admin Full',
+      permissions: ['documents.view', 'documents.manage', 'documents.review', 'documents.publish', 'documents.withdraw'],
+    };
+    const fullPubActions = getKnowledgeDocumentUiActions(pubDoc, adminFull);
+    assert.strictEqual(fullPubActions.canWithdraw, true);
+    assert.strictEqual(fullPubActions.canOpenReviewConsole, true);
+    assert.strictEqual(
+      canUserApproveDocument({ status: 'PENDING_REVIEW', ownerDepartment: 'SECURITY', createdById: 31 }, adminFull).allowed,
+      false
+    );
+  });
+
+  it('KM-15: RESIDENT receives zero management actions and UI components wire getKnowledgeDocumentUiActions (AUD-C02)', () => {
+    const resident = {
+      id: 40,
+      role: 'RESIDENT',
+      username: 'res1',
+      fullName: 'Resident',
+      permissions: ['documents.view'],
+    };
+    const actions = getKnowledgeDocumentUiActions({ status: 'PUBLISHED', ownerDepartment: 'OPERATIONS' }, resident);
+    assert.strictEqual(actions.inScope, false);
+    assert.strictEqual(actions.canManageInScope, false);
+    assert.strictEqual(actions.canReviewInScope, false);
+    assert.strictEqual(actions.canWithdrawInScope, false);
+    assert.strictEqual(actions.canCreateNewVersion, false);
+    assert.strictEqual(actions.canArchive, false);
+    assert.strictEqual(actions.canOpenReviewConsole, false);
+
+    const detailSrc = fs.readFileSync(
+      path.join(__dirname, '../src/pages/knowledge-base/KnowledgeDetailModal.tsx'),
+      'utf8'
+    );
+    const legacySrc = fs.readFileSync(
+      path.join(__dirname, '../src/pages/documents/DocumentsPage.tsx'),
+      'utf8'
+    );
+    assert(detailSrc.includes('getKnowledgeDocumentUiActions(doc, activeUser)'));
+    assert(detailSrc.includes('uiActions.canCreateNewVersion'));
+    assert(detailSrc.includes('uiActions.canReviewActions'));
+    assert(detailSrc.includes('uiActions.canWithdraw'));
+    assert(detailSrc.includes('uiActions.canEditDraft'));
+    assert(legacySrc.includes('getKnowledgeDocumentUiActions(d, activeUser)'));
+    assert(legacySrc.includes('actions.canOpenReviewConsole'));
+    assert(legacySrc.includes('actions.canCreateNewVersion'));
+    assert(legacySrc.includes('actions.canArchive'));
+    assert(legacySrc.includes('d.hasAttachment'));
   });
 });

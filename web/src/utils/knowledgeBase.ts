@@ -200,13 +200,97 @@ export function validateReviewReason(reason: string, label = 'Lý do'): string {
   return '';
 }
 
+export const KM_MAKER_STAFF_DEPARTMENTS = [
+  'RECEPTION',
+  'TECHNICAL',
+  'SECURITY',
+  'ACCOUNTING',
+  'OPERATIONS',
+] as const;
+
+export function isDocumentInUserDepartmentScope(
+  doc: { ownerDepartment?: string | null } | null | undefined,
+  user: StoredUser | null | undefined
+): boolean {
+  if (!user) return false;
+  if (user.role === 'ADMIN') return true;
+  if (user.role === 'STAFF') {
+    if (
+      !user.department ||
+      !(KM_MAKER_STAFF_DEPARTMENTS as readonly string[]).includes(user.department)
+    ) {
+      return false;
+    }
+    return Boolean(doc?.ownerDepartment && doc.ownerDepartment === user.department);
+  }
+  return false;
+}
+
+export interface KnowledgeDocumentUiActions {
+  inScope: boolean;
+  canManageInScope: boolean;
+  canReviewInScope: boolean;
+  canWithdrawInScope: boolean;
+  canExtractPreview: boolean;
+  canEditDraft: boolean;
+  canEditTranscription: boolean;
+  canSubmitReview: boolean;
+  canReviewActions: boolean;
+  canCreateNewVersion: boolean;
+  canWithdraw: boolean;
+  canArchive: boolean;
+  canOpenReviewConsole: boolean;
+}
+
+export function getKnowledgeDocumentUiActions(
+  doc: { status?: string; ownerDepartment?: string | null } | null | undefined,
+  user: StoredUser | null | undefined
+): KnowledgeDocumentUiActions {
+  const inScope = Boolean(doc) && isDocumentInUserDepartmentScope(doc, user);
+  const status = doc?.status || '';
+  const isMutable = status === 'DRAFT' || status === 'REJECTED';
+
+  const canManageInScope = inScope && hasPermission(user, 'documents.manage');
+  const canReviewInScope = inScope && hasPermission(user, 'documents.review');
+  const canWithdrawInScope = inScope && hasPermission(user, 'documents.withdraw');
+
+  return {
+    inScope,
+    canManageInScope,
+    canReviewInScope,
+    canWithdrawInScope,
+    canExtractPreview: (canManageInScope || canReviewInScope) && isMutable,
+    canEditDraft: canManageInScope && isMutable,
+    canEditTranscription: canManageInScope && isMutable,
+    canSubmitReview: canManageInScope && isMutable,
+    canReviewActions: canReviewInScope && status === 'PENDING_REVIEW',
+    canCreateNewVersion: canManageInScope && status === 'PUBLISHED',
+    canWithdraw: canWithdrawInScope && status === 'PUBLISHED',
+    canArchive:
+      canManageInScope &&
+      (status === 'DRAFT' || status === 'REJECTED' || status === 'WITHDRAWN'),
+    canOpenReviewConsole:
+      (canManageInScope && status === 'DRAFT') ||
+      (canReviewInScope && status === 'PENDING_REVIEW') ||
+      (canWithdrawInScope && status === 'PUBLISHED'),
+  };
+}
+
 export function canUserApproveDocument(
-  doc: { status?: string; createdById?: number | null; submittedById?: number | null },
+  doc: {
+    status?: string;
+    ownerDepartment?: string | null;
+    createdById?: number | null;
+    submittedById?: number | null;
+  },
   user: StoredUser | null | undefined
 ): { allowed: boolean; reason?: string } {
   if (!user) return { allowed: false, reason: 'Chưa đăng nhập.' };
   if (doc.status !== 'PENDING_REVIEW') {
     return { allowed: false, reason: 'Chỉ duyệt được tài liệu ở trạng thái Chờ phê duyệt.' };
+  }
+  if (!isDocumentInUserDepartmentScope(doc, user)) {
+    return { allowed: false, reason: 'Bạn không có quyền phê duyệt tài liệu thuộc phòng ban khác.' };
   }
   if (!hasPermission(user, 'documents.review') || !hasPermission(user, 'documents.publish')) {
     return { allowed: false, reason: 'Cần cả quyền documents.review và documents.publish.' };
