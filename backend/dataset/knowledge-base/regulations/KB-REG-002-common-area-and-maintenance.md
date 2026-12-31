@@ -5,14 +5,22 @@ docId: "KB-REG-002"
 title: "Quản lý phần sở hữu chung và kinh phí bảo trì nhà chung cư"
 category: "regulations"
 buildingDocumentCategory: "REGULATIONS"
-version: 1
+version: 2
 effectiveFrom: null
 effectiveTo: null
-legalCutoffDate: "2026-12-30"
+legalCutoffDate: "2026-12-31"
 visibility: "RESIDENTS"
 status: "DRAFT"
+reviewStatus: "PENDING_REVIEW"
 sourceAuthority: "Quốc hội; Chính phủ; Bộ Xây dựng"
-sourceReference: "27/2023/QH15 (SRC-LAW-HOUSING-27-2023); 43/2024/QH15 (SRC-LAW-AMEND-43-2024); 17/VBHN-BXD (SRC-VBHN-BXD-17-2026); 21/VBHN-BXD (SRC-VBHN-BXD-21-2026)"
+sourceReference: "79/VBHN-VPQH (SRC-HOUSING-LAW-79-2026); 17/VBHN-BXD (SRC-VBHN-BXD-17-2026); 21/VBHN-BXD (SRC-VBHN-BXD-21-2026)"
+sourceIds:
+  - "SRC-HOUSING-LAW-79-2026"
+  - "SRC-VBHN-BXD-17-2026"
+  - "SRC-VBHN-BXD-21-2026"
+excludedSourceIds:
+  - "SRC-LAW-HOUSING-56-2026"
+  - "SRC-PERSONAL-DATA-LAW-91-2025"
 approvedBy: null
 lastReviewedAt: null
 reviewFlags:
@@ -21,82 +29,100 @@ reviewFlags:
 sections:
   - sectionId: "SEC-01"
     heading: "Mục đích, phạm vi và căn cứ pháp lý"
-    summary: "Phạm vi quy định chung về sở hữu riêng/chung và quỹ bảo trì tính đến 2026-12-30."
+    summary: "Phạm vi quy định chung về sở hữu riêng/chung, chỗ để xe và quỹ bảo trì tính đến 2026-12-31."
   - sectionId: "SEC-02"
-    heading: "Nguyên tắc phân định sở hữu riêng và sở hữu chung"
-    summary: "Phân loại diện tích căn hộ, kết cấu chịu lực, hệ thống kỹ thuật dùng chung và diện tích thông thủy."
+    heading: "Nguyên tắc phân định sở hữu riêng, sở hữu chung và chỗ để xe"
+    summary: "Phân loại diện tích căn hộ, kết cấu chịu lực, hệ thống kỹ thuật dùng chung, diện tích thông thủy và Điều 144."
   - sectionId: "SEC-03"
-    heading: "Nguyên tắc quản lý và sử dụng phần sở hữu chung"
-    summary: "Quản lý theo mô hình nhà ở để ở/hỗn hợp và bàn giao hồ sơ nhà chung cư."
+    heading: "Nguyên tắc quản lý, sử dụng phần sở hữu chung và hồ sơ tòa nhà"
+    summary: "Quản lý theo mô hình nhà để ở/hỗn hợp và bàn giao hồ sơ nhà chung cư."
   - sectionId: "SEC-04"
-    heading: "Kinh phí bảo trì: lập, bàn giao, sử dụng và giám sát"
-    summary: "Nguyên tắc lập tài khoản riêng, mục đích sử dụng hợp pháp, chứng từ và báo cáo Hội nghị nhà chung cư."
+    heading: "Bảo trì và kinh phí bảo trì: lập, bàn giao, sử dụng và giám sát"
+    summary: "Nguyên tắc bảo trì, hợp đồng/nghiệm thu, tài khoản riêng, mục đích sử dụng và cưỡng chế bàn giao."
   - sectionId: "SEC-05"
-    heading: "Phân định trách nhiệm của Chủ đầu tư, Ban quản trị và Đơn vị quản lý vận hành"
-    summary: "Vai trò pháp lý của từng chủ thể theo giai đoạn vận hành tòa nhà."
+    heading: "Trách nhiệm của Chủ đầu tư, BQT và Đơn vị QLVH (phân biệt 3 actor phần mềm)"
+    summary: "Vai trò pháp lý của từng chủ thể và ghi chú BQT không phải actor tài khoản trong phần mềm."
   - sectionId: "SEC-06"
-    heading: "Phân biệt pháp luật chung với hồ sơ thực tế tòa nhà và lưu ý chuyển tiếp"
+    heading: "Ranh giới tri thức (6 nhóm tách bạch) và lưu ý chuyển tiếp"
     summary: "Không suy đoán số dư quỹ/tài chính riêng của tòa nhà và ghi chú Luật 56/2026/QH16."
 ---
 
-> **CẢNH BÁO BẢN NHÁP (`status: DRAFT`, `doNotIndex: true`):**
-> Tài liệu này được biên soạn để **kiểm duyệt pháp lý nội bộ**, **CHƯA được phê duyệt** và **KHÔNG được đưa vào resident retrieval**. Ngày chốt đối chiếu pháp lý: **`2026-12-30`**. Mọi mốc hiệu lực được ghi riêng theo từng văn bản gốc.
+> **CẢNH BÁO BẢN NHÁP (`status: DRAFT`, `reviewStatus: PENDING_REVIEW`, `doNotIndex: true`):**
+> Tài liệu này được biên soạn để **kiểm duyệt pháp lý nội bộ**, **CHƯA được phê duyệt** và **KHÔNG được đưa vào resident retrieval**. Ngày chốt đối chiếu pháp lý: **`2026-12-31`**. Mọi mốc hiệu lực được ghi riêng theo từng văn bản gốc.
+
+## Lịch sử phiên bản (Revision History)
+
+| Phiên bản | Ngày cập nhật | Tóm tắt thay đổi | Trạng thái |
+| :---: | :---: | :--- | :---: |
+| `v1` | `2026-12-30` | Biên soạn nháp đầu tiên dựa trên `27/2023/QH15`, `17/VBHN-BXD`, `21/VBHN-BXD`. | `DRAFT` |
+| `v2` | `2026-12-31` | Chuyển nguồn Luật Nhà ở ưu tiên sang **`79/VBHN-VPQH` (`SRC-HOUSING-LAW-79-2026`)**; bổ sung Điều 129–130 (bảo hành, bảo trì) và Quy chế Điều 31–39 (hợp đồng, nghiệm thu và giám sát bảo trì); thêm `reviewStatus: PENDING_REVIEW`, lưu ý mô hình 3 actor phần mềm vs BQT pháp lý, Ranh giới tri thức 6 nhóm và Bảng truy vết nguồn đầy đủ. | `DRAFT` / `PENDING_REVIEW` |
 
 ## 1. Mục đích, phạm vi và căn cứ pháp lý
 
-Tài liệu giải thích nguyên tắc pháp luật về ranh giới sở hữu riêng – sở hữu chung và quản lý, sử dụng kinh phí bảo trì (đối chiếu [source-register.json](../sources/source-register.json)).
+Tài liệu giải thích nguyên tắc pháp luật về ranh giới sở hữu riêng – sở hữu chung, trách nhiệm bảo trì và quản lý kinh phí bảo trì nhà chung cư (đối chiếu [source-register.json](../sources/source-register.json)).
 
-- **Phân biệt mô hình sở hữu:** Các quy định trọng tâm tại Mục 2–5 dưới đây áp dụng trực tiếp cho **nhà chung cư có nhiều chủ sở hữu** *(Luật Nhà ở `27/2023/QH15`, Điều 142, 146–148, 152–155; Quy chế kèm `17/VBHN-BXD`, Điều 41 khoản 1, Điều 42 khoản 3 vế 2)*. Đối với **nhà chung cư có một chủ sở hữu**, cơ chế Ban quản trị và quyền/trách nhiệm chủ sở hữu – người sử dụng có phạm vi khác *(Luật Nhà ở `27/2023/QH15`, Điều 147 khoản 2; Quy chế kèm `17/VBHN-BXD`, Điều 41 khoản 2 áp dụng các điểm b, c, d, e và k khoản 1 Điều 41, và Điều 42 khoản 3 vế 1)*.
-- **Không giả định trước mô hình tòa nhà:** Tài liệu không giả định tòa nhà của dự án thuộc loại một chủ sở hữu hay nhiều chủ sở hữu cho tới khi có hồ sơ pháp lý chính thức (`MISSING_BUILDING_SOURCE`).
+- **Phân biệt mô hình sở hữu:** Các quy định trọng tâm áp dụng trực tiếp cho **nhà chung cư có nhiều chủ sở hữu** *(`SRC-HOUSING-LAW-79-2026`, `79/VBHN-VPQH`, Điều 142, 146–148, 152–155)*. Đối với **nhà chung cư có một chủ sở hữu**, cơ chế Ban quản trị và trách nhiệm các bên có phạm vi khác *(`79/VBHN-VPQH`, Điều 147 khoản 2; `SRC-VBHN-BXD-17-2026`, Quy chế Điều 41 khoản 2, Điều 42 khoản 3 vế 1)*. Tài liệu **không giả định** mô hình của tòa nhà mục tiêu (`MISSING_BUILDING_SOURCE`).
 
-| Văn bản | `sourceId` | Hiệu lực pháp lý | Lưu ý áp dụng tại `2026-12-30` |
+| Văn bản pháp luật | `sourceId` | Ngày hợp nhất | Hiệu lực pháp lý & trạng thái tại `2026-12-31` |
 | :--- | :--- | :--- | :--- |
-| Luật Nhà ở `27/2023/QH15` | `SRC-LAW-HOUSING-27-2023` | `01/08/2024` (theo `43/2024/QH15`, `SRC-LAW-AMEND-43-2024`) | **Đang có hiệu lực**. |
-| `17/VBHN-BXD` *(hợp nhất `05/2024`, `09/2025`, `32/2025`, `08/2026/TT-BXD`)* | `SRC-VBHN-BXD-17-2026` | Hợp nhất: `24/03/2026` *(gốc `05/2024/TT-BXD`: `01/08/2024`)* | Không coi ngày hợp nhất là ngày hiệu lực chung (`LEGAL_REVIEW_REQUIRED`). |
-| `21/VBHN-BXD` *(hợp nhất `95/2024/NĐ-CP` hiệu lực `01/08/2024` & `54/2026/NĐ-CP` hiệu lực `09/02/2026`)* | `SRC-VBHN-BXD-21-2026` | Hợp nhất: `30/03/2026` *(không phải ngày hiệu lực chung)* | Áp dụng cho cưỡng chế bàn giao kinh phí bảo trì (`Điều 87–91`). |
+| **Văn bản hợp nhất `79/VBHN-VPQH`** *(Luật Nhà ở `27/2023/QH15` và đủ 7 luật sửa đổi)* | `SRC-HOUSING-LAW-79-2026` | `2026-03-26` (Công báo số `204`, `2026-04-10`) | **Nguồn hợp nhất ưu tiên hiện hành** *(gốc `27/2023/QH15` hiệu lực `2024-08-01` theo `43/2024/QH15`; hết hiệu lực `2027-06-30`)*. |
+| **Văn bản hợp nhất `17/VBHN-BXD`** *(hợp nhất `05/2024`, `09/2025`, `32/2025`, `08/2026/TT-BXD`)* | `SRC-VBHN-BXD-17-2026` | `2026-03-24` | `REVIEW_REQUIRED` *(gốc `05/2024/TT-BXD` hiệu lực `2024-08-01`)*. |
+| **Văn bản hợp nhất `21/VBHN-BXD`** *(hợp nhất `95/2024/NĐ-CP` và `54/2026/NĐ-CP`)* | `SRC-VBHN-BXD-21-2026` | `2026-03-30` | `REVIEW_REQUIRED` *(gốc `95/2024/NĐ-CP`: `2024-08-01`; `54/2026/NĐ-CP`: `2026-02-09`)*. Áp dụng cưỡng chế bàn giao kinh phí bảo trì (`Điều 87–91`). |
 
-## 2. Nguyên tắc phân định sở hữu riêng và sở hữu chung
+> **Ghi chú:** `54/2026/NĐ-CP` (`SRC-HOUSING-DECREE-54-2026`) đã được hợp nhất trong `21/VBHN-BXD` nên không trích dẫn trùng lặp. `132/VBHN-VPQH` (`SRC-HOUSING-LAW-132-2025`) và `27/2023/QH15` (`SRC-LAW-HOUSING-27-2023`) chỉ phục vụ đối chiếu lịch sử. Luật Nhà ở `56/2026/QH16` (`SRC-LAW-HOUSING-56-2026`, `FUTURE_EFFECTIVE` từ `2027-07-01`) và Luật `91/2025/QH15` (`SRC-PERSONAL-DATA-LAW-91-2025`, `INTERNAL_GOVERNANCE`) bị loại trừ khỏi nội dung hiện hành.
 
-- **Phần sở hữu riêng** *(Luật Nhà ở `27/2023/QH15`, Điều 142 khoản 1 điểm a–c; `SRC-LAW-HOUSING-27-2023`)*:
-  - Diện tích bên trong căn hộ, kể cả ban công, lô gia gắn liền với căn hộ.
-  - Phần diện tích khác trong nhà chung cư được công nhận là sở hữu riêng.
-  - Hệ thống trang thiết bị sử dụng riêng gắn liền với căn hộ/phần sở hữu riêng (trừ trang thiết bị thuộc sở hữu chung).
-- **Phần sở hữu chung** *(Luật Nhà ở `27/2023/QH15`, Điều 142 khoản 2 điểm a–c; `SRC-LAW-HOUSING-27-2023`)*:
-  - Phần diện tích còn lại ngoài phần sở hữu riêng và nhà sinh hoạt cộng đồng.
-  - Không gian và hệ thống kết cấu chịu lực, trang thiết bị dùng chung: khung, cột, tường chịu lực, tường bao ngôi nhà, tường phân chia các căn hộ, sàn, mái, sân thượng, hành lang, cầu thang bộ, thang máy, đường thoát hiểm, lồng xả rác, hộp kỹ thuật và tường bao hộp kỹ thuật (nếu có), hệ thống cấp điện, cấp nước, cấp ga, thông tin liên lạc, phát thanh, truyền hình, thoát nước, bể phốt, thu lôi, hệ thống PCCC và phần khác không thuộc sở hữu riêng.
-  - Hệ thống hạ tầng kỹ thuật bên ngoài nhà chung cư nhưng được kết nối với tòa nhà theo quy định.
-- **Cách xác định diện tích sử dụng căn hộ:** Tính theo **kích thước thông thủy** (bao gồm tường ngăn các phòng bên trong căn hộ và ban công/lô gia; trừ tường bao căn hộ, tường phân chia các căn hộ, sàn có cột và hộp kỹ thuật cùng tường bao hộp kỹ thuật bên trong căn hộ) *(Quy chế kèm `17/VBHN-BXD`, Điều 5 khoản 1; `SRC-VBHN-BXD-17-2026`)*.
-- **Chỗ để xe:** Việc xác định sở hữu chung/riêng và sử dụng chỗ để xe tuân theo Điều 144 Luật Nhà ở `27/2023/QH15` và hợp đồng/hồ sơ pháp lý của từng tòa nhà (`LEGAL_REVIEW_REQUIRED` khi chưa có hồ sơ thiết kế và hợp đồng thực tế).
+## 2. Nguyên tắc phân định sở hữu riêng, sở hữu chung và chỗ để xe
 
-## 3. Nguyên tắc quản lý và sử dụng phần sở hữu chung
+- **Phần sở hữu riêng** *(`SRC-HOUSING-LAW-79-2026`, `79/VBHN-VPQH`, Điều 142 khoản 1 điểm a–c)*: diện tích bên trong căn hộ (kể cả ban công, lô gia gắn liền); phần diện tích khác được công nhận sở hữu riêng; và hệ thống trang thiết bị sử dụng riêng gắn với căn hộ/phần sở hữu riêng.
+- **Phần sở hữu chung** *(`SRC-HOUSING-LAW-79-2026`, `79/VBHN-VPQH`, Điều 142 khoản 2 điểm a–c)*: phần diện tích còn lại ngoài sở hữu riêng và nhà sinh hoạt cộng đồng; khung, cột, tường chịu lực, tường bao, tường ngăn giữa các căn hộ, sàn, mái, sân thượng, hành lang, cầu thang bộ, thang máy, đường thoát hiểm, lồng xả rác, hộp kỹ thuật và tường bao hộp kỹ thuật (nếu có); hệ thống cấp điện, cấp nước, cấp ga, thông tin liên lạc, thoát nước, bể phốt, thu lôi, PCCC dùng chung; và hạ tầng kỹ thuật bên ngoài kết nối với tòa nhà theo quy định.
+- **Diện tích sử dụng căn hộ:** Tính theo **kích thước thông thủy** (gồm tường ngăn bên trong căn hộ và ban công/lô gia; trừ tường bao, tường phân chia căn hộ, sàn có cột, hộp kỹ thuật và tường bao hộp kỹ thuật bên trong căn hộ) *(`SRC-VBHN-BXD-17-2026`, `17/VBHN-BXD`, Quy chế Điều 5 khoản 1)*.
+- **Chỗ để xe:** Việc xác định sở hữu chung/riêng đối với chỗ để xe đạp, xe dùng cho người khuyết tật, xe động cơ hai bánh, ba bánh và chỗ để xe ô tô tuân thủ nguyên tắc pháp luật tại Điều 144 `79/VBHN-VPQH` (`SRC-HOUSING-LAW-79-2026`) cùng hợp đồng mua bán/thuê mua và hồ sơ thiết kế được phê duyệt của từng tòa nhà. Tài liệu **không** tự quy định phí gửi xe hay hạn mức chỗ đỗ của tòa nhà mục tiêu (`MISSING_BUILDING_SOURCE`).
 
-- **Nhà chung cư có mục đích để ở:** Các chủ sở hữu, người sử dụng có trách nhiệm cùng quản lý; nếu thuộc diện phải có đơn vị quản lý vận hành thì giao cho đơn vị quản lý vận hành thực hiện quản lý phần sở hữu chung theo hợp đồng *(Quy chế kèm `17/VBHN-BXD`, Điều 9 khoản 1–2; `SRC-VBHN-BXD-17-2026`)*.
-- **Nhà chung cư có mục đích sử dụng hỗn hợp:** Tùy việc phần sở hữu chung giữa khu căn hộ và khu kinh doanh dịch vụ có phân chia riêng biệt được hay không mà áp dụng cơ chế quản lý chung hoặc tách riêng theo từng khu chức năng *(Quy chế kèm `17/VBHN-BXD`, Điều 9 khoản 3)*.
-- **Lập và bàn giao hồ sơ nhà chung cư:** Chủ đầu tư có trách nhiệm lập hồ sơ nhà chung cư theo pháp luật về xây dựng và bàn giao cho Ban quản trị (hoặc người đại diện quản lý) trong thời hạn `20 ngày` kể từ khi có văn bản yêu cầu bàn giao *(Quy chế kèm `17/VBHN-BXD`, Điều 10 khoản 1–3)*.
+## 3. Nguyên tắc quản lý, sử dụng phần sở hữu chung và hồ sơ tòa nhà
 
-## 4. Kinh phí bảo trì: lập, bàn giao, sử dụng và giám sát
+- **Quản lý phần sở hữu riêng và chung:** Chủ sở hữu tự quản lý phần sở hữu riêng theo đúng công năng thiết kế *(`SRC-VBHN-BXD-17-2026`, `17/VBHN-BXD`, Quy chế Điều 8)*. Đối với phần sở hữu chung của nhà để ở, các chủ sở hữu/người sử dụng cùng quản lý hoặc giao đơn vị quản lý vận hành thực hiện theo hợp đồng; đối với nhà hỗn hợp, cơ chế quản lý tùy thuộc việc phần sở hữu chung khu căn hộ và khu dịch vụ có phân chia riêng biệt được hay không *(`SRC-VBHN-BXD-17-2026`, `17/VBHN-BXD`, Quy chế Điều 9 khoản 1–3)*.
+- **Hồ sơ nhà chung cư:** Chủ đầu tư lập và bàn giao hồ sơ nhà chung cư cho Ban quản trị (hoặc người đại diện quản lý) trong thời hạn `20 ngày` kể từ khi có văn bản yêu cầu bàn giao *(`SRC-VBHN-BXD-17-2026`, `17/VBHN-BXD`, Quy chế Điều 10 khoản 1–3)*.
 
-- **Chủ thể đóng kinh phí bảo trì:** Trong nhà chung cư có nhiều chủ sở hữu, kinh phí bảo trì **2% ban đầu** do **người mua, người thuê mua** đóng (tính riêng với tiền mua/thuê mua) và do **chủ đầu tư** đóng đối với phần giữ lại/chưa bán tại thời điểm bàn giao *(Luật Nhà ở `27/2023/QH15`, Điều 152 khoản 1–2; trường hợp chuyển tiếp lịch sử theo khoản 3–4)*. **Người thuê nhà không mặc định phải đóng khoản 2% ban đầu hoặc khoản bổ sung của chủ sở hữu**, trừ nội dung thỏa thuận dân sự hợp pháp (nếu có) với chủ sở hữu *(Quy chế kèm `17/VBHN-BXD`, Điều 42 khoản 2)*.
-- **Tài khoản quản lý tách biệt:** Trước khi ký hợp đồng mua bán, thuê mua, chủ đầu tư phải mở tài khoản thanh toán riêng tại tổ chức tín dụng/chi nhánh ngân hàng nước ngoài hoạt động trên địa bàn để thu kinh phí bảo trì theo Điều 152, thông báo cho cơ quan quản lý nhà ở cấp tỉnh trong `05 ngày làm việc` và **không được trích dùng cho mục đích khác** khi chưa bàn giao cho Ban quản trị *(Luật Nhà ở `27/2023/QH15`, Điều 153 khoản 1 điểm a; `SRC-LAW-HOUSING-27-2023`)*.
-- **Cưỡng chế bàn giao khi vi phạm:** Trường hợp chủ đầu tư chậm hoặc không bàn giao kinh phí bảo trì, cơ quan có thẩm quyền thực hiện trình tự cưỡng chế bàn giao theo Điều 154 Luật Nhà ở `27/2023/QH15` và Điều 87–91 Nghị định hợp nhất tại `21/VBHN-BXD` (`SRC-VBHN-BXD-21-2026`).
-- **Mục đích sử dụng bắt buộc:** Kinh phí bảo trì **chỉ được dùng để bảo trì, thay thế hạng mục, trang thiết bị thuộc phần sở hữu chung** theo kế hoạch bảo trì do Hội nghị nhà chung cư thông qua (gồm cả xử lý nước thải ứ nghẹt, hút bể phốt định kỳ, cấy vi sinh hệ thống nước thải và hạng mục hợp pháp theo hợp đồng/Hội nghị). **Tuyệt đối không được dùng kinh phí bảo trì cho chi phí quản lý vận hành hoặc mục đích khác** *(Luật Nhà ở `27/2023/QH15`, Điều 155 khoản 1; Quy chế kèm `17/VBHN-BXD`, Điều 34 khoản 1–4)*.
-- **Chứng từ và báo cáo:** Mọi khoản chi bảo trì phải có hóa đơn, chứng từ và phải **báo cáo Hội nghị nhà chung cư**; khi sử dụng hết kinh phí bảo trì đã đóng, **các chủ sở hữu** có trách nhiệm đóng bổ sung khi thực hiện bảo trì theo kế hoạch đã được Hội nghị thông qua hoặc khi phát sinh hạng mục bảo trì đột xuất *(Luật Nhà ở `27/2023/QH15`, Điều 155 khoản 2–3)*.
+## 4. Bảo trì và kinh phí bảo trì: lập, bàn giao, sử dụng và giám sát
 
-## 5. Phân định trách nhiệm của Chủ đầu tư, Ban quản trị và Đơn vị quản lý vận hành
+- **Phân biệt bảo hành và bảo trì:** Nghĩa vụ bảo hành nhà ở thuộc trách nhiệm bên bán/xây dựng trong thời hạn luật định *(`SRC-HOUSING-LAW-79-2026`, `79/VBHN-VPQH`, Điều 129)*; bảo trì nhà ở là việc duy tu, bảo dưỡng, sửa chữa định kỳ và đột xuất để giữ chất lượng và an toàn *(`79/VBHN-VPQH`, Điều 130; `SRC-VBHN-BXD-17-2026`, `17/VBHN-BXD`, Quy chế Điều 31–33)*.
+- **Ký kết hợp đồng, thực hiện và giám sát bảo trì:** Ban quản trị/chủ sở hữu chỉ được thuê đơn vị, cá nhân có đủ điều kiện năng lực tương ứng; đơn vị bảo trì phải tuân thủ kế hoạch/quy trình bảo trì, bảo đảm an toàn cho cư dân và tổ chức nghiệm thu, thanh quyết toán có đủ hóa đơn, chứng từ *(`SRC-VBHN-BXD-17-2026`, `17/VBHN-BXD`, Quy chế Điều 31 khoản 6, Điều 35 khoản 1–4, Điều 38)*.
+- **Nguồn lập kinh phí bảo trì (2% ban đầu):** Trong nhà chung cư có nhiều chủ sở hữu, **người mua, thuê mua** đóng **2%** giá trị căn hộ/phần diện tích (tính riêng với tiền mua/thuê mua) và **chủ đầu tư** đóng **2%** cho phần giữ lại/chưa bán tại thời điểm bàn giao *(`SRC-HOUSING-LAW-79-2026`, `79/VBHN-VPQH`, Điều 152 khoản 1–2; chuyển tiếp theo khoản 3–4)*. **Người thuê nhà không mặc định chịu khoản 2% này** nếu không có thỏa thuận dân sự hợp pháp *(`SRC-VBHN-BXD-17-2026`, Quy chế Điều 42 khoản 2)*.
+- **Tài khoản quản lý tách biệt & bàn giao:** Chủ đầu tư phải mở tài khoản thanh toán riêng để thu kinh phí bảo trì, thông báo cho cơ quan quản lý nhà ở cấp tỉnh trong `05 ngày làm việc`, và không được trích dùng cho mục đích khác khi chưa bàn giao cho Ban quản trị *(`SRC-HOUSING-LAW-79-2026`, `79/VBHN-VPQH`, Điều 153 khoản 1 điểm a; `SRC-VBHN-BXD-17-2026`, Quy chế Điều 36, Điều 39)*.
+- **Cưỡng chế bàn giao khi chậm/không bàn giao:** Cơ quan có thẩm quyền thực hiện trình tự cưỡng chế theo Điều 154 `79/VBHN-VPQH` (`SRC-HOUSING-LAW-79-2026`) và Điều 87–91 Nghị định hợp nhất tại `21/VBHN-BXD` (`SRC-VBHN-BXD-21-2026`).
+- **Mục đích sử dụng bắt buộc & đóng bổ sung:** Kinh phí bảo trì **chỉ được dùng để bảo trì, thay thế hạng mục, trang thiết bị thuộc phần sở hữu chung** (gồm xử lý nước thải ứ nghẹt, hút bể phốt định kỳ, cấy vi sinh hệ thống nước thải và hạng mục hợp pháp theo kế hoạch được Hội nghị thông qua). **Không được dùng kinh phí bảo trì cho chi phí quản lý vận hành hay mục đích khác.** Mọi khoản chi phải có hóa đơn, chứng từ và báo cáo Hội nghị nhà chung cư; khi hết quỹ, các chủ sở hữu đóng bổ sung theo kế hoạch hoặc phát sinh đột xuất *(`SRC-HOUSING-LAW-79-2026`, `79/VBHN-VPQH`, Điều 155 khoản 1–3; `SRC-VBHN-BXD-17-2026`, Quy chế Điều 34 khoản 1–4, Điều 37)*.
 
-| Chủ thể | Trách nhiệm pháp lý chính | Căn cứ |
+## 5. Trách nhiệm của Chủ đầu tư, BQT và Đơn vị QLVH (phân biệt 3 actor phần mềm)
+
+| Chủ thể theo pháp luật | Trách nhiệm pháp lý chính | Căn cứ (`79/VBHN-VPQH` & `17/VBHN-BXD`) |
 | :--- | :--- | :--- |
-| **Chủ đầu tư** | Thực hiện QLVH giai đoạn đầu (hoặc giới thiệu đơn vị đủ điều kiện); thu và bàn giao kinh phí bảo trì; chủ trì Hội nghị nhà chung cư lần đầu; lập và bàn giao hồ sơ nhà chung cư; bảo trì bằng kinh phí riêng đối với hạng mục sở hữu chung đã hết bảo hành trong thời gian chưa bàn giao quỹ bảo trì. | `27/2023/QH15` Điều 152–153; `17/VBHN-BXD` Quy chế Điều 10, Điều 40 |
-| **Ban quản trị (BQT)** | Đăng ký con dấu, tài khoản hoạt động và tài khoản kinh phí bảo trì; tiếp nhận hồ sơ từ chủ đầu tư và bàn giao cho đơn vị QLVH; yêu cầu (hoặc kiến nghị cưỡng chế) bàn giao quỹ bảo trì; quản lý, sử dụng quỹ bảo trì đúng mục đích theo quyết định của Hội nghị nhà chung cư; đề nghị thông qua giá dịch vụ QLVH. | `27/2023/QH15` Điều 147–148; `17/VBHN-BXD` Quy chế Điều 36–39 |
-| **Đơn vị quản lý vận hành** | Thực hiện các công việc QLVH (thang máy, bơm nước, máy phát điện, hệ thống báo cháy/chữa cháy, bảo vệ, vệ sinh, thu gom rác, cây xanh, côn trùng...) theo hợp đồng; thu phí QLVH theo thỏa thuận; thông báo thu nộp và tình huống khẩn cấp; báo cáo công khai định kỳ hằng năm. **Chỉ khi nhà chung cư thuộc diện phải có đơn vị quản lý vận hành theo `Điều 149 khoản 1 Luật 27/2023/QH15`** *(ví dụ nhà chung cư có thang máy)* thì chủ sở hữu, người sử dụng mới không được thuê riêng các dịch vụ khác nhau để thực hiện quản lý vận hành *(nhà chung cư không có thang máy do Hội nghị quyết định tự quản lý hoặc thuê đơn vị QLVH)*. | `27/2023/QH15` Điều 149 khoản 1–2, Điều 150; `17/VBHN-BXD` Quy chế Điều 7 khoản 2, Điều 43 |
+| **Chủ đầu tư** | Thực hiện QLVH giai đoạn đầu (hoặc giới thiệu đơn vị đủ điều kiện); thu, giữ tài khoản riêng và bàn giao kinh phí bảo trì; chủ trì Hội nghị lần đầu; lập và bàn giao hồ sơ tòa nhà; bảo trì hạng mục sở hữu chung đã hết bảo hành khi chưa bàn giao quỹ. | `79/VBHN-VPQH`: Điều 152–153; `17/VBHN-BXD` Quy chế: Điều 10, Điều 40 |
+| **Ban quản trị (BQT)** | Đăng ký con dấu, tài khoản hoạt động/tài khoản kinh phí bảo trì; tiếp nhận hồ sơ từ chủ đầu tư; yêu cầu hoặc kiến nghị cưỡng chế bàn giao quỹ; quản lý, ký hợp đồng bảo trì và giám sát chi tiêu quỹ đúng mục đích theo quyết định Hội nghị. | `79/VBHN-VPQH`: Điều 146–148; `17/VBHN-BXD` Quy chế: Điều 35–39 |
+| **Đơn vị quản lý vận hành** | Thực hiện vận hành thang máy, bơm nước, máy phát, PCCC, bảo vệ, vệ sinh, thu gom rác, cây xanh... theo hợp đồng; thông báo thu nộp và tình huống khẩn cấp; báo cáo công khai hằng năm. Nhà chung cư thuộc diện phải có đơn vị QLVH theo Điều 149 khoản 1 (như có thang máy) thì không được thuê riêng lẻ từng dịch vụ. | `79/VBHN-VPQH`: Điều 149 khoản 1–2, Điều 150; `17/VBHN-BXD` Quy chế: Điều 7, Điều 43 |
 
-## 6. Phân biệt pháp luật chung với hồ sơ thực tế tòa nhà và lưu ý chuyển tiếp
+> **Lưu ý về mô hình 3 actor của phần mềm:** Trong phần mềm Quản lý & Vận hành Chung cư này, chỉ có **3 actor tài khoản hoạt động** là **`ADMIN`**, **`STAFF`** (7 phòng ban) và **`RESIDENT`**. **Ban quản trị (`BQT`)** nêu trên là khái niệm **pháp lý quốc gia**, không phải vai trò tài khoản đang hoạt động trong phần mềm.
 
-### 6.1. Thông tin thực tế KHÔNG có trong văn bản pháp luật (`MISSING_BUILDING_SOURCE`)
-AI và biên soạn viên **tuyệt đối không suy luận** các dữ liệu sau khi chưa có hồ sơ chính thức từ BQL/BQT:
-- Số dư quỹ bảo trì hiện tại, tên ngân hàng/số tài khoản quỹ bảo trì, lịch sử thu – chi và báo cáo kiểm toán/quyết toán.
-- Nguồn thu khai thác phần sở hữu chung thực tế, đơn giá thuê chỗ để xe, hợp đồng dịch vụ với đơn vị quản lý vận hành.
-- Ranh giới sở hữu riêng/chung chi tiết đối với phần diện tích thương mại/dịch vụ riêng (nếu là tòa nhà hỗn hợp) và kế hoạch bảo trì năm hiện hành.
+## 6. Ranh giới tri thức (6 nhóm tách bạch) và lưu ý chuyển tiếp
 
-### 6.2. Ghi chú văn bản chưa có hiệu lực (`FUTURE_EFFECTIVE`)
-- **Luật Nhà ở `56/2026/QH16`** (`SRC-LAW-HOUSING-56-2026`, ban hành `21/11/2026`) **CHƯA có hiệu lực** tại ngày `2026-12-30` (hiệu lực từ **`01/07/2027`**). Theo Điều 129 khoản 11, các nội dung chuyển tiếp đáng lưu ý gồm: (a) hợp đồng mua/thuê chỗ để xe ô tô ký trước `01/07/2027`, (b) kinh phí bảo trì chủ đầu tư đã nộp cho phần chưa bán/thuê mua, (c) thành viên Ban quản trị đã được bầu tiếp tục nhiệm kỳ, và (d) nguồn thu khai thác phần sở hữu chung đã nộp vào tài khoản kinh phí bảo trì trước `01/07/2027`.
+| Nhóm tri thức | Phạm vi áp dụng trong tài liệu này |
+| :--- | :--- |
+| **1. Quy định pháp luật quốc gia (`TRỰC_TIẾP_PHÁP_LUẬT`)** | Ranh giới sở hữu riêng/chung, chỗ để xe, bảo hành/bảo trì, kinh phí bảo trì 2%, cưỡng chế bàn giao và trách nhiệm các chủ thể theo `79/VBHN-VPQH`, `17/VBHN-BXD`, `21/VBHN-BXD`. |
+| **2. Kiến thức giáo dục chung (`GIÁO_DỤC_CHUNG`)** | Giải thích ngắn gọn sự khác biệt giữa quỹ bảo trì (tài sản chung) và phí quản lý vận hành hàng tháng, cũng như giữa bảo hành và bảo trì. |
+| **3. Thực hành khuyến nghị (`KHUYẾN_NGHỊ`)** | Cư dân nên lưu giữ hợp đồng mua bán/thuê và biên bản bàn giao căn hộ để đối chiếu diện tích thông thủy và danh mục sở hữu riêng khi cần. |
+| **4. Chính sách / hồ sơ riêng tòa nhà (`CHÍNH_SÁCH_TÒA_NHÀ`)** | **Chưa có dữ liệu (`MISSING_BUILDING_SOURCE`):** số dư quỹ bảo trì hiện tại, số tài khoản ngân hàng, báo cáo quyết toán, kế hoạch bảo trì năm hiện hành, biểu phí vận hành, tỷ lệ phân bổ hoặc đơn giá chỗ đỗ xe. |
+| **5. Quy trình nội bộ nhân sự (`INTERNAL_SOP` / `STAFF_ONLY`)** | Quy trình kế toán, duyệt phiếu chi/ngân sách và kiểm soát nội bộ của `ADMIN`/`STAFF` — không đưa vào tài liệu cư dân. |
+| **6. Dữ liệu vận hành cá nhân của cư dân** | Hóa đơn, nghĩa vụ thanh toán và đăng ký phương tiện theo từng căn hộ — chỉ truy xuất qua API đã xác thực; quản trị nội bộ theo Luật `91/2025/QH15` (`SRC-PERSONAL-DATA-LAW-91-2025`, `INTERNAL_GOVERNANCE`), không đưa vào tri thức dùng chung. |
+
+> **Cảnh báo văn bản chưa có hiệu lực (`FUTURE_EFFECTIVE`):** Luật Nhà ở `56/2026/QH16` (`SRC-LAW-HOUSING-56-2026`, ban hành `2026-11-21`, hiệu lực **`2027-07-01`**) **CHƯA có hiệu lực** tại ngày `2026-12-31`. Các nội dung chuyển tiếp (như hợp đồng chỗ để xe ô tô, kinh phí bảo trì chủ đầu tư, nhiệm kỳ BQT, nguồn thu sở hữu chung tại Điều 129 khoản 11) không được dùng như luật hiện hành trước `2027-07-01`.
+
+## Bảng truy vết nguồn (Source Traceability Table)
+
+| Mục / Đoạn | Phân loại nguồn | `Source ID` & Văn bản | Điều / Khoản / Điểm | Trạng thái hiệu lực tại `2026-12-31` | Ghi chú kiểm duyệt |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| S1 (Mục 1) | `TRỰC_TIẾP_PHÁP_LUẬT` | `SRC-HOUSING-LAW-79-2026` (`79/VBHN-VPQH`); `SRC-VBHN-BXD-17-2026` (`17/VBHN-BXD`); `SRC-VBHN-BXD-21-2026` (`21/VBHN-BXD`) | `79/VBHN-VPQH`: Điều 142, 146–148, 152–155; `17/VBHN-BXD` Quy chế: Điều 41 khoản 2, Điều 42 khoản 3 | Hiện hành *(gốc `2024-08-01`; `79/VBHN-VPQH` hết hiệu lực `2027-06-30`)* | `LEGAL_REVIEW_REQUIRED` |
+| S2 (Mục 2) | `TRỰC_TIẾP_PHÁP_LUẬT` | `SRC-HOUSING-LAW-79-2026` (`79/VBHN-VPQH`); `SRC-VBHN-BXD-17-2026` (`17/VBHN-BXD`) | `79/VBHN-VPQH`: Điều 142 khoản 1–2, Điều 144; `17/VBHN-BXD` Quy chế: Điều 5 khoản 1 | Đang có hiệu lực | Không nêu mức phí gửi xe riêng |
+| S3 (Mục 3) | `TRỰC_TIẾP_PHÁP_LUẬT` | `SRC-VBHN-BXD-17-2026` (`17/VBHN-BXD`) | Quy chế Điều 8, Điều 9 khoản 1–3, Điều 10 khoản 1–3 | Đang có hiệu lực | `MISSING_BUILDING_SOURCE` về mô hình hỗn hợp |
+| S4 (Mục 4) | `TRỰC_TIẾP_PHÁP_LUẬT` | `SRC-HOUSING-LAW-79-2026` (`79/VBHN-VPQH`); `SRC-VBHN-BXD-17-2026` (`17/VBHN-BXD`); `SRC-VBHN-BXD-21-2026` (`21/VBHN-BXD`) | `79/VBHN-VPQH`: Điều 129–130, 152 (1–4), 153 (1.a), 154, 155 (1–3); `17/VBHN-BXD` Quy chế: Điều 31 (6), 32–39, 42 (2); `21/VBHN-BXD`: Điều 87–91 | Đang có hiệu lực *(`54/2026/NĐ-CP` đã hợp nhất trong `21/VBHN-BXD`)* | Không nêu số dư quỹ hay tài khoản ngân hàng |
+| S5 (Mục 5) | `TRỰC_TIẾP_PHÁP_LUẬT` | `SRC-HOUSING-LAW-79-2026` (`79/VBHN-VPQH`); `SRC-VBHN-BXD-17-2026` (`17/VBHN-BXD`) | `79/VBHN-VPQH`: Điều 146–150, 152–153; `17/VBHN-BXD` Quy chế: Điều 7, 10, 35–40, 43 | Đang có hiệu lực | BQT là thiết chế pháp lý |
+| S5-App (Lưu ý 3 actor) | `HƯỚNG_DẪN_ỨNG_DỤNG` | Mã nguồn sản phẩm (commit `f47e163`) | Mô hình `ADMIN` / `STAFF` (7 phòng ban) / `RESIDENT` | Hiện hành trên phần mềm | Tách biệt với pháp luật |
+| S6 (Mục 6) | `GIÁO_DỤC_CHUNG` | Không áp dụng (ranh giới 6 nhóm & khuyến nghị chung) | — | Thông tin phân loại & khuyến nghị | Loại trừ `56/2026/QH16`, `91/2025/QH15` |

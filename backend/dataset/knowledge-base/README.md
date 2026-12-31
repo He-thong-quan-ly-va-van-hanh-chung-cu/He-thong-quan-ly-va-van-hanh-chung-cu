@@ -75,9 +75,24 @@ Chi tiết kiểu dữ liệu xem tại [manifest.json](manifest.json) và biể
 
 ---
 
-## 3. Liên kết liên quan
+## 3. Các bản nháp tri thức v2 (`PUBLIC-KB-02`, `PENDING_REVIEW`)
 
-- Sổ đăng ký nguồn pháp luật gốc (`v1.1.0`, 9 nguồn / 17 tệp, `PENDING_REVIEW`) & danh mục `MISSING_BUILDING_SOURCE`: [sources/README.md](sources/README.md) · [sources/source-register.json](sources/source-register.json)
+Toàn bộ 5 bản nháp bên dưới đều giữ **`status: "DRAFT"`**, **`reviewStatus: "PENDING_REVIEW"`**, **`doNotIndex: true`**, **`approvedBy: null`**, **`lastReviewedAt: null`**, **`legalCutoffDate: "2026-12-31"`** và **chưa** được đưa vào `manifest.json` (`0` tài liệu đã phê duyệt):
+
+- [`regulations/KB-REG-001-resident-rights-obligations.md`](regulations/KB-REG-001-resident-rights-obligations.md) (`v2`) — Quyền và nghĩa vụ người sử dụng nhà chung cư (`79/VBHN-VPQH`, `17/VBHN-BXD`, `21/VBHN-BXD`).
+- [`regulations/KB-REG-002-common-area-and-maintenance.md`](regulations/KB-REG-002-common-area-and-maintenance.md) (`v2`) — Quản lý phần sở hữu chung và kinh phí bảo trì (`79/VBHN-VPQH`, `17/VBHN-BXD`, `21/VBHN-BXD`).
+- [`repairs-maintenance/KB-REP-001-apartment-repair-renovation.md`](repairs-maintenance/KB-REP-001-apartment-repair-renovation.md) (`v2`) — Sửa chữa và cải tạo căn hộ (`79/VBHN-VPQH`, `17/VBHN-BXD`, `58/VBHN-VPQH`, `240/2026/VBHN-LQ-VPQH` phân đoạn hiện hành).
+- [`fire-safety-emergency/KB-FIRE-001-resident-fire-safety-basics.md`](fire-safety-emergency/KB-FIRE-001-resident-fire-safety-basics.md) (`v2`) — Kiến thức và trách nhiệm PCCC chung (4 tầng: Luật bắt buộc / QCVN 06 / `HD-QC06` bổ trợ / Giáo dục chung; loại trừ 18 chú thích `42/2026/QH16` hiệu lực `2027-03-01`; giữ nguyên số **`114`**).
+- [`app-guide/KB-APP-001-resident-portal-guide.md`](app-guide/KB-APP-001-resident-portal-guide.md) (`v2`) — Hướng dẫn sử dụng Resident Web Portal đối chiếu baseline `f47e163` (`sourceIds: []`, tách khỏi kiến thức pháp luật).
+
+Báo cáo tổng hợp Gap Matrix, phân loại thời gian & truy vết nguồn: [PUBLIC_KB_02_CORPUS_REPORT.md](PUBLIC_KB_02_CORPUS_REPORT.md).
+Kiểm định tự động metadata/citation/exclusion: [kb-drafts.test.ts](kb-drafts.test.ts) (tích hợp trong `npm run test:dataset`).
+
+---
+
+## 4. Liên kết liên quan
+
+- Sổ đăng ký nguồn pháp luật gốc (`v1.1.0`, **19 nguồn / 30 tệp**, `PENDING_REVIEW`) & danh mục `MISSING_BUILDING_SOURCE`: [sources/README.md](sources/README.md) · [sources/source-register.json](sources/source-register.json)
 - Tổng quan 3 nhóm dữ liệu & chính sách loại trừ RAG: [../README.md](../README.md)
 - Dữ liệu operational (tuyệt đối không index): [../operational/README.md](../operational/README.md)
 - Bộ kiểm định RAG (Gold QA, Unanswerable, Red Team): [../evaluation/README.md](../evaluation/README.md)

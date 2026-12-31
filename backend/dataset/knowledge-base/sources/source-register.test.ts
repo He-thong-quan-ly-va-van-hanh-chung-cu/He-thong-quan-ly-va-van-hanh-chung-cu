@@ -6,6 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { runKbDraftsValidation } from '../kb-drafts.test';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 const REGISTER_PATH = path.join(__dirname, 'source-register.json');
@@ -259,4 +260,5 @@ assert(
 );
 
 console.log(`\n📊 SOURCE REGISTER VALIDATION: ${passed} ĐẠT | ${failed} THẤT BẠI\n`);
-if (failed > 0) process.exit(1);
+const kbRes = runKbDraftsValidation();
+if (failed > 0 || kbRes.failed > 0) process.exit(1);
