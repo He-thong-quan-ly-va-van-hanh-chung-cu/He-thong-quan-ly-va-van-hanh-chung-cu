@@ -202,9 +202,9 @@ test.describe('E2E-08: Phase 4 Real Business Workflows (Meters, InvoiceAdjustmen
     await expect(page.locator('body')).toContainText(`Đã từ chối điều chỉnh hóa đơn #${creditId}`);
 
     // Verify decision states & rejection reason persisted via API
-    const adjListRes = await apiCall(request, 'GET', `/api/invoices/${invoiceId}/adjustments`, admin2Tok);
+    const adjListRes = await apiCall(request, 'GET', `/api/invoices/${invoiceId}`, admin2Tok);
     expect(adjListRes.status).toBe(200);
-    const adjJson = JSON.stringify(adjListRes.body);
+    const adjJson = JSON.stringify(adjListRes.body?.data?.adjustments || []);
     expect(adjJson).toContain('POSTED');
     expect(adjJson).toContain('REJECTED');
     expect(adjJson).toContain('E2E tu choi vi thieu bien ban xac nhan');
