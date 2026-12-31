@@ -316,6 +316,7 @@ export async function retrieveResidentKnowledge(
             AND d."visibility" = 'RESIDENTS'
             AND d."category" <> 'INTERNAL_SOP'
             AND d."category"::text = ${categoryFilter}
+            AND d."indexingStatus" IN ('INDEXED', 'PARTIAL')
             AND (d."effectiveFrom" IS NULL OR d."effectiveFrom" <= ${now})
             AND (d."effectiveTo" IS NULL OR d."effectiveTo" >= ${now})
             AND c."searchVector" IS NOT NULL
@@ -347,6 +348,7 @@ export async function retrieveResidentKnowledge(
           WHERE d."status" = 'PUBLISHED'
             AND d."visibility" = 'RESIDENTS'
             AND d."category" <> 'INTERNAL_SOP'
+            AND d."indexingStatus" IN ('INDEXED', 'PARTIAL')
             AND (d."effectiveFrom" IS NULL OR d."effectiveFrom" <= ${now})
             AND (d."effectiveTo" IS NULL OR d."effectiveTo" >= ${now})
             AND c."searchVector" IS NOT NULL
@@ -385,6 +387,7 @@ export async function retrieveResidentKnowledge(
             AND d."visibility" = 'RESIDENTS'
             AND d."category" <> 'INTERNAL_SOP'
             AND d."category"::text = ${categoryFilter}
+            AND d."indexingStatus" IN ('INDEXED', 'PARTIAL')
             AND (d."effectiveFrom" IS NULL OR d."effectiveFrom" <= ${now})
             AND (d."effectiveTo" IS NULL OR d."effectiveTo" >= ${now})
             AND c."embedding" IS NOT NULL
@@ -416,6 +419,7 @@ export async function retrieveResidentKnowledge(
           WHERE d."status" = 'PUBLISHED'
             AND d."visibility" = 'RESIDENTS'
             AND d."category" <> 'INTERNAL_SOP'
+            AND d."indexingStatus" IN ('INDEXED', 'PARTIAL')
             AND (d."effectiveFrom" IS NULL OR d."effectiveFrom" <= ${now})
             AND (d."effectiveTo" IS NULL OR d."effectiveTo" >= ${now})
             AND c."embedding" IS NOT NULL

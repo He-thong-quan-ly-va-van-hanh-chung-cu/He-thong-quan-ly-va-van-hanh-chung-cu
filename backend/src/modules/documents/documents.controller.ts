@@ -15,6 +15,7 @@ import { Router, Request, Response } from 'express';
 import {
   AuditSeverity,
   DocumentCategory,
+  DocumentIndexingStatus,
   DocumentIngestionStatus,
   DocumentStatus,
   DocumentVisibility,
@@ -961,6 +962,13 @@ router.put('/:id', requirePermissions('documents.manage'), async (req: Request, 
         updateData.extractedAt = null;
         updateData.ingestionStatus = DocumentIngestionStatus.NOT_PROCESSED;
         updateData.ingestionError = null;
+        if (
+          existing.indexingStatus === DocumentIndexingStatus.INDEXED ||
+          existing.indexingStatus === DocumentIndexingStatus.PARTIAL
+        ) {
+          updateData.indexingStatus = DocumentIndexingStatus.PENDING;
+          updateData.indexingError = null;
+        }
       }
 
       const saved = await tx.buildingDocument.update({
@@ -1146,12 +1154,21 @@ router.put('/:id/transcription', requirePermissions('documents.manage'), async (
       }
 
       const now = new Date();
+      const resetIndexing =
+        existing.indexingStatus === DocumentIndexingStatus.INDEXED ||
+        existing.indexingStatus === DocumentIndexingStatus.PARTIAL;
       const saved = await tx.buildingDocument.update({
         where: { id },
         data: {
           manualTranscriptionText: check.sanitized!,
           manualTranscriptionById: currentUser.id,
           manualTranscriptionAt: now,
+          ...(resetIndexing
+            ? {
+                indexingStatus: DocumentIndexingStatus.PENDING,
+                indexingError: null,
+              }
+            : {}),
         },
         include: DOC_INCLUDE,
       });

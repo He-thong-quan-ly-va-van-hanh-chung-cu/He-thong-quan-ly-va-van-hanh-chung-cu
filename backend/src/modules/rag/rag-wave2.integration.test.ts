@@ -277,6 +277,8 @@ export async function runRagWave2IntegrationTests(
           content: `Bí mật ${spec.label} ${SENTINEL} phí gửi xe`,
           effectiveFrom: spec.effectiveFrom ?? pastDate,
           effectiveTo: spec.effectiveTo ?? futureDate,
+          indexingStatus: DocumentIndexingStatus.INDEXED,
+          indexedAt: new Date(),
           createdById: staffRec.user.id,
           ...(spec.status === DocumentStatus.PUBLISHED
             ? { publishedById: admin.user.id, publishedAt: new Date() }
@@ -699,6 +701,226 @@ export async function runRagWave2IntegrationTests(
         retryChunks.every((c: any) => !c.content.includes(`${SENTINEL}_OLDVER`)) &&
         retryChunks.some((c: any) => c.content.includes(`${SENTINEL}_NEWVER`)),
       'W2-STALE-2: Retry after STALE_SOURCE indexes the NEW content cleanly as INDEXED'
+    );
+
+    // 11. Pre-existing indexed document stale-source regression (full 12-step verification)
+    console.log('\n7. Pre-Existing Index Stale-Source, PROCESSING/PENDING/FAILED/NOT_INDEXED & PARTIAL:');
+    const preOldMarker = `${SENTINEL}_OLD_SOURCE_MARKER`;
+    const preNewMarker = `${SENTINEL}_NEW_SOURCE_MARKER`;
+    const preIndexedProvider = new MockEmbeddingProvider({ modelName: 'mock/preindexed-v1' });
+    const preIndexedDoc = await prisma.buildingDocument.create({
+      data: {
+        title: `Pre-Indexed Stale Guard ${TAG}`,
+        documentCode: `KB-PREST-${TAG}`,
+        category: DocumentCategory.REGULATIONS,
+        visibility: DocumentVisibility.RESIDENTS,
+        status: DocumentStatus.PUBLISHED,
+        ownerDepartment: StaffDepartment.RECEPTION,
+        content: `Nội quy ban đầu ${preOldMarker} quy định sử dụng hồ bơi tầng thượng.`,
+        effectiveFrom: pastDate,
+        effectiveTo: futureDate,
+        createdById: staffRec.user.id,
+        publishedById: admin.user.id,
+        publishedAt: new Date(),
+      },
+    });
+    trackDoc(preIndexedDoc.id);
+
+    const preIdx1 = await indexDocument(preIndexedDoc.id, { provider: preIndexedProvider });
+    const beforeReindexHit = await retrieveResidentKnowledge({
+      query: `${preOldMarker} hồ bơi tầng thượng`,
+      topK: 5,
+      provider: preIndexedProvider,
+      minVectorSimilarity: 0,
+    });
+    const preOldHitBefore = beforeReindexHit.results.find((r) => r.documentId === preIndexedDoc.id);
+    assert(
+      preIdx1.status === 'INDEXED' &&
+        beforeReindexHit.mode === 'HYBRID' &&
+        Boolean(
+          preOldHitBefore &&
+            preOldHitBefore.matchedBy.includes('KEYWORD') &&
+            preOldHitBefore.matchedBy.includes('VECTOR') &&
+            preOldHitBefore.excerpt.includes(preOldMarker)
+        ),
+      'W2-STALE-3A: Pre-indexed doc is initially searchable via BOTH keyword and vector retrieval'
+    );
+
+    let processingHiddenVerified = false;
+    let mutatedPreOnce = false;
+    const preReindexProvider = new MockEmbeddingProvider({ modelName: 'mock/preindexed-v1' });
+    const origPreEmbed = preReindexProvider.embedPassages.bind(preReindexProvider);
+    preReindexProvider.embedPassages = async (texts: string[]) => {
+      // While status is PROCESSING, old chunks STILL exist physically in DB but retrieval MUST exclude them!
+      const docWhileProcessing = await prisma.buildingDocument.findUnique({ where: { id: preIndexedDoc.id } });
+      const searchWhileProcessing = await retrieveResidentKnowledge({
+        query: `${preOldMarker} hồ bơi tầng thượng`,
+        topK: 10,
+        provider: preIndexedProvider,
+        minVectorSimilarity: 0,
+      });
+      processingHiddenVerified =
+        docWhileProcessing?.indexingStatus === DocumentIndexingStatus.PROCESSING &&
+        searchWhileProcessing.results.every((r) => r.documentId !== preIndexedDoc.id);
+
+      const vecs = await origPreEmbed(texts);
+      if (!mutatedPreOnce) {
+        mutatedPreOnce = true;
+        await prisma.buildingDocument.update({
+          where: { id: preIndexedDoc.id },
+          data: {
+            content: `Nội quy mới ${preNewMarker} quy định mở cửa phòng sinh hoạt cộng đồng.`,
+          },
+        });
+      }
+      return vecs;
+    };
+
+    const preStaleAttempt = await indexDocument(preIndexedDoc.id, {
+      force: true,
+      provider: preReindexProvider,
+    });
+    const preDocAfterStale = await prisma.buildingDocument.findUnique({ where: { id: preIndexedDoc.id } });
+    const prePhysicalChunksAfterStale = await prisma.documentChunk.count({
+      where: { documentId: preIndexedDoc.id },
+    });
+
+    // Check BOTH hybrid (FTS + vector) AND keyword-fallback retrieval while PENDING
+    const pendingHybridCheck = await retrieveResidentKnowledge({
+      query: `${preOldMarker} hồ bơi tầng thượng`,
+      topK: 10,
+      provider: preIndexedProvider,
+      minVectorSimilarity: 0,
+    });
+    const pendingFtsCheck = await retrieveResidentKnowledge({
+      query: `${preOldMarker} hồ bơi`,
+      topK: 10,
+      provider: new MockEmbeddingProvider({ shouldFail: true }),
+    });
+
+    assert(
+      processingHiddenVerified &&
+        preStaleAttempt.status === 'STALE_SOURCE' &&
+        preStaleAttempt.retryable === true &&
+        preDocAfterStale?.indexingStatus === DocumentIndexingStatus.PENDING &&
+        prePhysicalChunksAfterStale >= 1 &&
+        pendingHybridCheck.results.every((r) => r.documentId !== preIndexedDoc.id) &&
+        pendingFtsCheck.results.every((r) => r.documentId !== preIndexedDoc.id),
+      'W2-STALE-3B: Old chunks physically remain after STALE_SOURCE, yet retrieval excludes the doc in BOTH PROCESSING and PENDING (FTS + vector)'
+    );
+
+    // Also verify FAILED and NOT_INDEXED exclude physical chunks fail-closed
+    await prisma.buildingDocument.update({
+      where: { id: preIndexedDoc.id },
+      data: { indexingStatus: DocumentIndexingStatus.FAILED, indexingError: 'SIMULATED_FAIL' },
+    });
+    const failedCheck = await retrieveResidentKnowledge({
+      query: `${preOldMarker} hồ bơi`,
+      topK: 10,
+      provider: preIndexedProvider,
+      minVectorSimilarity: 0,
+    });
+    await prisma.buildingDocument.update({
+      where: { id: preIndexedDoc.id },
+      data: { indexingStatus: DocumentIndexingStatus.NOT_INDEXED, indexingError: null },
+    });
+    const notIndexedCheck = await retrieveResidentKnowledge({
+      query: `${preOldMarker} hồ bơi`,
+      topK: 10,
+      provider: preIndexedProvider,
+      minVectorSimilarity: 0,
+    });
+    assert(
+      failedCheck.results.every((r) => r.documentId !== preIndexedDoc.id) &&
+        notIndexedCheck.results.every((r) => r.documentId !== preIndexedDoc.id),
+      'W2-STALE-3C: FAILED and NOT_INDEXED documents are excluded fail-closed even with physical chunks present'
+    );
+
+    // Retry indexing -> INDEXED with NEW_SOURCE_MARKER only
+    const preRetry = await indexDocument(preIndexedDoc.id, { provider: preIndexedProvider });
+    const afterRetryNewHit = await retrieveResidentKnowledge({
+      query: `${preNewMarker} phòng sinh hoạt cộng đồng`,
+      topK: 5,
+      provider: preIndexedProvider,
+      minVectorSimilarity: 0,
+    });
+    const afterRetryOldHit = await retrieveResidentKnowledge({
+      query: `${preOldMarker} hồ bơi tầng thượng`,
+      topK: 10,
+      provider: preIndexedProvider,
+      minVectorSimilarity: 0,
+    });
+    const afterRetryOldFts = await retrieveResidentKnowledge({
+      query: `${preOldMarker} hồ bơi`,
+      topK: 10,
+      provider: new MockEmbeddingProvider({ shouldFail: true }),
+    });
+    const afterRetryDbChunks = await prisma.documentChunk.findMany({
+      where: { documentId: preIndexedDoc.id },
+    });
+    const newHitDoc = afterRetryNewHit.results.find((r) => r.documentId === preIndexedDoc.id);
+    assert(
+      preRetry.status === 'INDEXED' &&
+        Boolean(
+          newHitDoc &&
+            newHitDoc.matchedBy.includes('KEYWORD') &&
+            newHitDoc.matchedBy.includes('VECTOR') &&
+            newHitDoc.excerpt.includes(preNewMarker)
+        ) &&
+        afterRetryDbChunks.length >= 1 &&
+        afterRetryDbChunks.every((c: any) => !c.content.includes(preOldMarker)) &&
+        afterRetryOldFts.results.every((r) => r.documentId !== preIndexedDoc.id) &&
+        afterRetryOldHit.results.every((r) => !r.excerpt.includes(preOldMarker)),
+      'W2-STALE-4: Retry indexes NEW_SOURCE_MARKER cleanly (KEYWORD + VECTOR) and OLD_SOURCE_MARKER is never returned'
+    );
+
+    // 12. PARTIAL document remains searchable through keyword retrieval
+    const partialMarker = `${SENTINEL}_PARTIAL_FTS_OK`;
+    const partialDoc = await prisma.buildingDocument.create({
+      data: {
+        title: `Partial FTS Doc ${TAG}`,
+        documentCode: `KB-PART-${TAG}`,
+        category: DocumentCategory.UTILITY_GUIDE,
+        visibility: DocumentVisibility.RESIDENTS,
+        status: DocumentStatus.PUBLISHED,
+        ownerDepartment: StaffDepartment.RECEPTION,
+        content: `Hướng dẫn phòng gym ${partialMarker} mở cửa từ 06:00 sáng hàng ngày.`,
+        effectiveFrom: pastDate,
+        effectiveTo: futureDate,
+        createdById: staffRec.user.id,
+        publishedById: admin.user.id,
+        publishedAt: new Date(),
+      },
+    });
+    trackDoc(partialDoc.id);
+    const partialIdx = await indexDocument(partialDoc.id, {
+      provider: new MockEmbeddingProvider({ shouldFail: true, failMessage: 'MODEL_MISSING' }),
+    });
+    const partialWithWorkingProvider = await retrieveResidentKnowledge({
+      query: `${partialMarker} phòng gym`,
+      category: DocumentCategory.UTILITY_GUIDE,
+      topK: 5,
+      provider: preIndexedProvider,
+      minVectorSimilarity: 0,
+    });
+    const partialWithFailingProvider = await retrieveResidentKnowledge({
+      query: `${partialMarker} phòng gym`,
+      category: DocumentCategory.UTILITY_GUIDE,
+      topK: 5,
+      provider: new MockEmbeddingProvider({ shouldFail: true }),
+    });
+    assert(
+      partialIdx.status === 'PARTIAL' &&
+        partialWithWorkingProvider.mode === 'KEYWORD_FALLBACK' &&
+        partialWithWorkingProvider.results.some(
+          (r) =>
+            r.documentId === partialDoc.id &&
+            r.matchedBy.includes('KEYWORD') &&
+            r.scores.vector === null
+        ) &&
+        partialWithFailingProvider.mode === 'KEYWORD_FALLBACK' &&
+        partialWithFailingProvider.results.some((r) => r.documentId === partialDoc.id),
+      'W2-PARTIAL-1: PARTIAL documents remain searchable via keyword FTS under both working and failing embedding providers'
     );
   } finally {
     setEmbeddingProviderForTests(null);

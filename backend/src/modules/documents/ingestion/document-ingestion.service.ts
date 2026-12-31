@@ -5,7 +5,7 @@
 // NO embeddings, NO DocumentChunk, NO vector DB, NO LLM calls.
 // =========================================================================
 
-import { DocumentIngestionStatus, DocumentStatus } from '@prisma/client';
+import { DocumentIndexingStatus, DocumentIngestionStatus, DocumentStatus } from '@prisma/client';
 import prisma from '../../../database/prisma';
 import {
   DocumentIngestionOutcome,
@@ -257,6 +257,7 @@ export async function runDocumentIngestion(
         ownerDepartment: true,
         mediaAssetId: true,
         content: true,
+        indexingStatus: true,
       },
     });
     if (!current) {
@@ -272,6 +273,10 @@ export async function runDocumentIngestion(
       throw new Error('IMMUTABLE_DOCUMENT');
     }
 
+    const resetIndexing =
+      current.indexingStatus === DocumentIndexingStatus.INDEXED ||
+      current.indexingStatus === DocumentIndexingStatus.PARTIAL;
+
     return tx.buildingDocument.update({
       where: { id: documentId },
       data: {
@@ -281,6 +286,12 @@ export async function runDocumentIngestion(
         contentSha256: outcome.contentSha256 ?? doc.contentSha256 ?? undefined,
         ingestionStatus: outcome.status as DocumentIngestionStatus,
         ingestionError: outcome.status === DocumentIngestionStatus.EXTRACTED ? null : outcome.errorMessage ?? null,
+        ...(resetIndexing
+          ? {
+              indexingStatus: DocumentIndexingStatus.PENDING,
+              indexingError: null,
+            }
+          : {}),
       },
     });
   };
@@ -482,7 +493,7 @@ export async function extractDocumentPreviewAndPersist(
     }
     const current = await tx.buildingDocument.findUnique({
       where: { id: documentId },
-      select: { id: true, status: true, mediaAssetId: true, content: true },
+      select: { id: true, status: true, mediaAssetId: true, content: true, indexingStatus: true },
     });
     if (!current) {
       throw new Error('DOCUMENT_NOT_FOUND');
@@ -494,6 +505,10 @@ export async function extractDocumentPreviewAndPersist(
       throw new Error('IMMUTABLE_DOCUMENT_EXTRACTION');
     }
 
+    const resetIndexing =
+      current.indexingStatus === DocumentIndexingStatus.INDEXED ||
+      current.indexingStatus === DocumentIndexingStatus.PARTIAL;
+
     return tx.buildingDocument.update({
       where: { id: documentId },
       data: {
@@ -503,6 +518,12 @@ export async function extractDocumentPreviewAndPersist(
         contentSha256: outcome.contentSha256 ?? doc.contentSha256 ?? null,
         ingestionStatus: outcome.status as DocumentIngestionStatus,
         ingestionError: outcome.status === DocumentIngestionStatus.EXTRACTED ? null : outcome.errorMessage ?? null,
+        ...(resetIndexing
+          ? {
+              indexingStatus: DocumentIndexingStatus.PENDING,
+              indexingError: null,
+            }
+          : {}),
       },
       include: {
         mediaAsset: {
