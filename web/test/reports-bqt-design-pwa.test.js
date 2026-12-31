@@ -22,15 +22,26 @@ describe('Prompt 9/10 — Reports Center, BQT Oversight, Unified Design System &
     assert.ok(expSrc.includes('csv') && expSrc.includes('xlsx'));
   });
 
-  it('P9-WEB-02: BqtOversightPage replaces AdminDashboardView for BQT & enforces Maker-Checker UI', () => {
-    const bqtSrc = fs.readFileSync(path.join(webRoot, 'src/pages/BqtOversightPage.tsx'), 'utf8');
-    const dashSrc = fs.readFileSync(path.join(webRoot, 'src/pages/DashboardPage.tsx'), 'utf8');
+  it('P9-WEB-02: BQT UI decommissioned; FinanceOverviewPage enforces independent ADMIN Maker-Checker UI', () => {
+    assert.strictEqual(fs.existsSync(path.join(webRoot, 'src/pages/BqtOversightPage.tsx')), false, 'BqtOversightPage.tsx must be removed');
+    const routesSrc = fs.readFileSync(path.join(webRoot, 'src/routes/AppRoutes.tsx'), 'utf8');
+    assert.strictEqual(routesSrc.includes('path="/bqt"'), false, '/bqt route must be removed');
+    const menuSrc = fs.readFileSync(path.join(webRoot, 'src/constants/menu.ts'), 'utf8');
+    assert.strictEqual(menuSrc.includes('Giám sát BQT'), false, 'Giám sát BQT menu item must be removed');
+    const staffSrc = fs.readFileSync(path.join(webRoot, 'src/pages/admin/AdminStaffPage.tsx'), 'utf8');
+    assert.strictEqual(staffSrc.includes('<option value="BQT">'), false, 'AdminStaffPage must not allow creating BQT users');
+    const headerSrc = fs.readFileSync(path.join(webRoot, 'src/components/Layout/Header.tsx'), 'utf8');
+    assert.strictEqual(/DEMO_SWITCHER_ORDER[^;]*'BQT'/.test(headerSrc), false, 'DEMO_SWITCHER_ORDER must exclude BQT');
+    const badgeSrc = fs.readFileSync(path.join(webRoot, 'src/components/common/StatusBadge.tsx'), 'utf8');
+    assert.ok(badgeSrc.includes('PENDING_ADMIN_APPROVAL'), 'StatusBadge must map PENDING_ADMIN_APPROVAL');
+    const settingsSrc = fs.readFileSync(path.join(webRoot, 'src/pages/admin/AdminSettingsPage.tsx'), 'utf8');
+    assert.ok(settingsSrc.includes('requireBqtAbove') && settingsSrc.includes('ADMIN'), 'AdminSettingsPage preserves JSON keys and updates labels to ADMIN');
+    const finSrc = fs.readFileSync(path.join(webRoot, 'src/pages/finance/FinanceOverviewPage.tsx'), 'utf8');
     const expPageSrc = fs.readFileSync(path.join(webRoot, 'src/pages/finance/ExpensesPage.tsx'), 'utf8');
-    assert.ok(dashSrc.includes('BqtOversightPage') && dashSrc.includes("user?.role === 'BQT'"));
-    assert.ok(dashSrc.includes("const isAdmin = user?.role === 'ADMIN';"), 'BQT must NOT fall into isAdmin');
-    assert.ok(bqtSrc.includes('APPROVALS_EXPENSES') && bqtSrc.includes('APPROVE_EXPENSE') && bqtSrc.includes('REJECT_EXPENSE'));
-    assert.ok(bqtSrc.includes('isSelf') && bqtSrc.includes('Không tự duyệt'));
-    assert.ok(expPageSrc.includes('PENDING_BQT_APPROVAL'));
+    assert.ok(finSrc.includes('EXPENSE_APPROVE') && finSrc.includes('EXPENSE_REJECT'));
+    assert.ok(finSrc.includes('ADJUSTMENT_APPROVE') && finSrc.includes('PAYMENT_REVERSAL_APPROVE'));
+    assert.strictEqual(finSrc.includes('window.prompt'), false, 'FinanceOverviewPage must not use window.prompt');
+    assert.ok(expPageSrc.includes('PENDING_ADMIN_APPROVAL'));
   });
 
   it('P9-WEB-03: Unified Design System exports all Prompt 9 components & removes dead code', () => {

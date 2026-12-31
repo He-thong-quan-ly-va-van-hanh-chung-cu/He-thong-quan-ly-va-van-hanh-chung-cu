@@ -178,7 +178,7 @@ async function runTests() {
 
   await assertMakerChecker({
     createdById: 10,
-    approverUser: { id: 30, role: Role.BQT, permissions: ['expenses.approve', 'finance.approve'] } as any,
+    approverUser: { id: 30, role: Role.ADMIN, permissions: ['expenses.approve', 'finance.approve'] } as any,
     amount: new Prisma.Decimal('6000000'),
     thresholdKey: 'expenseAdminMax',
     entityLabel: 'phiếu chi TEST',

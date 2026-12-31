@@ -869,8 +869,9 @@ async function runAllTests() {
     );
     assert(
       Array.isArray(demoOkRes.body?.data?.missingActors) &&
-        demoOkRes.body.data.missingActors.includes('BQT'),
-      'POST /demo-sessions: Khi thiếu BQT vẫn 200 và báo rõ missingActors gồm BQT'
+        !demoOkRes.body.data.missingActors.includes('BQT') &&
+        !sessions?.BQT,
+      'POST /demo-sessions: Không còn tạo slot BQT trong Demo Mode (mô hình 3 actor)'
     );
 
     // Development nhưng ENABLE_DEMO_MODE=false -> vẫn chặn 403 (fail-closed)
@@ -885,7 +886,7 @@ async function runAllTests() {
       'POST /demo-sessions: Chặn 403 khi NODE_ENV=development nhưng ENABLE_DEMO_MODE=false'
     );
 
-    // Development + ENABLE_DEMO_MODE=true với đủ 5 tài khoản gồm BQT -> 200 + JWT hợp lệ cho BQT và STAFF alias
+    // Development + ENABLE_DEMO_MODE=true với đủ 4 slot demo (3 actor: ADMIN, STAFF/RECEPTION, STAFF/TECHNICAL, RESIDENT) -> 200 + không có BQT
     process.env.ENABLE_DEMO_MODE = 'true';
     const origSessionCreateFull = (prisma as any).userSession?.create;
     if ((prisma as any).userSession) {
@@ -899,7 +900,6 @@ async function runAllTests() {
         { id: 901, username: 'ad111', fullName: 'Admin Demo', role: Role.ADMIN, department: null, roomId: null, isApproved: true, isActive: true, mustChangePassword: false, tokenVersion: 0, room: null },
         { id: 902, username: 'bql111', fullName: 'BQL Demo', role: Role.STAFF, department: StaffDepartment.RECEPTION, roomId: null, isApproved: true, isActive: true, mustChangePassword: false, tokenVersion: 0, room: null },
         { id: 903, username: 'bkt111', fullName: 'Tech Demo', role: Role.STAFF, department: StaffDepartment.TECHNICAL, roomId: null, isApproved: true, isActive: true, mustChangePassword: false, tokenVersion: 0, room: null },
-        { id: 905, username: 'bqt111', fullName: 'BQT Demo', role: Role.BQT, department: null, roomId: null, isApproved: true, isActive: true, mustChangePassword: false, tokenVersion: 0, room: null },
         { id: 904, username: 'cd111', fullName: 'Resident Demo', role: Role.RESIDENT, department: null, roomId: 1, isApproved: true, isActive: true, mustChangePassword: false, tokenVersion: 0, room: { roomNumber: '101' } },
       ];
       return (
@@ -929,15 +929,10 @@ async function runAllTests() {
             fullSessions?.RECEPTION?.token &&
             fullSessions?.STAFF?.token &&
             fullSessions?.TECHNICAL?.token &&
-            fullSessions?.BQT?.token &&
             fullSessions?.RESIDENT?.token
-        ),
-      'POST /demo-sessions: Development + ENABLE_DEMO_MODE=true cấp đủ JWT gồm BQT và STAFF alias'
-    );
-    const verifiedBqt = jwt.verify(fullSessions.BQT.token, getJwtSecret()) as any;
-    assert(
-      verifiedBqt.role === Role.BQT && verifiedBqt.username === 'bqt111',
-      'POST /demo-sessions: JWT BQT ký hợp lệ và đúng role BQT'
+        ) &&
+        !fullSessions?.BQT,
+      'POST /demo-sessions: Development + ENABLE_DEMO_MODE=true cấp đủ JWT 3-actor và không còn BQT'
     );
   } finally {
     process.env.NODE_ENV = prevNodeEnv;

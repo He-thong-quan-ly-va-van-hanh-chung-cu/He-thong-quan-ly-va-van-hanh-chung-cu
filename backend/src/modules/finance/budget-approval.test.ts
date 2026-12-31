@@ -148,7 +148,7 @@ async function run() {
     });
     const out = await approveBudget({
       id: 101,
-      user: { id: 20, role: Role.BQT, permissions: ['budgets.approve'] } as any,
+      user: { id: 20, role: Role.ADMIN, permissions: ['budgets.approve'] } as any,
       auditCtx: { actorUserId: 20 },
       prisma: m.db,
     });
@@ -172,7 +172,7 @@ async function run() {
     try {
       await approveBudget({
         id: 101,
-        user: { id: 20, role: Role.BQT, permissions: ['budgets.approve'] } as any,
+        user: { id: 20, role: Role.ADMIN, permissions: ['budgets.approve'] } as any,
         allowOverBudget: false,
         auditCtx: { actorUserId: 20 },
         prisma: m.db,
@@ -216,7 +216,7 @@ async function run() {
       try {
         await approveBudget({
           id: 101,
-          user: { id: 20, role: Role.BQT, permissions: ['budgets.approve'] } as any,
+          user: { id: 20, role: Role.ADMIN, permissions: ['budgets.approve'] } as any,
           allowOverBudget: true,
           overBudgetReason: badReason,
           auditCtx: { actorUserId: 20 },
@@ -237,7 +237,7 @@ async function run() {
     });
     const out = await approveBudget({
       id: 101,
-      user: { id: 25, role: Role.BQT, permissions: ['budgets.approve'] } as any,
+      user: { id: 25, role: Role.ADMIN, permissions: ['budgets.approve'] } as any,
       allowOverBudget: true,
       overBudgetReason: '  Dieu chinh ngan sach do sua chua thang may khan cap  ',
       auditCtx: { actorUserId: 25 },
@@ -263,7 +263,7 @@ async function run() {
     });
     await approveBudget({
       id: 101,
-      user: { id: 20, role: Role.BQT, permissions: ['budgets.approve'] } as any,
+      user: { id: 20, role: Role.ADMIN, permissions: ['budgets.approve'] } as any,
       auditCtx: { actorUserId: 20 },
       prisma: monthly.db,
     });
@@ -283,7 +283,7 @@ async function run() {
     });
     await approveBudget({
       id: 101,
-      user: { id: 20, role: Role.BQT, permissions: ['budgets.approve'] } as any,
+      user: { id: 20, role: Role.ADMIN, permissions: ['budgets.approve'] } as any,
       auditCtx: { actorUserId: 20 },
       prisma: annual.db,
     });
@@ -349,7 +349,7 @@ async function run() {
 
     const out = await approveBudget({
       id: 202,
-      user: { id: 20, role: Role.BQT, permissions: ['budgets.approve'] } as any,
+      user: { id: 20, role: Role.ADMIN, permissions: ['budgets.approve'] } as any,
       auditCtx: { actorUserId: 20 },
       prisma: db,
     });
@@ -373,7 +373,7 @@ async function run() {
     try {
       await approveBudget({
         id: 101,
-        user: { id: 20, role: Role.BQT, permissions: ['budgets.approve'] } as any,
+        user: { id: 20, role: Role.ADMIN, permissions: ['budgets.approve'] } as any,
         auditCtx: { actorUserId: 20 },
         prisma: m.db,
       });
@@ -399,7 +399,7 @@ async function run() {
     try {
       await approveBudget({
         id: 101,
-        user: { id: 25, role: Role.BQT, permissions: ['budgets.approve'] } as any,
+        user: { id: 25, role: Role.ADMIN, permissions: ['budgets.approve'] } as any,
         allowOverBudget: true,
         overBudgetReason: 'Valid reason for override',
         auditCtx: { actorUserId: 25 },

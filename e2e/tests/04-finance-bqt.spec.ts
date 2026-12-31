@@ -6,12 +6,12 @@ function currentFiscalPeriodUtc(): string {
   return `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
 }
 
-test.describe('E2E-04: Finance, Batch Billing, Maker-Checker, BQT Approval, Reports & Export', () => {
-  test('Expense threshold Maker-Checker, BQT oversight UI, Reports & CSV export RBAC', async ({ page, request }) => {
+test.describe('E2E-04: Finance, Batch Billing, Maker-Checker, Independent ADMIN Approval, Reports & Export', () => {
+  test('Expense threshold Maker-Checker, ADMIN finance approval UI, BQT tombstone 410, Reports & CSV export RBAC', async ({ page, request }) => {
     const stamp = Date.now();
     const accTok = (await loginViaApi(request, 'e2e_accounting')).token;
     const adminTok = (await loginViaApi(request, 'e2e_admin')).token;
-    const bqtTok = (await loginViaApi(request, 'e2e_bqt')).token;
+    const admin2Tok = (await loginViaApi(request, 'e2e_admin2')).token;
     const resTok = (await loginViaApi(request, 'e2e_resident')).token;
 
     // 1. Batch billing preview & duplicate prevention (canonical current fiscal period)
@@ -31,11 +31,11 @@ test.describe('E2E-04: Finance, Batch Billing, Maker-Checker, BQT Approval, Repo
       const budId = budCreate.body.data.id;
       const budSub = await apiCall(request, 'POST', `/api/finance/budgets/${budId}/submit`, accTok, {});
       expect(budSub.status).toBe(200);
-      const budApp = await apiCall(request, 'POST', `/api/finance/budgets/${budId}/approve`, bqtTok, {});
+      const budApp = await apiCall(request, 'POST', `/api/finance/budgets/${budId}/approve`, admin2Tok, {});
       expect(budApp.status).toBe(200);
     }
 
-    // 3. Expense voucher above threshold -> PENDING_BQT_APPROVAL -> Maker blocked -> BQT approves
+    // 3. Expense voucher above threshold -> PENDING_ADMIN_APPROVAL -> Maker blocked -> independent ADMIN approves
     const voucherNo = `E2E-PC-${String(stamp).slice(-6)}`;
     const exp = await apiCall(request, 'POST', '/api/finance/expenses', accTok, {
       voucherNumber: voucherNo,
@@ -49,27 +49,30 @@ test.describe('E2E-04: Finance, Batch Billing, Maker-Checker, BQT Approval, Repo
 
     const sub = await apiCall(request, 'POST', `/api/finance/expenses/${expId}/submit`, accTok, {});
     expect(sub.status).toBe(200);
-    expect(sub.body.data.status).toBe('PENDING_BQT_APPROVAL');
+    expect(sub.body.data.status).toBe('PENDING_ADMIN_APPROVAL');
 
-    // Maker self-approve blocked (403); ADMIN without finance.approve blocked (403)
-    expect((await apiCall(request, 'POST', `/api/bqt/approvals/expenses/${expId}/approve`, accTok, {})).status).toBe(403);
-    expect((await apiCall(request, 'POST', `/api/finance/expenses/${expId}/approve`, adminTok, {})).status).toBe(403);
+    // Maker self-approve blocked (403); /api/bqt/* tombstoned (410)
+    expect((await apiCall(request, 'POST', `/api/finance/expenses/${expId}/approve`, accTok, {})).status).toBe(403);
+    expect((await apiCall(request, 'POST', `/api/bqt/approvals/expenses/${expId}/approve`, admin2Tok, {})).status).toBe(410);
 
-    // BQT approves via shared workflow
-    const bqtApp = await apiCall(request, 'POST', `/api/bqt/approvals/expenses/${expId}/approve`, bqtTok, {});
-    expect(bqtApp.status).toBe(200);
-    expect(bqtApp.body.data.status).toBe('APPROVED');
+    // Independent ADMIN approves via shared finance workflow
+    const adminApp = await apiCall(request, 'POST', `/api/finance/expenses/${expId}/approve`, admin2Tok, {});
+    expect(adminApp.status).toBe(200);
+    expect(adminApp.body.data.status).toBe('APPROVED');
 
-    // BQT dashboard & Reports Center UI render properly
-    await loginViaUi(page, 'e2e_bqt');
+    // Finance overview & Reports Center UI render properly; /bqt does not expose active BQT oversight
+    await loginViaUi(page, 'e2e_admin2');
+    await page.goto('/finance');
+    await expect(page.locator('body')).toContainText(/Phê duyệt tài chính|Tài chính/i);
+
     await page.goto('/bqt');
-    await expect(page.locator('body')).toContainText(/Ban Quản Trị|BQT|Giám sát/i);
+    await expect(page.locator('body')).not.toContainText(/Giám sát BQT/i);
 
     await page.goto('/reports');
     await expect(page.locator('body')).toContainText(/Báo cáo/i);
 
-    // 3. Report export & RBAC check
-    const expCsv = await apiCall(request, 'POST', '/api/reports/export', bqtTok, {
+    // 4. Report export & RBAC check
+    const expCsv = await apiCall(request, 'POST', '/api/reports/export', admin2Tok, {
       reportType: 'financial',
       format: 'csv',
       filters: { period: month },
@@ -77,7 +80,7 @@ test.describe('E2E-04: Finance, Batch Billing, Maker-Checker, BQT Approval, Repo
     expect(expCsv.status).toBe(200);
     expect((await apiCall(request, 'POST', '/api/reports/export', resTok, { reportType: 'financial', format: 'csv' })).status).toBe(403);
 
-    // 4. Audit log contains the approval
+    // 5. Audit log contains the approval
     const logs = await apiCall(request, 'GET', '/api/admin/audit-logs?action=EXPENSE_VOUCHER_APPROVED', adminTok);
     expect(logs.status).toBe(200);
     expect(JSON.stringify(logs.body)).toContain('EXPENSE_VOUCHER_APPROVED');

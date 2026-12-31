@@ -130,7 +130,7 @@ export async function runApartmentsLifecycleIntegrationTests(
     const recep = await mkUser('rec', Role.STAFF, StaffDepartment.RECEPTION, null);
     const recep2 = await mkUser('rec2', Role.STAFF, StaffDepartment.RECEPTION, null);
     const acct = await mkUser('acc', Role.STAFF, StaffDepartment.ACCOUNTING, null);
-    const bqt = await mkUser('bqt', Role.BQT, null, null);
+    const adminDocsActor = await mkUser('adm_doc', Role.ADMIN, null, null);
     const tech = await mkUser('tec', Role.STAFF, StaffDepartment.TECHNICAL, null);
 
     // ------------------------------------------------------------------
@@ -548,10 +548,10 @@ export async function runApartmentsLifecycleIntegrationTests(
       'P5-CONC-8: Concurrent approve yields 200 & 409 (PUBLISHED) and archive on PUBLISHED is blocked (409)'
     );
 
-    // Check tech/bqt read permissions work without PII leak
-    const bqtDocs = await callApi({ method: 'GET', path: '/documents', token: bqt.token });
+    // Check tech/admin read permissions work without PII leak
+    const adminDocs = await callApi({ method: 'GET', path: '/documents', token: adminDocsActor.token });
     const techVehicles = await callApi({ method: 'GET', path: '/vehicles', token: tech.token });
-    assert(bqtDocs.statusCode === 200 && techVehicles.statusCode === 200, 'P5-RBAC-1: BQT can view docs & Technical can view vehicles');
+    assert(adminDocs.statusCode === 200 && techVehicles.statusCode === 200, 'P5-RBAC-1: ADMIN can view docs & Technical can view vehicles');
 
     // ------------------------------------------------------------------
     // 6. PHASE 0A — REPEATED VEHICLE APPROVAL VS BATCH BILLING (NO DEADLOCK)

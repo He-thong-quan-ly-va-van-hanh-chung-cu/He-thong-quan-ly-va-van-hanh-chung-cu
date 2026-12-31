@@ -141,12 +141,12 @@ assert(
 
 const bqtDefaults = new Set(DEFAULT_ROLE_PERMISSIONS[Role.BQT]);
 assert(
-  bqtDefaults.has('audit_logs.view') &&
-    bqtDefaults.has('reports.view') &&
-    !bqtDefaults.has('invoices.create') &&
-    !bqtDefaults.has('users.create') &&
-    !bqtDefaults.has('tickets.assign'),
-  'BQT chỉ có quyền giám sát/đọc báo cáo, không có quyền ghi nghiệp vụ'
+  bqtDefaults.size === 0,
+  'ACTOR-3ACTOR-01: BQT đã ngừng hoạt động và không có quyền mặc định'
+);
+assert(
+  adminDefaults.has('finance.approve'),
+  'ACTOR-3ACTOR-01: ADMIN có quyền finance.approve để phê duyệt tài chính độc lập (Maker-Checker)'
 );
 
 assert(

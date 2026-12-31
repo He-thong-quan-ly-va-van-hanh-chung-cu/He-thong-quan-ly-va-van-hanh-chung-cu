@@ -202,7 +202,7 @@ export async function runRbacIntegrationTests(
     const operations = await createFixtureUser('ops', Role.STAFF, StaffDepartment.OPERATIONS);
     const other = await createFixtureUser('oth', Role.STAFF, StaffDepartment.OTHER);
     const unassigned = await createFixtureUser('unass', Role.STAFF, StaffDepartment.UNASSIGNED);
-    const bqt = await createFixtureUser('bqt', Role.BQT);
+    const bqtLegacy = await createFixtureUser('bqt', Role.BQT);
     const residentA = await createFixtureUser('resA', Role.RESIDENT, null, roomA.id);
     const residentB = await createFixtureUser('resB', Role.RESIDENT, null, roomB.id);
     const inactiveUser = await createFixtureUser('inact', Role.STAFF, StaffDepartment.TECHNICAL, null, true);
@@ -242,7 +242,7 @@ export async function runRbacIntegrationTests(
     const opsLogin = await loginAs(operations.username);
     const othLogin = await loginAs(other.username);
     const unassLogin = await loginAs(unassigned.username);
-    const bqtLogin = await loginAs(bqt.username);
+    const bqtLogin = await loginAs(bqtLegacy.username);
     const resALogin = await loginAs(residentA.username);
     const resBLogin = await loginAs(residentB.username);
     const inactLogin = await loginAs(inactiveUser.username);
@@ -307,13 +307,61 @@ export async function runRbacIntegrationTests(
     const recAudit = await invokeApi({ method: 'GET', url: '/api/admin/audit-logs', token: recLogin.token });
     assert(recCreateStaff.statusCode === 403 && recInvoices.statusCode === 403 && recAudit.statusCode === 403, 'RECEPTION bị chặn 403 khi tạo nhân viên, xem hóa đơn, xem audit log');
 
-    // BQT -> read-only supervision, NO mutations
-    const bqtReadAudit = await invokeApi({ method: 'GET', url: '/api/admin/audit-logs', token: bqtLogin.token });
-    const bqtReadInvoices = await invokeApi({ method: 'GET', url: '/api/invoices', token: bqtLogin.token });
-    const bqtMutateRoom = await invokeApi({ method: 'POST', url: '/api/rooms', token: bqtLogin.token, body: { roomNumber: `XB_${RUN_KEY.slice(-5)}`, floor: 2, area: 50 } });
-    const bqtAssignTicket = await invokeApi({ method: 'PUT', url: `/api/tickets/${ticket.id}/assign`, token: bqtLogin.token, body: { technicianId: tech1.id } });
-    assert(bqtReadAudit.statusCode === 200 && bqtReadInvoices.statusCode === 200, 'BQT đọc được Audit Log và Hóa đơn giám sát');
-    assert(bqtMutateRoom.statusCode === 403 && bqtAssignTicket.statusCode === 403, 'BQT bị chặn 403 khi cố tạo phòng hoặc phân công sự cố');
+    // BQT decommissioned (ACTOR-3ACTOR-01): login, pre-existing session, creation, override & reactivation all blocked
+    const bqtSeedSession = await prisma.userSession.create({
+      data: {
+        userId: bqtLegacy.id,
+        tokenHash: hashSessionToken(`legacy_bqt_${RUN_KEY}`),
+        expiresAt: new Date(Date.now() + 3600_000),
+      },
+    });
+    const bqtPreJwt = jwt.sign(
+      {
+        id: bqtLegacy.id,
+        role: Role.BQT,
+        tokenVersion: bqtLegacy.tokenVersion,
+        sid: bqtSeedSession.id,
+      },
+      getJwtSecret(),
+      { expiresIn: '1h' }
+    );
+    const bqtSessionCall = await invokeApi({ method: 'GET', url: '/api/admin/audit-logs', token: bqtPreJwt });
+    const bqtCreateDenied = await invokeApi({
+      method: 'POST',
+      url: '/api/admin/users',
+      token: adminLogin.token,
+      body: { username: `${RUN_KEY}_new_bqt`, password: rawPass, fullName: 'New BQT', role: 'BQT' },
+    });
+    const bqtOverrideDenied = await invokeApi({
+      method: 'POST',
+      url: `/api/admin/users/${bqtLegacy.id}/permissions`,
+      token: adminLogin.token,
+      body: { permissionKey: 'finance.approve', effect: 'GRANT', reason: 'Should be blocked' },
+    });
+    const bqtReactivateDenied = await invokeApi({
+      method: 'PATCH',
+      url: `/api/admin/users/${bqtLegacy.id}/status`,
+      token: adminLogin.token,
+      body: { isActive: true },
+    });
+    const bqtRolePermCount = await prisma.rolePermission.count({ where: { role: Role.BQT } });
+    const adminFinanceApprove = await prisma.rolePermission.findFirst({
+      where: { role: Role.ADMIN, permission: { key: 'finance.approve' } },
+    });
+    assert(
+      bqtLogin.statusCode === 403 && bqtSessionCall.statusCode === 403,
+      'ACTOR-3ACTOR-01: Legacy BQT login & pre-existing session blocked with 403 ROLE_DECOMMISSIONED'
+    );
+    assert(
+      bqtCreateDenied.statusCode === 400 &&
+        bqtOverrideDenied.statusCode === 400 &&
+        bqtReactivateDenied.statusCode === 400,
+      'ACTOR-3ACTOR-01: Creating BQT user, granting override, and reactivating legacy BQT blocked with 400'
+    );
+    assert(
+      bqtRolePermCount === 0 && Boolean(adminFinanceApprove),
+      'ACTOR-3ACTOR-01: BQT has 0 RolePermission rows and ADMIN has finance.approve'
+    );
 
     // OTHER & OPERATIONS sanity
     const othRooms = await invokeApi({ method: 'GET', url: '/api/rooms', token: othLogin.token });

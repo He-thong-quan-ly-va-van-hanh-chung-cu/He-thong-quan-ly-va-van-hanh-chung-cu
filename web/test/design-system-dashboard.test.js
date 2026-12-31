@@ -139,8 +139,8 @@ describe('2. DASHBOARD BQL CALCULATIONS & STATE MANAGEMENT', () => {
 });
 
 describe('3. PRODUCTION MENU & RBAC CONTRACT VERIFICATION', () => {
-  it('MN-01: MENU_ITEMS có đúng 45 danh mục chức năng phân quyền (36 quản trị/vận hành/BQT + 9 cư dân)', () => {
-    assert.strictEqual(MENU_ITEMS.length, 45);
+  it('MN-01: MENU_ITEMS có đúng 44 danh mục chức năng phân quyền (35 quản trị/vận hành + 9 cư dân)', () => {
+    assert.strictEqual(MENU_ITEMS.length, 44);
   });
 
   it('MN-01B: activityNotifications đếm đúng chưa đọc, bỏ qua thao tác của chính mình và format thời gian', () => {
@@ -162,18 +162,17 @@ describe('3. PRODUCTION MENU & RBAC CONTRACT VERIFICATION', () => {
     assert.strictEqual(formatRelativeTimeVi('2026-12-25T10:00:00.000Z', now), '2 giờ trước');
   });
 
-  it('MN-02: Route /dashboard được cấp quyền cho ADMIN, STAFF và BQT', () => {
+  it('MN-02: Route /dashboard được cấp quyền cho ADMIN và STAFF (không còn BQT)', () => {
     const dashItem = MENU_ITEMS.find((item) => item.path === '/dashboard');
     assert.ok(dashItem, 'Phải có mục menu /dashboard');
     assert.strictEqual(dashItem.roles.includes('STAFF'), true);
     assert.strictEqual(dashItem.roles.includes('ADMIN'), true);
-    assert.strictEqual(dashItem.roles.includes('BQT'), true);
+    assert.strictEqual(dashItem.roles.includes('BQT'), false);
     assert.strictEqual(dashItem.roles.includes('RESIDENT'), false);
   });
 
   it('MN-03: getRootRedirectPath tự động chuyển hướng đúng theo vai trò và phòng ban', () => {
     assert.strictEqual(getRootRedirectPath('ADMIN'), '/dashboard');
-    assert.strictEqual(getRootRedirectPath('BQT'), '/dashboard');
     assert.strictEqual(getRootRedirectPath('STAFF', 'RECEPTION'), '/dashboard');
     assert.strictEqual(getRootRedirectPath('STAFF', 'OPERATIONS'), '/dashboard');
     assert.strictEqual(getRootRedirectPath('STAFF', 'TECHNICAL'), '/technician/tasks');
@@ -248,7 +247,7 @@ describe('4. PHASE 3 DESIGN SYSTEM, ROLE THEMES & ACCESSIBILITY', () => {
     assert.deepStrictEqual(offenders, [], `Found native browser dialogs in: ${offenders.join(', ')}`);
   });
 
-  it('P3-02: Role-based visual identity (ADMIN blue, STAFF teal, RESIDENT sky, BQT violet)', () => {
+  it('P3-02: Role-based visual identity (ADMIN blue, STAFF teal, RESIDENT sky; BQT decommissioned)', () => {
     const themeSrc = fs.readFileSync(path.join(__dirname, '../src/constants/theme.ts'), 'utf8');
     const cssSrc = fs.readFileSync(path.join(__dirname, '../src/index.css'), 'utf8');
     const headerSrc = fs.readFileSync(path.join(__dirname, '../src/components/Layout/Header.tsx'), 'utf8');
@@ -258,17 +257,16 @@ describe('4. PHASE 3 DESIGN SYSTEM, ROLE THEMES & ACCESSIBILITY', () => {
     assert.ok(/ADMIN:\s*\{[\s\S]*?accent:\s*'blue'/.test(themeSrc), 'ADMIN theme accent must be blue');
     assert.ok(/STAFF:\s*\{[\s\S]*?accent:\s*'teal'/.test(themeSrc), 'STAFF theme accent must be teal');
     assert.ok(/RESIDENT:\s*\{[\s\S]*?accent:\s*'sky'/.test(themeSrc), 'RESIDENT theme accent must be sky');
-    assert.ok(/BQT:\s*\{[\s\S]*?accent:\s*'violet'/.test(themeSrc), 'BQT theme accent must be violet');
+    assert.strictEqual(/BQT:\s*\{/.test(themeSrc), false, 'BQT theme must be removed');
 
-    assert.ok(cssSrc.includes("[data-actor-theme='bqt']"), 'index.css must define BQT role CSS vars');
+    assert.strictEqual(cssSrc.includes("[data-actor-theme='bqt']"), false, 'index.css must remove BQT role CSS vars');
     assert.ok(cssSrc.includes("[data-actor-theme='admin']"), 'index.css must define ADMIN role CSS vars');
     assert.ok(cssSrc.includes("[data-actor-theme='staff']"), 'index.css must define STAFF role CSS vars');
     assert.ok(cssSrc.includes("[data-actor-theme='resident']"), 'index.css must define RESIDENT role CSS vars');
     assert.ok(cssSrc.includes('prefers-reduced-motion'), 'index.css must honor prefers-reduced-motion');
 
-    assert.ok(headerSrc.includes('bg-violet-600'), 'Header must use violet for BQT active switcher');
-    assert.ok(!headerSrc.includes("BQT: 'bg-amber-"), 'Header must not use amber badge for BQT');
-    assert.ok(sidebarSrc.includes("BQT: 'bg-violet-400'"), 'Sidebar must use violet dot for BQT');
+    assert.ok(!headerSrc.includes("BQT: 'bg-"), 'Header must not include BQT badge');
+    assert.ok(!sidebarSrc.includes("BQT: 'bg-"), 'Sidebar must not include BQT dot');
     assert.ok(layoutSrc.includes('data-actor-theme='), 'AppLayout must attach data-actor-theme attribute');
     assert.ok(layoutSrc.includes('#main-content'), 'AppLayout must provide skip-to-content link');
   });

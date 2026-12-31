@@ -10,7 +10,7 @@ test.describe('E2E-01: Authentication, Session Lifecycle & RBAC', () => {
       { user: 'e2e_security', pathRe: /\/emergency/ },
       { user: 'e2e_accounting', pathRe: /\/billing|\/dashboard/ },
       { user: 'e2e_operations', pathRe: /\/dashboard/ },
-      { user: 'e2e_bqt', pathRe: /\/dashboard|\/bqt/ },
+      { user: 'e2e_admin2', pathRe: /\/dashboard/ },
       { user: 'e2e_resident', pathRe: /\/resident\// },
     ];
     for (const a of actors) {
@@ -34,11 +34,14 @@ test.describe('E2E-01: Authentication, Session Lifecycle & RBAC', () => {
     await page.locator('button[type="submit"]').click();
     await expect(page.getByRole('alert')).toBeVisible();
 
-    // Inactive & unapproved via API
+    // Inactive, unapproved & decommissioned legacy BQT via API
     const rInactive = await apiCall(request, 'POST', '/api/auth/login', undefined, { username: 'e2e_inactive', password: pw });
     expect([401, 403]).toContain(rInactive.status);
     const rUnapproved = await apiCall(request, 'POST', '/api/auth/login', undefined, { username: 'e2e_unapproved', password: pw });
     expect(rUnapproved.status).toBe(403);
+    const rBqtLegacy = await apiCall(request, 'POST', '/api/auth/login', undefined, { username: 'e2e_bqt_legacy', password: pw });
+    expect(rBqtLegacy.status).toBe(403);
+    expect(rBqtLegacy.body?.code).toBe('ROLE_DECOMMISSIONED');
 
     // Malformed / missing token
     const rNoTok = await apiCall(request, 'GET', '/api/auth/me');
@@ -92,6 +95,18 @@ test.describe('E2E-01: Authentication, Session Lifecycle & RBAC', () => {
       }
       expect((await apiCall(request, 'GET', '/api/reports/operations', opsSession.token)).status).toBe(200);
     }
+
+    // Creating BQT user blocked (400) & /api/bqt/* tombstoned (410)
+    const createBqt = await apiCall(request, 'POST', '/api/admin/users', adminTok, {
+      username: `e2e_new_bqt_${Date.now()}`,
+      password: 'Password123!',
+      fullName: 'Disallowed BQT',
+      role: 'BQT',
+    });
+    expect(createBqt.status).toBe(400);
+    const bqtGone = await apiCall(request, 'GET', '/api/bqt/dashboard', adminTok);
+    expect(bqtGone.status).toBe(410);
+    expect(bqtGone.body?.code).toBe('BQT_DECOMMISSIONED');
 
     // Production bundle must NOT expose DEMO button
     await page.goto('/login');

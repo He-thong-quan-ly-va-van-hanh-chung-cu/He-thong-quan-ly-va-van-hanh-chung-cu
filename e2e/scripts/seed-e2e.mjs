@@ -103,13 +103,13 @@ async function main() {
     });
 
   const admin = await upsertUser('e2e_admin', 'E2E Admin', Role.ADMIN);
+  await upsertUser('e2e_admin2', 'E2E Admin 2', Role.ADMIN);
   await upsertUser('e2e_reception', 'E2E Reception', Role.STAFF, StaffDepartment.RECEPTION);
   await upsertUser('e2e_tech', 'E2E Technician', Role.STAFF, StaffDepartment.TECHNICAL);
   await upsertUser('e2e_security', 'E2E Security', Role.STAFF, StaffDepartment.SECURITY);
   const accounting = await upsertUser('e2e_accounting', 'E2E Accounting', Role.STAFF, StaffDepartment.ACCOUNTING);
   const operations = await upsertUser('e2e_operations', 'E2E Operations', Role.STAFF, StaffDepartment.OPERATIONS);
-  await upsertUser('e2e_bqt', 'E2E BQT', Role.BQT);
-  await upsertUser('e2e_bqt2', 'E2E BQT 2', Role.BQT);
+  await upsertUser('e2e_bqt_legacy', 'E2E BQT Legacy', Role.BQT, null, null, false, true);
   await upsertUser('e2e_resident', 'E2E Resident A101', Role.RESIDENT, null, roomA101.id, true, true);
   await upsertUser('e2e_resident2', 'E2E Resident A201', Role.RESIDENT, null, roomA201.id, true, true);
   await upsertUser('e2e_inactive', 'E2E Inactive', Role.RESIDENT, null, roomA102.id, false, true);

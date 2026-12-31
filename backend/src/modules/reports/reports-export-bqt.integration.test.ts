@@ -190,8 +190,21 @@ export async function runPrompt09IntegrationTests(
     const roomBulk = await mkRoom('RBLK');
 
     const admin = await mkUser('admin', Role.ADMIN);
-    const bqt1 = await mkUser('bqt1', Role.BQT);
-    const bqt2 = await mkUser('bqt2', Role.BQT);
+    const admin2 = await mkUser('admin2', Role.ADMIN);
+    const adminNoFinApprove = await mkUser('adm_nofin', Role.ADMIN);
+    const finApprovePerm = await prisma.permission.findUnique({ where: { key: 'finance.approve' } });
+    if (finApprovePerm) {
+      await prisma.userPermissionOverride.create({
+        data: {
+          userId: adminNoFinApprove.user.id,
+          permissionId: finApprovePerm.id,
+          effect: PermissionOverrideEffect.REVOKE,
+          reason: 'ACTOR-3ACTOR-01 test missing finance.approve',
+          grantedById: admin.user.id,
+        },
+      });
+    }
+    const bqtLegacy = await mkUser('bqt_legacy', Role.BQT);
     const accounting = await mkUser('acc', Role.STAFF, StaffDepartment.ACCOUNTING);
     const security = await mkUser('sec', Role.STAFF, StaffDepartment.SECURITY);
     const resident = await mkUser('res', Role.RESIDENT, null, roomFin.id);
@@ -288,7 +301,7 @@ export async function runPrompt09IntegrationTests(
         reason: 'P9 posted reversal',
         status: PaymentReversalStatus.POSTED,
         createdById: accounting.user.id,
-        approvedById: bqt1.user.id,
+        approvedById: admin2.user.id,
         approvedAt: new Date('2098-06-12T00:00:00.000Z'),
         postedAt: new Date('2098-06-12T00:00:00.000Z'),
       },
@@ -660,7 +673,7 @@ export async function runPrompt09IntegrationTests(
     const dlOther = await callApi({
       method: 'GET',
       path: `/reports/export/jobs/${jobCode}/download`,
-      token: bqt1.token,
+      token: security.token,
     });
     assert(dlOther.statusCode === 403, 'Non-owner non-admin receives 403 on async job download');
 
@@ -704,7 +717,7 @@ export async function runPrompt09IntegrationTests(
     }
 
     // =====================================================================
-    // 5. BQT OVERSIGHT, SETTINGS AUDIT, THRESHOLD MAKER-CHECKER & CONCURRENCY
+    // 5. BQT DECOMMISSION (410/403), SETTINGS AUDIT, ADMIN MAKER-CHECKER & CONCURRENCY
     // =====================================================================
     const cfgUpdate = await callApi({
       method: 'PUT',
@@ -734,45 +747,49 @@ export async function runPrompt09IntegrationTests(
       'BUILDING_CONFIG_UPDATED AuditLog stores beforeData and afterData'
     );
 
-    // BQT dashboard (5 panels, no IP/UA/secrets) & audit-summary
-    const bqtDash = await callApi({ method: 'GET', path: '/bqt/dashboard', token: bqt1.token });
-    const dashStr = JSON.stringify(bqtDash.body?.data || {});
+    // Tombstone /api/bqt/* contract: 401 unauth, 403 legacy BQT, 410 authenticated non-BQT
+    const bqtUnauth = await callApi({ method: 'GET', path: '/bqt/dashboard' });
+    const bqtLegacySession = await callApi({ method: 'GET', path: '/bqt/dashboard', token: bqtLegacy.token });
+    const bqtLoginRes = await callApi({
+      method: 'POST',
+      path: '/auth/login',
+      body: { identifier: bqtLegacy.user.username, password: 'Test@12345' },
+    });
+    const bqtAdminGone = await callApi({ method: 'GET', path: '/bqt/dashboard', token: admin.token });
+    const bqtStaffGone = await callApi({ method: 'GET', path: '/bqt/audit-summary', token: accounting.token });
+    const bqtResGone = await callApi({ method: 'GET', path: '/bqt/dashboard', token: resident.token });
     assert(
-      bqtDash.statusCode === 200 &&
-        bqtDash.body?.data?.financial &&
-        bqtDash.body?.data?.operations &&
-        bqtDash.body?.data?.security &&
-        bqtDash.body?.data?.assets &&
-        bqtDash.body?.data?.audit &&
-        !dashStr.includes('ipAddress') &&
-        !dashStr.includes('userAgent'),
-      'BQT dashboard exposes 5 oversight panels without ipAddress/userAgent'
+      bqtUnauth.statusCode === 401 &&
+        bqtLegacySession.statusCode === 403 &&
+        bqtLoginRes.statusCode === 403 &&
+        bqtAdminGone.statusCode === 410 &&
+        bqtAdminGone.body?.code === 'BQT_DECOMMISSIONED' &&
+        bqtStaffGone.statusCode === 410 &&
+        bqtResGone.statusCode === 410,
+      'ACTOR-3ACTOR-01: /api/bqt/* returns 401 unauth, 403 legacy BQT, 410 BQT_DECOMMISSIONED for active actors'
     );
 
-    const bqtAuditSum = await callApi({ method: 'GET', path: '/bqt/audit-summary', token: bqt1.token });
-    const auditSumStr = JSON.stringify(bqtAuditSum.body?.data || {});
+    // Historical AuditLog with actorRole=BQT remains readable
+    const histBqtAudit = await prisma.auditLog.create({
+      data: {
+        actorUserId: bqtLegacy.user.id,
+        actorRole: Role.BQT,
+        action: 'AUTH_LOGOUT',
+        entityType: 'UserSession',
+        entityId: 'legacy-hist-check',
+        severity: 'INFO',
+        reason: 'Historical BQT audit entry',
+      },
+    });
+    const readHistAudit = await callApi({
+      method: 'GET',
+      path: '/admin/audit-logs?action=AUTH_LOGOUT&limit=50',
+      token: admin.token,
+    });
+    const foundHist = (readHistAudit.body?.data || []).some((row: any) => row.id === histBqtAudit.id && row.actorRole === Role.BQT);
     assert(
-      bqtAuditSum.statusCode === 200 &&
-        bqtAuditSum.body?.data?.piiMasked === true &&
-        !auditSumStr.includes('ipAddress') &&
-        !auditSumStr.includes('userAgent'),
-      'BQT audit-summary masks PII and omits ipAddress/userAgent'
-    );
-
-    // BQT 403 on operational writes (invoice, payment, staff, settings, ticket)
-    const bqtInvW = await callApi({ method: 'POST', path: '/invoices', token: bqt1.token, body: { roomId: roomFin.id, month: '2098-09', managementFee: 1000 } });
-    const bqtPayW = await callApi({ method: 'PUT', path: `/invoices/${invIssued.id}/status`, token: bqt1.token, body: { paidAmount: 1000 } });
-    const bqtStaffW = await callApi({ method: 'POST', path: '/admin/users', token: bqt1.token, body: { username: `${RUN}_bad`, password: 'Password123', fullName: 'No', role: 'STAFF', department: 'RECEPTION' } });
-    const bqtCfgW = await callApi({ method: 'PUT', path: '/settings/building', token: bqt1.token, body: { buildingName: 'Hack' } });
-    const bqtTktW = await callApi({ method: 'PUT', path: `/tickets/${createdTicketIds[0]}/status`, token: bqt1.token, body: { status: 'CLOSED' } });
-    assert(
-      bqtInvW.statusCode === 403 &&
-        bqtPayW.statusCode === 403 &&
-        bqtStaffW.statusCode === 403 &&
-        bqtCfgW.statusCode === 403 &&
-        bqtTktW.statusCode === 403,
-      'BQT receives 403 on invoice/payment/staff/settings/ticket writes',
-      `statuses=${[bqtInvW.statusCode, bqtPayW.statusCode, bqtStaffW.statusCode, bqtCfgW.statusCode, bqtTktW.statusCode].join(',')}`
+      readHistAudit.statusCode === 200 && foundHist,
+      'ACTOR-3ACTOR-01: Historical AuditLog with actorRole=BQT remains readable'
     );
 
     // Seed realistic APPROVED budget for MAINTENANCE in `period` (required by fail-closed default unbudgeted policy)
@@ -785,7 +802,7 @@ export async function runPrompt09IntegrationTests(
         approvedAmount: new Prisma.Decimal('100000000.00'),
         status: 'APPROVED',
         createdById: accounting.user.id,
-        approvedById: bqt1.user.id,
+        approvedById: admin2.user.id,
         approvedAt: new Date(),
       },
     });
@@ -823,7 +840,7 @@ export async function runPrompt09IntegrationTests(
       'Below-threshold ExpenseVoucher stays PENDING_APPROVAL and ADMIN can approve'
     );
 
-    // Above-threshold ExpenseVoucher -> ignores client threshold -> PENDING_BQT_APPROVAL
+    // Above-threshold ExpenseVoucher -> ignores client threshold -> PENDING_ADMIN_APPROVAL
     const expHigh1 = await callApi({
       method: 'POST',
       path: '/finance/expenses',
@@ -847,63 +864,149 @@ export async function runPrompt09IntegrationTests(
     });
     assert(
       expHigh1Sub.statusCode === 200 &&
-        expHigh1Sub.body?.data?.status === ExpenseVoucherStatus.PENDING_BQT_APPROVAL &&
-        String(expHigh1Sub.body?.message || '').includes('BQT'),
-      'Above-threshold ExpenseVoucher ignores client threshold and routes to PENDING_BQT_APPROVAL',
+        expHigh1Sub.body?.data?.status === ExpenseVoucherStatus.PENDING_ADMIN_APPROVAL &&
+        String(expHigh1Sub.body?.message || '').includes('ADMIN'),
+      'Above-threshold ExpenseVoucher ignores client threshold and routes to PENDING_ADMIN_APPROVAL',
       JSON.stringify({ status: expHigh1Sub.statusCode, dataStatus: expHigh1Sub.body?.data?.status, msg: expHigh1Sub.body?.message })
     );
 
-    const bqtSubmitNotif = await prisma.notification.findFirst({
+    const adminSubmitNotif = await prisma.notification.findFirst({
       where: {
         entityType: 'ExpenseVoucher',
         entityId: String(expHigh1Id),
         targetScope: NotificationTargetScope.ROLE,
-        targetRole: Role.BQT,
+        targetRole: Role.ADMIN,
       },
     });
-    if (bqtSubmitNotif) tracker.trackNotification(bqtSubmitNotif.id);
+    if (adminSubmitNotif) tracker.trackNotification(adminSubmitNotif.id);
     assert(
-      Boolean(bqtSubmitNotif) && bqtSubmitNotif?.targetRole === Role.BQT && bqtSubmitNotif?.targetScope === NotificationTargetScope.ROLE,
-      'Submitting above-threshold expense emits Notification strictly to ROLE=BQT (never Resident)'
+      Boolean(adminSubmitNotif) &&
+        adminSubmitNotif?.targetRole === Role.ADMIN &&
+        adminSubmitNotif?.targetScope === NotificationTargetScope.ROLE &&
+        adminSubmitNotif?.targetPath === '/finance/expenses',
+      'Submitting above-threshold expense emits Notification strictly to ROLE=ADMIN at /finance/expenses (never Resident/BQT)'
     );
 
-    // Maker cannot self-approve & ADMIN (no finance.approve) gets 403
+    // Maker cannot self-approve & ADMIN without finance.approve gets 403
     const makerSelf = await callApi({
       method: 'POST',
-      path: `/bqt/approvals/expenses/${expHigh1Id}/approve`,
+      path: `/finance/expenses/${expHigh1Id}/approve`,
       token: accounting.token,
     });
-    const adminBlocked = await callApi({
+    const adminNoPermBlocked = await callApi({
       method: 'POST',
       path: `/finance/expenses/${expHigh1Id}/approve`,
-      token: admin.token,
+      token: adminNoFinApprove.token,
     });
     assert(
-      makerSelf.statusCode === 403 && adminBlocked.statusCode === 403,
-      'Maker self-approve and ADMIN without finance.approve blocked (403) on PENDING_BQT_APPROVAL'
+      makerSelf.statusCode === 403 && adminNoPermBlocked.statusCode === 403,
+      'Maker self-approve and ADMIN without finance.approve blocked (403) on PENDING_ADMIN_APPROVAL'
+    );
+
+    // Submitter Maker-Checker: createdById !== submittedById still blocks submitter from approving
+    const expSubCheck = await callApi({
+      method: 'POST',
+      path: '/finance/expenses',
+      token: accounting.token,
+      body: {
+        voucherNumber: `${RUN}-SUBCHK`,
+        period,
+        category: 'MAINTENANCE',
+        description: 'Submitter Maker-Checker check',
+        amount: 8000000,
+      },
+    });
+    const expSubCheckId = expSubCheck.body?.data?.id;
+    if (expSubCheckId) createdExpenseIds.push(expSubCheckId);
+    const expCreatePerm = await prisma.permission.findUnique({ where: { key: 'expenses.create' } });
+    const tempSubGrant = expCreatePerm
+      ? await prisma.userPermissionOverride.create({
+          data: {
+            userId: admin.user.id,
+            permissionId: expCreatePerm.id,
+            effect: PermissionOverrideEffect.GRANT,
+            reason: 'ACTOR-3ACTOR-01 test submitter Maker-Checker',
+            grantedById: admin.user.id,
+          },
+        })
+      : null;
+    let submitResStatus = 0;
+    try {
+      const subRes = await callApi({ method: 'POST', path: `/finance/expenses/${expSubCheckId}/submit`, token: admin.token });
+      submitResStatus = subRes.statusCode;
+    } finally {
+      if (tempSubGrant) {
+        await prisma.userPermissionOverride.delete({ where: { id: tempSubGrant.id } }).catch(() => {});
+      }
+    }
+    const submitterApproveBlocked = await callApi({
+      method: 'POST',
+      path: `/finance/expenses/${expSubCheckId}/approve`,
+      token: admin.token,
+    });
+    const otherAdminApproveOk = await callApi({
+      method: 'POST',
+      path: `/finance/expenses/${expSubCheckId}/approve`,
+      token: admin2.token,
+    });
+    assert(
+      submitResStatus === 200 && submitterApproveBlocked.statusCode === 403 && otherAdminApproveOk.statusCode === 200,
+      'ACTOR-3ACTOR-01: Submitter (submittedById) blocked from self-approving (403) while independent ADMIN approves (200)',
+      `submit=${submitResStatus} blocked=${submitterApproveBlocked.statusCode} other=${otherAdminApproveOk.statusCode}`
+    );
+
+    // Legacy PENDING_BQT_APPROVAL voucher remains approvable by independent ADMIN with finance.approve
+    const expLegacyPending = await prisma.expenseVoucher.create({
+      data: {
+        voucherNumber: `${RUN}-LEGBQT`,
+        period,
+        category: 'MAINTENANCE',
+        description: 'Legacy PENDING_BQT_APPROVAL voucher',
+        amount: new Prisma.Decimal('9000000.00'),
+        expenseDate: new Date('2098-06-15T00:00:00.000Z'),
+        status: ExpenseVoucherStatus.PENDING_BQT_APPROVAL,
+        createdById: accounting.user.id,
+      },
+    });
+    createdExpenseIds.push(expLegacyPending.id);
+    const legNoPerm = await callApi({
+      method: 'POST',
+      path: `/finance/expenses/${expLegacyPending.id}/approve`,
+      token: adminNoFinApprove.token,
+    });
+    const legAdminOk = await callApi({
+      method: 'POST',
+      path: `/finance/expenses/${expLegacyPending.id}/approve`,
+      token: admin2.token,
+    });
+    assert(
+      legNoPerm.statusCode === 403 &&
+        legAdminOk.statusCode === 200 &&
+        legAdminOk.body?.data?.status === ExpenseVoucherStatus.APPROVED,
+      'ACTOR-3ACTOR-01: Legacy PENDING_BQT_APPROVAL voucher blocked without finance.approve (403) and approved by independent ADMIN (200)'
     );
 
     // Reject without reason -> 400; reject with reason -> 200 + notifies maker
     const rejBad = await callApi({
       method: 'POST',
-      path: `/bqt/approvals/expenses/${expHigh1Id}/reject`,
-      token: bqt1.token,
+      path: `/finance/expenses/${expHigh1Id}/reject`,
+      token: admin.token,
       body: { rejectionReason: '' },
     });
     const rejOk = await callApi({
       method: 'POST',
-      path: `/bqt/approvals/expenses/${expHigh1Id}/reject`,
-      token: bqt1.token,
+      path: `/finance/expenses/${expHigh1Id}/reject`,
+      token: admin.token,
       body: { rejectionReason: 'Thiếu báo giá đối chiếu từ nhà cung cấp' },
     });
     assert(
       rejBad.statusCode === 400 &&
         rejOk.statusCode === 200 &&
         rejOk.body?.data?.status === ExpenseVoucherStatus.REJECTED,
-      'BQT reject requires reason (400 empty, 200 valid)'
+      'ADMIN reject requires reason (400 empty, 200 valid)'
     );
 
-    // Concurrent dual-BQT approve -> EXACTLY 1x 200 and 1x 409
+    // Concurrent dual-ADMIN approve -> EXACTLY 1x 200 and 1x 409
     const expHigh2 = await callApi({
       method: 'POST',
       path: '/finance/expenses',
@@ -912,7 +1015,7 @@ export async function runPrompt09IntegrationTests(
         voucherNumber: `${RUN}-HI2`,
         period,
         category: 'MAINTENANCE',
-        description: 'Above threshold concurrent dual-BQT approve',
+        description: 'Above threshold concurrent dual-ADMIN approve',
         amount: 15000000,
       },
     });
@@ -920,15 +1023,15 @@ export async function runPrompt09IntegrationTests(
     if (expHigh2Id) createdExpenseIds.push(expHigh2Id);
     await callApi({ method: 'POST', path: `/finance/expenses/${expHigh2Id}/submit`, token: accounting.token });
 
-    const [rBqt1, rBqt2] = await Promise.all([
-      callApi({ method: 'POST', path: `/bqt/approvals/expenses/${expHigh2Id}/approve`, token: bqt1.token }),
-      callApi({ method: 'POST', path: `/bqt/approvals/expenses/${expHigh2Id}/approve`, token: bqt2.token }),
+    const [rAdm1, rAdm2] = await Promise.all([
+      callApi({ method: 'POST', path: `/finance/expenses/${expHigh2Id}/approve`, token: admin.token }),
+      callApi({ method: 'POST', path: `/finance/expenses/${expHigh2Id}/approve`, token: admin2.token }),
     ]);
-    const statuses = [rBqt1.statusCode, rBqt2.statusCode].sort();
+    const statuses = [rAdm1.statusCode, rAdm2.statusCode].sort();
     const dbHigh2 = await prisma.expenseVoucher.findUnique({ where: { id: expHigh2Id } });
     assert(
       statuses[0] === 200 && statuses[1] === 409 && dbHigh2?.status === ExpenseVoucherStatus.APPROVED,
-      'Concurrent dual-BQT approve enforces SELECT FOR UPDATE (exact 1x 200, 1x 409)',
+      'Concurrent dual-ADMIN approve enforces SELECT FOR UPDATE (exact 1x 200, 1x 409)',
       `statuses=${statuses.join(',')} dbStatus=${dbHigh2?.status}`
     );
 

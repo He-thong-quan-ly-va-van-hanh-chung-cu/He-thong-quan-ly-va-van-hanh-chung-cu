@@ -55,17 +55,21 @@ describe('Phase 4 — Actor Dashboards, Business Interfaces & Mobile Web', () =>
     assert.ok(!billingStats.includes('Đã hoàn thành thanh toán'), 'Đã rút gọn nhãn dài tránh bị cắt');
   });
 
-  it('P4-04: BqtOversightPage tích hợp InvoiceAdjustment, PaymentReversal & Giám sát ngân sách với Maker-Checker', () => {
-    const bqt = readSrc('pages/BqtOversightPage.tsx');
-    assert.ok(bqt.includes('API_ENDPOINTS.INVOICES.ADJUSTMENT_APPROVE'), 'Thiếu duyệt InvoiceAdjustment');
-    assert.ok(bqt.includes('API_ENDPOINTS.INVOICES.ADJUSTMENT_REJECT'), 'Thiếu từ chối InvoiceAdjustment');
-    assert.ok(bqt.includes('API_ENDPOINTS.INVOICES.PAYMENT_REVERSAL_APPROVE'), 'Thiếu duyệt PaymentReversal');
-    assert.ok(bqt.includes('API_ENDPOINTS.INVOICES.PAYMENT_REVERSAL_REJECT'), 'Thiếu từ chối PaymentReversal');
-    assert.ok(bqt.includes('API_ENDPOINTS.FINANCE.BUDGETS'), 'Thiếu giám sát ngân sách');
-    assert.ok(bqt.includes('invoices.adjust_approve'), 'Phải kiểm tra quyền invoices.adjust_approve');
-    assert.ok(bqt.includes('payment_reversals.approve'), 'Phải kiểm tra quyền payment_reversals.approve');
-    assert.ok(bqt.includes('ActionPromptModal'), 'Từ chối phải dùng ActionPromptModal (không dùng window.prompt)');
-    assert.ok(bqt.includes('ConfirmDialog'), 'Phê duyệt phải dùng ConfirmDialog xác nhận');
+  it('P4-04: FinanceOverviewPage tích hợp Expense, InvoiceAdjustment & PaymentReversal với Maker-Checker ADMIN', () => {
+    const fin = readSrc('pages/finance/FinanceOverviewPage.tsx');
+    assert.ok(fin.includes('API_ENDPOINTS.FINANCE.EXPENSE_APPROVE'), 'Thiếu duyệt ExpenseVoucher');
+    assert.ok(fin.includes('API_ENDPOINTS.FINANCE.EXPENSE_REJECT'), 'Thiếu từ chối ExpenseVoucher');
+    assert.ok(fin.includes('API_ENDPOINTS.INVOICES.ADJUSTMENT_APPROVE'), 'Thiếu duyệt InvoiceAdjustment');
+    assert.ok(fin.includes('API_ENDPOINTS.INVOICES.ADJUSTMENT_REJECT'), 'Thiếu từ chối InvoiceAdjustment');
+    assert.ok(fin.includes('API_ENDPOINTS.INVOICES.PAYMENT_REVERSAL_APPROVE'), 'Thiếu duyệt PaymentReversal');
+    assert.ok(fin.includes('API_ENDPOINTS.INVOICES.PAYMENT_REVERSAL_REJECT'), 'Thiếu từ chối PaymentReversal');
+    assert.ok(fin.includes('/finance/budgets'), 'Thiếu lối tắt giám sát ngân sách');
+    assert.ok(fin.includes('finance.approve'), 'Phải kiểm tra quyền finance.approve');
+    assert.ok(fin.includes('invoices.adjust_approve'), 'Phải kiểm tra quyền invoices.adjust_approve');
+    assert.ok(fin.includes('payment_reversals.approve'), 'Phải kiểm tra quyền payment_reversals.approve');
+    assert.ok(fin.includes('ActionPromptModal'), 'Từ chối phải dùng ActionPromptModal (không dùng window.prompt)');
+    assert.ok(fin.includes('ConfirmDialog'), 'Phê duyệt phải dùng ConfirmDialog xác nhận');
+    assert.strictEqual(fin.includes('window.prompt'), false, 'Không được dùng window.prompt');
   });
 
   it('P4-05: ReportsCenterPage & ExportJobsPanel hỗ trợ xuất chạy nền (Async) và theo dõi ReportExportJob', () => {
@@ -80,15 +84,15 @@ describe('Phase 4 — Actor Dashboards, Business Interfaces & Mobile Web', () =>
     assert.ok(center.includes('ExportJobsPanel'), 'ReportsCenterPage phải render ExportJobsPanel');
     assert.ok(panel.includes('errorMessage'), 'ExportJobsPanel phải hiển thị errorMessage khi job FAILED');
 
-    const bqt = readSrc('pages/BqtOversightPage.tsx');
-    assert.ok(bqt.includes('approvalSection'), 'BqtOversightPage gom 3 hàng đợi phê duyệt theo tab giảm mật độ dọc');
+    const fin = readSrc('pages/finance/FinanceOverviewPage.tsx');
+    assert.ok(fin.includes('approvalQueue') || fin.includes('Tabs'), 'FinanceOverviewPage gom 3 hàng đợi phê duyệt theo tab giảm mật độ dọc');
   });
 
-  it('P4-06: AppLayout cung cấp mobile bottom nav lọc theo quyền cho cả 4 actor (ADMIN, STAFF, RESIDENT, BQT)', () => {
+  it('P4-06: AppLayout cung cấp mobile bottom nav lọc theo quyền cho 3 actor chính (ADMIN, STAFF, RESIDENT)', () => {
     const layout = readSrc('components/Layout/AppLayout.tsx');
     assert.ok(layout.includes("activeRole === 'RESIDENT'"), 'Có bottom nav RESIDENT');
     assert.ok(layout.includes("activeRole === 'ADMIN'"), 'Có bottom nav ADMIN');
-    assert.ok(layout.includes("activeRole === 'BQT'"), 'Có bottom nav BQT');
+    assert.ok(!layout.includes("activeRole === 'BQT'"), 'Không còn bottom nav BQT');
     assert.ok(layout.includes("activeRole === 'STAFF'"), 'Có bottom nav STAFF theo phòng ban');
     assert.ok(layout.includes('getMenuItemsForUser(activeUser)'), 'Bottom nav phải lọc theo quyền RBAC thực tế');
     assert.ok(layout.includes('safe-area-inset-bottom'), 'Hỗ trợ safe-area trên mobile browser');

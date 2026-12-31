@@ -149,7 +149,6 @@ export async function runOperationsP7IntegrationTests(
     const tech = await mkUser('tec', Role.STAFF, StaffDepartment.TECHNICAL);
     const acct = await mkUser('acc', Role.STAFF, StaffDepartment.ACCOUNTING);
     const admin = await mkUser('adm', Role.ADMIN, null);
-    const bqt = await mkUser('bqt', Role.BQT, null);
     const resUser = await mkUser('res', Role.RESIDENT, null, room.id);
 
     // ------------------------------------------------------------------
@@ -471,15 +470,15 @@ export async function runOperationsP7IntegrationTests(
     const incId = incRes.body?.data?.id;
     if (incId) tracker.trackSecurityLog(incId);
 
-    // BQT lacks security_logs.view_sensitive -> 403 on sensitive log
-    const bqtSens = await callApi({ method: 'GET', path: `/security/logs/${incId}`, token: bqt.token });
+    // ACCOUNTING lacks security_logs.view_sensitive -> 403 on sensitive log
+    const acctSens = await callApi({ method: 'GET', path: `/security/logs/${incId}`, token: acct.token });
     const fuRes = await callApi({ method: 'POST', path: `/security/logs/${incId}/follow-up`, token: sec1.token, body: { description: 'Đã liên hệ chủ xe' } });
     const rsRes = await callApi({ method: 'POST', path: `/security/logs/${incId}/resolve`, token: sec1.token, body: { description: 'Chủ xe đã di chuyển', actionTaken: 'Nhắc nhở và mở thông lối PCCC' } });
     if (fuRes.body?.data?.id) tracker.trackSecurityLog(fuRes.body.data.id);
     if (rsRes.body?.data?.id) tracker.trackSecurityLog(rsRes.body.data.id);
     assert(
       patrolRes.statusCode === 201 &&
-        bqtSens.statusCode === 403 &&
+        acctSens.statusCode === 403 &&
         fuRes.statusCode === 201 &&
         rsRes.statusCode === 201 &&
         rsRes.body?.data?.eventType === SecurityLogEventType.INCIDENT_RESOLVED,

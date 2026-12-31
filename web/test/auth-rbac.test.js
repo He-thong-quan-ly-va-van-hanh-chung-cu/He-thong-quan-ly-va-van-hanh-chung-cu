@@ -241,7 +241,7 @@ describe('2. Role-Based Access Control (RBAC) & Route Guards', () => {
 
   it('TC13: STAFF (TECHNICAL) truy cập /billing - 403 Forbidden khi thiếu quyền hóa đơn', () => {
     setAuthSession('tech-tok', { id: 3, role: 'STAFF', department: 'TECHNICAL', permissions: ['workorders.update'] });
-    const decision = evaluateRouteAccess(getStoredUser(), ['STAFF', 'ADMIN', 'BQT'], undefined, ['invoices.view_all']);
+    const decision = evaluateRouteAccess(getStoredUser(), ['STAFF', 'ADMIN'], undefined, ['invoices.view_all']);
     assert.strictEqual(decision.status, 403);
     assert.strictEqual(decision.allowed, false);
     assert.strictEqual(decision.reason, 'MISSING_PERMISSION');
@@ -249,7 +249,7 @@ describe('2. Role-Based Access Control (RBAC) & Route Guards', () => {
 
   it('TC14: STAFF (TECHNICAL) truy cập /residents - 403 Forbidden khi thiếu quyền cư dân', () => {
     setAuthSession('tech-tok', { id: 3, role: 'STAFF', department: 'TECHNICAL', permissions: ['workorders.update'] });
-    const decisionTech = evaluateRouteAccess(getStoredUser(), ['STAFF', 'ADMIN', 'BQT'], undefined, ['residents.view']);
+    const decisionTech = evaluateRouteAccess(getStoredUser(), ['STAFF', 'ADMIN'], undefined, ['residents.view']);
     assert.strictEqual(decisionTech.status, 403);
     assert.strictEqual(decisionTech.allowed, false);
     assert.strictEqual(decisionTech.reason, 'MISSING_PERMISSION');
@@ -316,7 +316,6 @@ describe('2. Role-Based Access Control (RBAC) & Route Guards', () => {
 
   it('TC19: getRootRedirectPath điều hướng chuẩn xác theo từng vai trò và phòng ban', () => {
     assert.strictEqual(getRootRedirectPath('ADMIN'), '/dashboard');
-    assert.strictEqual(getRootRedirectPath('BQT'), '/dashboard');
     assert.strictEqual(getRootRedirectPath('STAFF', 'RECEPTION'), '/dashboard');
     assert.strictEqual(getRootRedirectPath('STAFF', 'TECHNICAL'), '/technician/tasks');
     assert.strictEqual(getRootRedirectPath('STAFF', 'ACCOUNTING'), '/billing');
@@ -326,13 +325,18 @@ describe('2. Role-Based Access Control (RBAC) & Route Guards', () => {
     assert.strictEqual(getRootRedirectPath(undefined), '/login');
   });
 
-  it('TC20: Kiểm tra MENU_ITEMS production - Có 45 mục (36 quản trị/vận hành/BQT + 9 cư dân), tách biệt vai trò chặt chẽ', () => {
-    assert.strictEqual(MENU_ITEMS.length, 45);
+  it('TC20: Kiểm tra MENU_ITEMS production - Có 44 mục (35 quản trị/vận hành + 9 cư dân), tách biệt vai trò chặt chẽ', () => {
+    assert.strictEqual(MENU_ITEMS.length, 44);
     const staffItems = MENU_ITEMS.filter((item) => !item.roles.includes('RESIDENT'));
     const residentItems = MENU_ITEMS.filter((item) => item.roles.includes('RESIDENT'));
-    assert.strictEqual(staffItems.length, 36);
+    assert.strictEqual(staffItems.length, 35);
     assert.strictEqual(residentItems.length, 9);
     MENU_ITEMS.forEach((item) => {
+      assert.strictEqual(
+        item.roles.includes('BQT'),
+        false,
+        `Menu ${item.title} không còn role legacy BQT`
+      );
       assert.strictEqual(
         item.roles.includes('MANAGER'),
         false,
@@ -1046,19 +1050,18 @@ describe('6. Unified Web Portal - PortalMode & Multi-Actor Session Vault (Prompt
     assert.strictEqual(testCfg.storageType, 'sessionStorage');
   });
 
-  it('TC47: TEST MODE Session Vault giữ độc lập 4 actor trong sessionStorage và chuyển đổi không mất phiên', () => {
+  it('TC47: TEST MODE Session Vault giữ độc lập 3 actor trong sessionStorage và chuyển đổi không mất phiên', () => {
     const r1 = setSlotAuthSession('ADMIN', 'jwt-admin-1', { id: 1, role: 'ADMIN', username: 'admin' }, { mode: 'test' });
     const r2 = setSlotAuthSession('STAFF', 'jwt-staff-2', { id: 2, role: 'STAFF', department: 'RECEPTION', username: 'bql_01' }, { mode: 'test' });
-    const r3 = setSlotAuthSession('BQT', 'jwt-bqt-3', { id: 3, role: 'BQT', username: 'bqt_01' }, { mode: 'test' });
     const r4 = setSlotAuthSession(
       'RESIDENT',
       'jwt-res-4',
       { id: 4, role: 'RESIDENT', username: 'cudan_101_1', isApproved: true },
       { mode: 'test' }
     );
-    assert.strictEqual(r1.ok && r2.ok && r3.ok && r4.ok, true);
+    assert.strictEqual(r1.ok && r2.ok && r4.ok, true);
 
-    // Chuyển qua lại giữa các actor: tuyệt đối không chạm localStorage và giữ đủ 4 JWT trong sessionStorage
+    // Chuyển qua lại giữa các actor: tuyệt đối không chạm localStorage và giữ đủ 3 JWT trong sessionStorage
     assert.strictEqual(mockStorage.getItem('token'), null, 'TEST MODE không ghi đè token vào localStorage');
     assert.strictEqual(getStoredToken('test'), 'jwt-res-4');
 
@@ -1071,19 +1074,18 @@ describe('6. Unified Web Portal - PortalMode & Multi-Actor Session Vault (Prompt
     const vault = readTestSessionVault();
     assert.strictEqual(vault.slots.ADMIN?.token, 'jwt-admin-1');
     assert.strictEqual(vault.slots.STAFF?.token, 'jwt-staff-2');
-    assert.strictEqual(vault.slots.BQT?.token, 'jwt-bqt-3');
     assert.strictEqual(vault.slots.RESIDENT?.token, 'jwt-res-4');
   });
 
   it('TC48: TEST MODE chặn gán sai Role vào slot và chặn dùng chung 1 user cho nhiều slot', () => {
     const mismatch = setSlotAuthSession(
-      'BQT',
+      'ADMIN',
       'jwt-staff-fake-slot',
       { id: 20, role: 'STAFF', department: 'RECEPTION', username: 'bql_02' },
       { mode: 'test' }
     );
     assert.strictEqual(mismatch.ok, false);
-    assert.match(mismatch.error || '', /không khớp với khe BQT/);
+    assert.match(mismatch.error || '', /không khớp với khe ADMIN/);
 
     const validAdmin = setSlotAuthSession('ADMIN', 'jwt-a', { id: 99, role: 'ADMIN', username: 'admin' }, { mode: 'test' });
     assert.strictEqual(validAdmin.ok, true);
@@ -1094,28 +1096,26 @@ describe('6. Unified Web Portal - PortalMode & Multi-Actor Session Vault (Prompt
     assert.match(duplicateId.error || '', /Không được dùng chung/);
   });
 
-  it('TC49: Logout một slot trong TEST MODE gọi /logout bằng đúng JWT slot đó và giữ nguyên 3 slot còn lại', async () => {
-    setSlotAuthSession('ADMIN', 'jwt-admin-keep', { id: 1, role: 'ADMIN', username: 'admin' }, { mode: 'test' });
+  it('TC49: Logout một slot trong TEST MODE gọi /logout bằng đúng JWT slot đó và giữ nguyên 2 slot còn lại', async () => {
+    setSlotAuthSession('ADMIN', 'jwt-admin-logout', { id: 1, role: 'ADMIN', username: 'admin' }, { mode: 'test' });
     setSlotAuthSession('STAFF', 'jwt-staff-keep', { id: 2, role: 'STAFF', department: 'RECEPTION', username: 'bql_01' }, { mode: 'test' });
-    setSlotAuthSession('BQT', 'jwt-bqt-logout', { id: 3, role: 'BQT', username: 'bqt_01' }, { mode: 'test' });
     setSlotAuthSession('RESIDENT', 'jwt-res-keep', { id: 4, role: 'RESIDENT', username: 'cudan_101', isApproved: true }, { mode: 'test' });
 
     switchTestActorSession('STAFF', 'test');
     const capturedLogoutTokens = [];
 
-    // Chủ động đăng xuất slot BQT trong khi đang đứng ở STAFF
+    // Chủ động đăng xuất slot ADMIN trong khi đang đứng ở STAFF
     await logoutSlotSession(
-      'BQT',
+      'ADMIN',
       async (slotToken) => {
         capturedLogoutTokens.push(slotToken);
       },
       'test'
     );
 
-    assert.deepStrictEqual(capturedLogoutTokens, ['jwt-bqt-logout']);
+    assert.deepStrictEqual(capturedLogoutTokens, ['jwt-admin-logout']);
     const vault = readTestSessionVault();
-    assert.strictEqual(vault.slots.BQT, undefined, 'Slot BQT phải bị xóa');
-    assert.strictEqual(vault.slots.ADMIN?.token, 'jwt-admin-keep');
+    assert.strictEqual(vault.slots.ADMIN, undefined, 'Slot ADMIN phải bị xóa');
     assert.strictEqual(vault.slots.STAFF?.token, 'jwt-staff-keep');
     assert.strictEqual(vault.slots.RESIDENT?.token, 'jwt-res-keep');
     assert.strictEqual(getStoredToken('test'), 'jwt-staff-keep', 'Phiên STAFF đang active phải còn nguyên');
@@ -1179,7 +1179,7 @@ describe('6. Unified Web Portal - PortalMode & Multi-Actor Session Vault (Prompt
     assert(appSrc.includes('AuthProvider'), 'App.tsx phải bọc <AuthProvider>');
 
     const headerSrc = readSrc('components/Layout/Header.tsx');
-    for (const actor of ['ADMIN', 'STAFF', 'BQT', 'RESIDENT']) {
+    for (const actor of ['ADMIN', 'STAFF', 'RESIDENT']) {
       assert(headerSrc.includes(`'${actor}'`) || headerSrc.includes(`${actor}:`), `Header phải hỗ trợ actor ${actor}`);
     }
     assert(headerSrc.includes('switchActor'), 'Header phải gọi switchActor từ AuthContext');
@@ -1229,7 +1229,6 @@ describe('6. Unified Web Portal - PortalMode & Multi-Actor Session Vault (Prompt
       {
         ADMIN: { token: 'demo-jwt-admin', user: { id: 101, role: 'ADMIN', username: 'ad111', isApproved: true, isActive: true } },
         STAFF: { token: 'demo-jwt-staff', user: { id: 102, role: 'STAFF', department: 'RECEPTION', username: 'bql111', isApproved: true, isActive: true } },
-        BQT: { token: 'demo-jwt-bqt', user: { id: 103, role: 'BQT', username: 'bqt111', isApproved: true, isActive: true } },
         RESIDENT: { token: 'demo-jwt-res', user: { id: 104, role: 'RESIDENT', username: 'cd111', isApproved: true, isActive: true } },
       },
       'STAFF',
@@ -1243,7 +1242,6 @@ describe('6. Unified Web Portal - PortalMode & Multi-Actor Session Vault (Prompt
       {
         ADMIN: { token: 'demo-jwt-admin', user: { id: 101, role: 'ADMIN', username: 'ad111', isApproved: true, isActive: true } },
         STAFF: { token: 'demo-jwt-staff', user: { id: 102, role: 'STAFF', department: 'RECEPTION', username: 'bql111', isApproved: true, isActive: true } },
-        BQT: { token: 'demo-jwt-bqt', user: { id: 103, role: 'BQT', username: 'bqt111', isApproved: true, isActive: true } },
         RESIDENT: { token: 'demo-jwt-res', user: { id: 104, role: 'RESIDENT', username: 'cd111', isApproved: true, isActive: true } },
       },
       'STAFF',
@@ -1289,10 +1287,9 @@ describe('6. Unified Web Portal - PortalMode & Multi-Actor Session Vault (Prompt
     assert(authCtxSrc.includes("pathname === '/notifications'"), 'AuthContext phải cho phép đường dẫn /notifications');
   });
 
-  it('TC54: DEMO mode hỗ trợ kích hoạt an toàn khi thiếu vai trò tùy chọn (BQT), chặn giả mạo role và hiển thị nút Thoát DEMO', () => {
+  it('TC54: DEMO mode hỗ trợ mô hình 3 actor (loại bỏ BQT), chặn giả mạo role và hiển thị nút Thoát DEMO', () => {
     const devEnv = { isProd: false, isDev: true, enableDemoEnv: 'true', viteMode: 'development' };
 
-    // Thiếu BQT vẫn vào được các vai trò hợp lệ đã có và báo rõ missingActors
     const partialRes = activateDemoSessions(
       {
         ADMIN: { token: 'demo-jwt-admin', user: { id: 201, role: 'ADMIN', username: 'ad111', isApproved: true, isActive: true } },
@@ -1304,15 +1301,14 @@ describe('6. Unified Web Portal - PortalMode & Multi-Actor Session Vault (Prompt
     );
     assert.strictEqual(partialRes.ok, true);
     assert.deepStrictEqual(partialRes.availableActors, ['ADMIN', 'STAFF', 'RESIDENT']);
-    assert.deepStrictEqual(partialRes.missingActors, ['BQT']);
-    assert.strictEqual(readTestSessionVault().slots.BQT, undefined);
+    assert.deepStrictEqual(partialRes.missingActors, []);
 
     // Từ chối khi role trong user không khớp slot key (chống spoofing)
     const spoofRes = activateDemoSessions(
       {
-        BQT: { token: 'demo-jwt-spoof', user: { id: 209, role: 'ADMIN', username: 'fake_bqt', isApproved: true, isActive: true } },
+        STAFF: { token: 'demo-jwt-spoof', user: { id: 209, role: 'ADMIN', username: 'fake_staff', isApproved: true, isActive: true } },
       },
-      'BQT',
+      'STAFF',
       devEnv
     );
     assert.strictEqual(spoofRes.ok, false);

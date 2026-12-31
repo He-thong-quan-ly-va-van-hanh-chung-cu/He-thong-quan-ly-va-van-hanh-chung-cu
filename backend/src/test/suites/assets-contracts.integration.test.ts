@@ -139,7 +139,7 @@ export async function runOperationsP6IntegrationTests(
     const tech1 = await mkUser('tec1', Role.STAFF, StaffDepartment.TECHNICAL);
     const tech2 = await mkUser('tec2', Role.STAFF, StaffDepartment.TECHNICAL);
     const acct = await mkUser('acc', Role.STAFF, StaffDepartment.ACCOUNTING);
-    const bqt = await mkUser('bqt', Role.BQT, null);
+    const admin2 = await mkUser('adm2', Role.ADMIN, null);
     const resUser = await mkUser('res', Role.RESIDENT, null, room.id);
 
     // ------------------------------------------------------------------
@@ -522,7 +522,7 @@ export async function runOperationsP6IntegrationTests(
     if (c60Id) tracker.trackContract(c60Id);
     await callApi({ method: 'POST', path: `/contracts/${c60Id}/submit`, token: ops.token });
 
-    const approveC1 = await callApi({ method: 'POST', path: `/contracts/${contractId}/approve`, token: bqt.token });
+    const approveC1 = await callApi({ method: 'POST', path: `/contracts/${contractId}/approve`, token: admin2.token });
     const approveC60 = await callApi({ method: 'POST', path: `/contracts/${c60Id}/approve`, token: admin.token });
     assert(
       approveC1.statusCode === 200 &&
@@ -581,7 +581,7 @@ export async function runOperationsP6IntegrationTests(
         approvedAmount: new Prisma.Decimal('50000000.00'),
         status: BudgetStatus.APPROVED,
         createdById: acct.user.id,
-        approvedById: bqt.user.id,
+        approvedById: admin2.user.id,
         approvedAt: new Date(),
       },
     });
@@ -602,7 +602,7 @@ export async function runOperationsP6IntegrationTests(
     const expId = expCreate.body?.data?.id;
     if (expId) createdExpenseIds.push(expId);
     const submitExp = await callApi({ method: 'POST', path: `/finance/expenses/${expId}/submit`, token: acct.token });
-    const approveExp = await callApi({ method: 'POST', path: `/finance/expenses/${expId}/approve`, token: bqt.token });
+    const approveExp = await callApi({ method: 'POST', path: `/finance/expenses/${expId}/approve`, token: admin2.token });
     const payExp = await callApi({ method: 'POST', path: `/finance/expenses/${expId}/pay`, token: acct.token });
     assert(
       expCreate.statusCode === 201 &&

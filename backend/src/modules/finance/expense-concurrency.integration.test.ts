@@ -149,10 +149,10 @@ export async function runExpenseConcurrencyIntegrationTests(
 
     const bqt1 = await prisma.user.create({
       data: {
-        username: `${RUN}_bqt1`,
+        username: `${RUN}_adm1`,
         password: pwHash,
-        fullName: 'EC BQT 1',
-        role: Role.BQT,
+        fullName: 'EC ADMIN 1',
+        role: Role.ADMIN,
         isActive: true,
         isApproved: true,
       },
@@ -161,10 +161,10 @@ export async function runExpenseConcurrencyIntegrationTests(
 
     const bqt2 = await prisma.user.create({
       data: {
-        username: `${RUN}_bqt2`,
+        username: `${RUN}_adm2`,
         password: pwHash,
-        fullName: 'EC BQT 2',
-        role: Role.BQT,
+        fullName: 'EC ADMIN 2',
+        role: Role.ADMIN,
         isActive: true,
         isApproved: true,
       },

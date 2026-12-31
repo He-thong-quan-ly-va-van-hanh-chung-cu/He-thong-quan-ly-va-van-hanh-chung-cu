@@ -112,7 +112,7 @@ export async function runBatch2HardeningIntegrationTests(
     };
 
     const adminDb = await mkUser('admin', Role.ADMIN);
-    const bqtDb = await mkUser('bqt', Role.BQT);
+    const admin2Db = await mkUser('admin2', Role.ADMIN);
     const resDb = await mkUser('res', Role.RESIDENT);
     const room = await prisma.room.create({
       data: { roomNumber: `B2-${RUN.slice(-6)}`, floor: 8, area: 65.0 },
@@ -158,7 +158,7 @@ export async function runBatch2HardeningIntegrationTests(
         issuedAt: new Date('2026-12-01T00:00:00.000Z'),
         status: InvoiceStatus.PARTIALLY_PAID,
         createdById: adminDb.id,
-        approvedById: bqtDb.id,
+        approvedById: admin2Db.id,
         approvedAt: new Date('2026-12-01T00:00:00.000Z'),
       },
     });
@@ -198,7 +198,7 @@ export async function runBatch2HardeningIntegrationTests(
         reason: 'Dec boundary reversal test',
         status: PaymentReversalStatus.POSTED,
         createdById: adminDb.id,
-        approvedById: bqtDb.id,
+        approvedById: admin2Db.id,
         approvedAt: tsDecEnd,
         postedAt: tsDecEnd,
       },
@@ -212,7 +212,7 @@ export async function runBatch2HardeningIntegrationTests(
         reason: 'Jan boundary reversal test',
         status: PaymentReversalStatus.POSTED,
         createdById: adminDb.id,
-        approvedById: bqtDb.id,
+        approvedById: admin2Db.id,
         approvedAt: tsJanStart,
         postedAt: tsJanStart,
       },
@@ -419,7 +419,7 @@ export async function runBatch2HardeningIntegrationTests(
           contentType: 'text/csv; charset=utf-8',
           attemptCount: 0,
           maxAttempts: 2,
-          requestedById: bqtDb.id,
+          requestedById: admin2Db.id,
           createdAt: new Date(Date.now() - 60 * 60 * 1000),
           expiresAt: futureExp,
           ...data,

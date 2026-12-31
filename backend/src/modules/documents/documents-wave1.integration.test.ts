@@ -144,7 +144,27 @@ export async function runDocumentsWave1IntegrationTests(
     const security = await mkUser('w1_sec', Role.STAFF, StaffDepartment.SECURITY, null);
     const accounting = await mkUser('w1_acc', Role.STAFF, StaffDepartment.ACCOUNTING, null);
     const otherStaff = await mkUser('w1_oth', Role.STAFF, StaffDepartment.OTHER, null);
-    const bqt = await mkUser('w1_bqt', Role.BQT, null, null);
+    // Legacy BQT user is decommissioned and cannot authenticate (403 ROLE_DECOMMISSIONED)
+    const bqtDb = await prisma.user.create({
+      data: {
+        username: `${RUN}_w1_bqt`,
+        password: pwHash,
+        fullName: 'w1_bqt',
+        role: Role.BQT,
+        isActive: false,
+      },
+    });
+    tracker.trackUser(bqtDb.id);
+    const bqtLoginDenied = await callApi({
+      method: 'POST',
+      path: '/auth/login',
+      token: '',
+      body: { identifier: bqtDb.username, password: 'TestPass@123' },
+    });
+    assert(
+      bqtLoginDenied.statusCode === 403 && bqtLoginDenied.body?.code === 'ROLE_DECOMMISSIONED',
+      'KM-ACTOR-1: Legacy BQT login blocked (403 ROLE_DECOMMISSIONED)'
+    );
     const admin = await mkUser('w1_adm', Role.ADMIN, null, null);
     const admin2 = await mkUser('w1_adm2', Role.ADMIN, null, null);
     const resident = await mkUser('w1_res', Role.RESIDENT, null, room.id);
@@ -472,17 +492,15 @@ export async function runDocumentsWave1IntegrationTests(
     );
 
     const summaryResident = await callApi({ method: 'GET', path: '/documents/summary', token: resident.token });
-    const summaryBqt = await callApi({ method: 'GET', path: '/documents/summary', token: bqt.token });
     const summaryOther = await callApi({ method: 'GET', path: '/documents/summary', token: otherStaff.token });
     assert(
-      summaryResident.statusCode === 403 && summaryBqt.statusCode === 403 && summaryOther.statusCode === 403,
-      'KM-RBAC-1: RESIDENT, BQT and OTHER blocked from GET /documents/summary (403)'
+      summaryResident.statusCode === 403 && summaryOther.statusCode === 403,
+      'KM-RBAC-1: RESIDENT and OTHER blocked from GET /documents/summary (403)'
     );
 
-    // Unauthorized role checks (OTHER, BQT, RESIDENT cannot create documents)
+    // Unauthorized role checks (OTHER, RESIDENT cannot create documents)
     for (const [label, tok] of [
       ['OTHER', otherStaff.token],
-      ['BQT', bqt.token],
       ['RESIDENT', resident.token],
     ] as const) {
       const deniedCreate = await callApi({

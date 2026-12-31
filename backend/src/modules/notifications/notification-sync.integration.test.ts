@@ -136,7 +136,7 @@ export async function runPrompt08IntegrationTests(
     tracker.trackRoom(roomB.id);
 
     const admin = await mkUser('admin', Role.ADMIN);
-    const bqt = await mkUser('bqt', Role.BQT);
+    const admin2 = await mkUser('admin2', Role.ADMIN);
     const tech = await mkUser('tech', Role.STAFF, StaffDepartment.TECHNICAL);
     const rec = await mkUser('rec', Role.STAFF, StaffDepartment.RECEPTION);
     const sec = await mkUser('sec', Role.STAFF, StaffDepartment.SECURITY);
@@ -211,9 +211,17 @@ export async function runPrompt08IntegrationTests(
       method: 'POST',
       path: '/notifications',
       token: admin.token,
-      body: { title: `P8 RoleBQT ${RUN}`, content: 'Chỉ gửi vai trò BQT.', targetScope: 'ROLE', targetRole: 'BQT' },
+      body: { title: `P8 RoleBQT ${RUN}`, content: 'Bị chặn gửi vai trò BQT.', targetScope: 'ROLE', targetRole: 'BQT' },
     });
-    const roleIdNotif = roleRes.body?.data?.id;
+    assert(roleRes.statusCode === 400, 'P8-AUD-BQT: Reject creating ROLE:BQT notification (400)');
+
+    const roleAdminRes = await callApi({
+      method: 'POST',
+      path: '/notifications',
+      token: admin.token,
+      body: { title: `P8 RoleAdmin ${RUN}`, content: 'Chỉ gửi vai trò ADMIN.', targetScope: 'ROLE', targetRole: 'ADMIN' },
+    });
+    const roleIdNotif = roleAdminRes.body?.data?.id;
     if (roleIdNotif) tracker.trackNotification(roleIdNotif);
 
     // Direct DB unresolved legacy row (fail-closed)
@@ -241,13 +249,13 @@ export async function runPrompt08IntegrationTests(
       const r = await callApi({ method: 'GET', path: '/notifications?limit=50', token });
       return new Set<number>((r.body?.data || []).map((n: any) => n.id));
     };
-    const [techIds, recIds, secIds, accIds, opsIds, bqtIds, resAIds, resBIds] = await Promise.all([
+    const [techIds, recIds, secIds, accIds, opsIds, admin2Ids, resAIds, resBIds] = await Promise.all([
       getIds(tech.token),
       getIds(rec.token),
       getIds(sec.token),
       getIds(acc.token),
       getIds(ops.token),
-      getIds(bqt.token),
+      getIds(admin2.token),
       getIds(resA.token),
       getIds(resB.token),
     ]);
@@ -257,15 +265,15 @@ export async function runPrompt08IntegrationTests(
       'P8-AUD-2: DEPARTMENT:TECHNICAL strictly isolated from RECEPTION/SECURITY/ACCOUNTING/RESIDENT'
     );
     assert(
-      accIds.has(multiId) && opsIds.has(multiId) && bqtIds.has(multiId) && !resAIds.has(multiId) && !secIds.has(multiId) && !techIds.has(multiId),
-      'P8-AUD-3: MULTI internal contracts reaches ADMIN/BQT/ACCOUNTING/OPERATIONS only'
+      accIds.has(multiId) && opsIds.has(multiId) && admin2Ids.has(multiId) && !resAIds.has(multiId) && !secIds.has(multiId) && !techIds.has(multiId),
+      'P8-AUD-3: MULTI internal contracts reaches ADMIN/ACCOUNTING/OPERATIONS only'
     );
     assert(
-      resAIds.has(roomAId) && resAIds.has(userIdNotif) && !resBIds.has(roomAId) && !resBIds.has(userIdNotif) && bqtIds.has(roleIdNotif) && !resAIds.has(roleIdNotif),
+      resAIds.has(roomAId) && resAIds.has(userIdNotif) && !resBIds.has(roomAId) && !resBIds.has(userIdNotif) && admin2Ids.has(roleIdNotif) && !resAIds.has(roleIdNotif),
       'P8-AUD-4: ROOM, USER & ROLE scopes strictly isolated'
     );
     assert(
-      !resAIds.has(legacyUnresolved.id) && !techIds.has(legacyUnresolved.id) && !bqtIds.has(legacyUnresolved.id),
+      !resAIds.has(legacyUnresolved.id) && !techIds.has(legacyUnresolved.id) && !admin2Ids.has(legacyUnresolved.id),
       'P8-AUD-5: UNRESOLVED_LEGACY fails closed in inbox for every role'
     );
 

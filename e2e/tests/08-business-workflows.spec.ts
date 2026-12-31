@@ -132,10 +132,10 @@ test.describe('E2E-08: Phase 4 Real Business Workflows (Meters, InvoiceAdjustmen
     await expect(page.locator('body')).toContainText('Chưa có lịch sử ghi chỉ số');
   });
 
-  test('BQT InvoiceAdjustment (DEBIT/CREDIT) & PaymentReversal with Maker-Checker, RBAC & AuditLog', async ({ page, request }) => {
+  test('ADMIN InvoiceAdjustment (DEBIT/CREDIT) & PaymentReversal with Maker-Checker, RBAC & AuditLog', async ({ page, request }) => {
     const adminTok = (await loginViaApi(request, 'e2e_admin')).token;
     const accTok = (await loginViaApi(request, 'e2e_accounting')).token;
-    const bqtTok = (await loginViaApi(request, 'e2e_bqt')).token;
+    const admin2Tok = (await loginViaApi(request, 'e2e_admin2')).token;
     const resTok = (await loginViaApi(request, 'e2e_resident')).token;
 
     // Create a unique billing period inside a realistic year for isolated invoice test if curr month already exists
@@ -182,10 +182,10 @@ test.describe('E2E-08: Phase 4 Real Business Workflows (Meters, InvoiceAdjustmen
     // Maker-Checker & RBAC enforcement
     expect((await apiCall(request, 'POST', `/api/invoices/${invoiceId}/adjustments/${debitId}/approve`, accTok, {})).status).toBe(403);
     expect((await apiCall(request, 'POST', `/api/invoices/${invoiceId}/adjustments/${debitId}/approve`, resTok, {})).status).toBe(403);
-    expect((await apiCall(request, 'POST', `/api/invoices/${invoiceId}/adjustments/${debitId}/approve`, adminTok, {})).status).toBe(403);
+    expect((await apiCall(request, 'POST', `/api/bqt/approvals/expenses/1/approve`, admin2Tok, {})).status).toBe(410);
 
-    // UI: BQT approves DEBIT via ConfirmDialog & rejects CREDIT via ActionPromptModal
-    await hydrateUiSession(page, request, 'e2e_bqt', '/bqt');
+    // UI: Independent ADMIN approves DEBIT via ConfirmDialog & rejects CREDIT via ActionPromptModal on /finance
+    await hydrateUiSession(page, request, 'e2e_admin2', '/finance');
     await page.getByRole('tab', { name: /Điều chỉnh hóa đơn/i }).click();
     await expect(page.locator('table')).toContainText('E2E dieu chinh tang phu phi bao tri dac biet');
     await expect(page.locator('table')).toContainText('E2E dieu chinh giam ho tro cu dan');
@@ -201,10 +201,13 @@ test.describe('E2E-08: Phase 4 Real Business Workflows (Meters, InvoiceAdjustmen
     await page.getByRole('dialog').getByRole('button', { name: 'Xác nhận từ chối' }).click();
     await expect(page.locator('body')).toContainText(`Đã từ chối điều chỉnh hóa đơn #${creditId}`);
 
-    // Verify Decision History tab shows both POSTED and REJECTED + rejection reason
-    await page.getByRole('tab', { name: /Lịch sử quyết định/i }).click();
-    await expect(page.locator('table')).toContainText('E2E tu choi vi thieu bien ban xac nhan');
-    await expect(page.locator('table')).toContainText('E2E dieu chinh tang phu phi bao tri dac biet');
+    // Verify decision states & rejection reason persisted via API
+    const adjListRes = await apiCall(request, 'GET', `/api/invoices/${invoiceId}/adjustments`, admin2Tok);
+    expect(adjListRes.status).toBe(200);
+    const adjJson = JSON.stringify(adjListRes.body);
+    expect(adjJson).toContain('POSTED');
+    expect(adjJson).toContain('REJECTED');
+    expect(adjJson).toContain('E2E tu choi vi thieu bien ban xac nhan');
 
     // Verify PaymentReversal workflow on a partial payment (total is now 8,000,000 VND)
     const payRes = await apiCall(request, 'PUT', `/api/invoices/${invoiceId}/status`, accTok, {
@@ -235,13 +238,13 @@ test.describe('E2E-08: Phase 4 Real Business Workflows (Meters, InvoiceAdjustmen
     expect((await apiCall(request, 'POST', `/api/invoices/${invoiceId}/payments/${paymentId}/reversals/${rev1Id}/approve`, accTok, {})).status).toBe(403);
     expect((await apiCall(request, 'POST', `/api/invoices/${invoiceId}/payments/${paymentId}/reversals/${rev1Id}/approve`, resTok, {})).status).toBe(403);
 
-    // BQT approves rev1 and rejects rev2
-    const rev1App = await apiCall(request, 'POST', `/api/invoices/${invoiceId}/payments/${paymentId}/reversals/${rev1Id}/approve`, bqtTok, {});
+    // Independent ADMIN approves rev1 and rejects rev2
+    const rev1App = await apiCall(request, 'POST', `/api/invoices/${invoiceId}/payments/${paymentId}/reversals/${rev1Id}/approve`, admin2Tok, {});
     expect(rev1App.status).toBe(200);
     expect(Number(rev1App.body?.data?.invoice?.paidAmount)).toBe(1000000);
     expect(rev1App.body?.data?.invoice?.status).toBe('PARTIALLY_PAID');
 
-    const rev2Rej = await apiCall(request, 'POST', `/api/invoices/${invoiceId}/payments/${paymentId}/reversals/${rev2Id}/reject`, bqtTok, {
+    const rev2Rej = await apiCall(request, 'POST', `/api/invoices/${invoiceId}/payments/${paymentId}/reversals/${rev2Id}/reject`, admin2Tok, {
       reason: 'E2E giao dich goc hop le khong dao',
     });
     expect(rev2Rej.status).toBe(200);
@@ -259,13 +262,13 @@ test.describe('E2E-08: Phase 4 Real Business Workflows (Meters, InvoiceAdjustmen
 
   test('Async ReportExportJob worker COMPLETED/FAILED states & cross-user download authorization', async ({ page, request }) => {
     const adminTok = (await loginViaApi(request, 'e2e_admin')).token;
-    const bqtTok = (await loginViaApi(request, 'e2e_bqt')).token;
+    const admin2Tok = (await loginViaApi(request, 'e2e_admin2')).token;
     const accSession = await loginViaApi(request, 'e2e_accounting');
     const accTok = accSession.token;
     const resTok = (await loginViaApi(request, 'e2e_resident')).token;
 
-    // 1. BQT creates async export job -> worker processes to COMPLETED
-    const asyncJobRes = await apiCall(request, 'POST', '/api/reports/export', bqtTok, {
+    // 1. ADMIN2 creates async export job -> worker processes to COMPLETED
+    const asyncJobRes = await apiCall(request, 'POST', '/api/reports/export', admin2Tok, {
       reportType: 'financial',
       format: 'xlsx',
       mode: 'async',
@@ -278,23 +281,23 @@ test.describe('E2E-08: Phase 4 Real Business Workflows (Meters, InvoiceAdjustmen
 
     runExportWorker();
 
-    const completedJobDetail = await apiCall(request, 'GET', `/api/reports/export/jobs/${completedJobCode}`, bqtTok);
+    const completedJobDetail = await apiCall(request, 'GET', `/api/reports/export/jobs/${completedJobCode}`, admin2Tok);
     expect(completedJobDetail.status).toBe(200);
     expect(completedJobDetail.body?.data?.status).toBe('COMPLETED');
 
     // Cross-user download authorization checks
-    const bqtDl = await request.get(`${process.env.E2E_API_URL || 'http://127.0.0.1:5055'}/api/reports/export/jobs/${completedJobCode}/download`, {
-      headers: { Authorization: `Bearer ${bqtTok}` },
+    const adm2Dl = await request.get(`${process.env.E2E_API_URL || 'http://127.0.0.1:5055'}/api/reports/export/jobs/${completedJobCode}/download`, {
+      headers: { Authorization: `Bearer ${admin2Tok}` },
     });
-    expect(bqtDl.status()).toBe(200);
-    expect((await bqtDl.body()).byteLength).toBeGreaterThan(0);
+    expect(adm2Dl.status()).toBe(200);
+    expect((await adm2Dl.body()).byteLength).toBeGreaterThan(0);
 
     expect((await apiCall(request, 'GET', `/api/reports/export/jobs/${completedJobCode}`, accTok)).status).toBe(403);
     expect((await apiCall(request, 'GET', `/api/reports/export/jobs/${completedJobCode}/download`, accTok)).status).toBe(403);
     expect((await apiCall(request, 'GET', `/api/reports/export/jobs/${completedJobCode}/download`, resTok)).status).toBe(403);
 
     // UI check for COMPLETED job
-    await hydrateUiSession(page, request, 'e2e_bqt', '/reports');
+    await hydrateUiSession(page, request, 'e2e_admin2', '/reports');
     await expect(page.locator('body')).toContainText(completedJobCode);
     await expect(page.locator('tr', { hasText: completedJobCode })).toContainText(/Hoàn tất|Hoàn thành|COMPLETED/i);
 

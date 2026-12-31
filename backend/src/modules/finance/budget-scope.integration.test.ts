@@ -163,8 +163,21 @@ export async function runOnePassHardeningIntegrationTests(
     };
 
     const admin = await mkUser('adm', Role.ADMIN);
-    const bqt1 = await mkUser('bqt1', Role.BQT);
-    const bqt2 = await mkUser('bqt2', Role.BQT);
+    const adminNoFin = await mkUser('adm_nf', Role.ADMIN);
+    const bqt1 = await mkUser('adm1', Role.ADMIN);
+    const bqt2 = await mkUser('adm2', Role.ADMIN);
+    const finApprovePerm = await prisma.permission.findUnique({ where: { key: 'finance.approve' } });
+    if (finApprovePerm) {
+      await prisma.userPermissionOverride.create({
+        data: {
+          userId: adminNoFin.id,
+          permissionId: finApprovePerm.id,
+          effect: 'REVOKE',
+          reason: 'G6/R1 test missing finance.approve',
+          grantedById: admin.id,
+        },
+      });
+    }
     const acct = await mkUser('acc', Role.STAFF, StaffDepartment.ACCOUNTING);
     const ops = await mkUser('ops', Role.STAFF, StaffDepartment.OPERATIONS);
     const tech1 = await mkUser('tech1', Role.STAFF, StaffDepartment.TECHNICAL);
@@ -175,6 +188,7 @@ export async function runOnePassHardeningIntegrationTests(
 
     const secret = getJwtSecret();
     const adminTok = await createTestSessionToken(prisma, admin, secret);
+    const adminNoFinTok = await createTestSessionToken(prisma, adminNoFin, secret);
     const bqt1Tok = await createTestSessionToken(prisma, bqt1, secret);
     const bqt2Tok = await createTestSessionToken(prisma, bqt2, secret);
     const acctTok = await createTestSessionToken(prisma, acct, secret);
@@ -563,21 +577,21 @@ export async function runOnePassHardeningIntegrationTests(
       `noConfirm=${disableNoConfirm.status} ok=${disableWithConfirm.status} after=${JSON.stringify(afterDisable)}`
     );
 
-    // Group 6: Unbudgeted expense policy (default fail-closed, opt-in override, exempt category, Finance & BQT parity)
+    // Group 6: Unbudgeted expense policy (default fail-closed, opt-in override, exempt category, and /api/bqt tombstone 410)
     // First confirm explicit allowUnbudgetedExpenses=false blocks even WITH allowUnbudgeted=true & budgets.approve
     const unbudExp = await mkExpense({ suffix: 'G6UB', period: '2033-04', category: `NO_BUD_${RUN}`, amount: '500000.00', status: ExpenseVoucherStatus.PENDING_APPROVAL });
     const ubBlkFalse = await callApi('POST', `/finance/expenses/${unbudExp.id}/approve`, bqt1Tok, {
       allowUnbudgeted: true,
       unbudgetedReason: 'Should stay blocked when false',
     });
-    const ubBqtBlkFalse = await callApi('POST', `/bqt/approvals/expenses/${unbudExp.id}/approve`, bqt1Tok, {
+    const ubBqtTombstone = await callApi('POST', `/bqt/approvals/expenses/${unbudExp.id}/approve`, bqt1Tok, {
       allowUnbudgeted: true,
-      unbudgetedReason: 'Should stay blocked on BQT too',
+      unbudgetedReason: 'BQT endpoint is tombstoned',
     });
     assert(
-      ubBlkFalse.status === 409 && ubBqtBlkFalse.status === 409,
-      'G6-2A: allowUnbudgetedExpenses=false blocks BOTH Finance & BQT approve (409) even with allowUnbudgeted=true',
-      `fin=${ubBlkFalse.status} bqt=${ubBqtBlkFalse.status}`
+      ubBlkFalse.status === 409 && ubBqtTombstone.status === 410,
+      'G6-2A: allowUnbudgetedExpenses=false blocks Finance approve (409) and /bqt endpoint returns 410 Gone',
+      `fin=${ubBlkFalse.status} bqt=${ubBqtTombstone.status}`
     );
 
     // Clear allowUnbudgetedExpenses via direct DB so default (missing key) is tested fail-closed
@@ -598,15 +612,10 @@ export async function runOnePassHardeningIntegrationTests(
       allowUnbudgeted: true,
       unbudgetedReason: 'Must fail closed when unset',
     });
-    const ubDefaultBqt = await callApi('POST', `/bqt/approvals/expenses/${unbudExp.id}/approve`, bqt1Tok, {
-      allowOverBudget: true,
-      allowUnbudgeted: true,
-      unbudgetedReason: 'Must fail closed when unset',
-    });
     assert(
-      ubDefaultFin.status === 409 && ubDefaultBqt.status === 409,
-      'G6-2B: Default missing allowUnbudgetedExpenses fails closed (409) on BOTH Finance & BQT',
-      `fin=${ubDefaultFin.status} bqt=${ubDefaultBqt.status}`
+      ubDefaultFin.status === 409,
+      'G6-2B: Default missing allowUnbudgetedExpenses fails closed (409) on Finance approve',
+      `fin=${ubDefaultFin.status}`
     );
 
     // Enable opt-in allowUnbudgetedExpenses=true (and confirm requireApprovedBudgetCategories overrides it)
@@ -655,23 +664,23 @@ export async function runOnePassHardeningIntegrationTests(
       `req=${reqBudRes.status} ob=${ubOnlyOverBudget.status} noR=${ubNoReason.status} ok=${ubOk.status} sev=${ubLog?.severity} state=${ubLogAfter.budgetState}`
     );
 
-    // Also verify opt-in override on BQT endpoint AND missing budgets.approve => 403
+    // Also verify opt-in override enforces budgets.approve => 403 on PENDING_ADMIN_APPROVAL
     const bqtNoBudPerm = await prisma.permission.findUnique({ where: { key: 'budgets.approve' } });
     let tempRevokeId: number | null = null;
     if (bqtNoBudPerm) {
       const ov = await prisma.userPermissionOverride.create({
-        data: { userId: bqt2.id, permissionId: bqtNoBudPerm.id, effect: 'REVOKE', reason: 'G6 BQT no budgets.approve test', grantedById: admin.id },
+        data: { userId: bqt2.id, permissionId: bqtNoBudPerm.id, effect: 'REVOKE', reason: 'G6 ADMIN no budgets.approve test', grantedById: admin.id },
       });
       tempRevokeId = ov.id;
     }
-    const ubBqtExp = await mkExpense({ suffix: 'G6BQ', period: '2033-04', category: `NO_BUD_BQT_${RUN}`, amount: '500000.00', status: ExpenseVoucherStatus.PENDING_BQT_APPROVAL });
-    const ubBqtNoPerm = await callApi('POST', `/bqt/approvals/expenses/${ubBqtExp.id}/approve`, bqt2Tok, {
+    const ubBqtExp = await mkExpense({ suffix: 'G6BQ', period: '2033-04', category: `NO_BUD_BQT_${RUN}`, amount: '500000.00', status: ExpenseVoucherStatus.PENDING_ADMIN_APPROVAL });
+    const ubBqtNoPerm = await callApi('POST', `/finance/expenses/${ubBqtExp.id}/approve`, bqt2Tok, {
       allowUnbudgeted: true,
       unbudgetedReason: 'Missing budgets.approve must 403',
     });
-    const ubBqtOk = await callApi('POST', `/bqt/approvals/expenses/${ubBqtExp.id}/approve`, bqt1Tok, {
+    const ubBqtOk = await callApi('POST', `/finance/expenses/${ubBqtExp.id}/approve`, bqt1Tok, {
       allowUnbudgeted: true,
-      unbudgetedReason: 'BQT opt-in unbudgeted override valid',
+      unbudgetedReason: 'ADMIN opt-in unbudgeted override valid',
     });
     if (tempRevokeId) await prisma.userPermissionOverride.delete({ where: { id: tempRevokeId } }).catch(() => {});
 
@@ -687,8 +696,8 @@ export async function runOnePassHardeningIntegrationTests(
         ubBqtOk.status === 200 &&
         exemptOk.status === 200 &&
         exemptAfter.budgetState === 'EXEMPT_BY_POLICY',
-      'G6-2D: BQT enforces budgets.approve (403 -> 200) and unbudgetedAllowedCategories approves cleanly with EXEMPT_BY_POLICY audit',
-      `bqt403=${ubBqtNoPerm.status} bqt200=${ubBqtOk.status} exempt=${exemptOk.status} state=${exemptAfter.budgetState}`
+      'G6-2D: Finance approve enforces budgets.approve (403 -> 200) and unbudgetedAllowedCategories approves cleanly with EXEMPT_BY_POLICY audit',
+      `adm403=${ubBqtNoPerm.status} adm200=${ubBqtOk.status} exempt=${exemptOk.status} state=${exemptAfter.budgetState}`
     );
 
     // ------------------------------------------------------------------
@@ -710,22 +719,22 @@ export async function runOnePassHardeningIntegrationTests(
     });
     const lzExp = await mkExpense({ suffix: 'LZ0', period: '2033-04', category: exemptCat, amount: '1000.00', status: ExpenseVoucherStatus.DRAFT });
     const lzSub = await callApi('POST', `/finance/expenses/${lzExp.id}/submit`, acctTok, {});
-    const lzAdminBlk = await callApi('POST', `/finance/expenses/${lzExp.id}/approve`, adminTok, {
+    const lzAdminBlk = await callApi('POST', `/finance/expenses/${lzExp.id}/approve`, adminNoFinTok, {
       allowUnbudgeted: true,
-      unbudgetedReason: 'Admin lacks finance.approve on legacy 0',
+      unbudgetedReason: 'Caller lacks finance.approve on legacy 0',
     });
     const lzBqtOk = await callApi('POST', `/finance/expenses/${lzExp.id}/approve`, bqt1Tok, {
       allowUnbudgeted: true,
-      unbudgetedReason: 'BQT approves legacy 0 expense cleanly',
+      unbudgetedReason: 'Independent ADMIN approves legacy 0 expense cleanly',
     });
     assert(
       zeroThreshReject.status === 400 &&
         lzSub.status === 200 &&
-        lzSub.body?.data?.status === ExpenseVoucherStatus.PENDING_BQT_APPROVAL &&
+        lzSub.body?.data?.status === ExpenseVoucherStatus.PENDING_ADMIN_APPROVAL &&
         lzAdminBlk.status === 403 &&
         lzBqtOk.status === 200,
-      'R1-1: Threshold=0 rejected on PUT (400); legacy DB 0 enforces BQT on BOTH submit & approve',
-      `put0=${zeroThreshReject.status} sub=${lzSub.status}/${lzSub.body?.data?.status} adm=${lzAdminBlk.status} bqt=${lzBqtOk.status}`
+      'R1-1: Threshold=0 rejected on PUT (400); legacy DB 0 enforces PENDING_ADMIN_APPROVAL & finance.approve on BOTH submit & approve',
+      `put0=${zeroThreshReject.status} sub=${lzSub.status}/${lzSub.body?.data?.status} noFin=${lzAdminBlk.status} adm=${lzBqtOk.status}`
     );
 
     // Restore high threshold & test America/Los_Angeles defaultDateForPeriod on real PG

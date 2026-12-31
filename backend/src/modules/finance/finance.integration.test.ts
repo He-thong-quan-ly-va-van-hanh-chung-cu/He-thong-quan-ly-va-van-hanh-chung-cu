@@ -159,7 +159,20 @@ export async function runFinanceIntegrationTests(
     };
 
     const admin = await mkUser('adm', Role.ADMIN, null, null);
-    const bqt = await mkUser('bqt', Role.BQT, null, null);
+    const admin2 = await mkUser('adm2', Role.ADMIN, null, null);
+    const adminNoFinApprove = await mkUser('adm_nofin', Role.ADMIN, null, null);
+    const finApprovePerm = await prisma.permission.findUnique({ where: { key: 'finance.approve' } });
+    if (finApprovePerm) {
+      await prisma.userPermissionOverride.create({
+        data: {
+          userId: adminNoFinApprove.user.id,
+          permissionId: finApprovePerm.id,
+          effect: 'REVOKE',
+          reason: 'Test threshold check without finance.approve',
+          grantedById: admin.user.id,
+        },
+      });
+    }
     const acct = await mkUser('acc', Role.STAFF, StaffDepartment.ACCOUNTING, null);
     const acct2 = await mkUser('acc2', Role.STAFF, StaffDepartment.ACCOUNTING, null);
     const recep = await mkUser('rec', Role.STAFF, StaffDepartment.RECEPTION, null);
@@ -419,10 +432,10 @@ export async function runFinanceIntegrationTests(
     tracker.trackInvoice(bigInvId);
     await callApi({ method: 'POST', path: `/invoices/${bigInvId}/submit`, token: acct.token });
 
-    const adminBigApprove = await callApi({ method: 'POST', path: `/invoices/${bigInvId}/approve`, token: admin.token });
+    const adminBigApprove = await callApi({ method: 'POST', path: `/invoices/${bigInvId}/approve`, token: adminNoFinApprove.token });
     assert(
       adminBigApprove.statusCode === 403,
-      'INV-W3: ADMIN blocked from approving invoice > invoiceBqtAbove (12M > 10M)',
+      'INV-W3: Caller without finance.approve blocked from approving invoice > invoiceBqtAbove (12M > 10M)',
       `status=${adminBigApprove.statusCode} msg=${adminBigApprove.body?.message}`
     );
 
@@ -715,8 +728,8 @@ export async function runFinanceIntegrationTests(
     const budId = budRes.body?.data?.id;
     createdIds.budgets.push(budId);
     await callApi({ method: 'POST', path: `/finance/budgets/${budId}/submit`, token: acct.token });
-    const budApp = await callApi({ method: 'POST', path: `/finance/budgets/${budId}/approve`, token: bqt.token });
-    assert(budApp.statusCode === 200 && budApp.body?.data?.status === 'APPROVED', 'BUD-1: Budget approved by BQT');
+    const budApp = await callApi({ method: 'POST', path: `/finance/budgets/${budId}/approve`, token: admin2.token });
+    assert(budApp.statusCode === 200 && budApp.body?.data?.status === 'APPROVED', 'BUD-1: Budget approved by independent ADMIN');
 
     const expRes = await callApi({
       method: 'POST',
@@ -728,11 +741,11 @@ export async function runFinanceIntegrationTests(
     createdIds.expenses.push(expId);
     await callApi({ method: 'POST', path: `/finance/expenses/${expId}/submit`, token: acct.token });
 
-    const expAdminBlocked = await callApi({ method: 'POST', path: `/finance/expenses/${expId}/approve`, token: admin.token });
-    assert(expAdminBlocked.statusCode === 403, 'EXP-1: Expense > expenseAdminMax blocked for ADMIN without finance.approve (403)');
+    const expNoFinBlocked = await callApi({ method: 'POST', path: `/finance/expenses/${expId}/approve`, token: adminNoFinApprove.token });
+    assert(expNoFinBlocked.statusCode === 403, 'EXP-1: Expense > expenseAdminMax blocked for caller without finance.approve (403)');
 
-    const expBqtOk = await callApi({ method: 'POST', path: `/finance/expenses/${expId}/approve`, token: bqt.token });
-    assert(expBqtOk.statusCode === 200 && expBqtOk.body?.data?.status === 'APPROVED', 'EXP-2: Expense approved by BQT with finance.approve');
+    const expAdminOk = await callApi({ method: 'POST', path: `/finance/expenses/${expId}/approve`, token: admin2.token });
+    assert(expAdminOk.statusCode === 200 && expAdminOk.body?.data?.status === 'APPROVED', 'EXP-2: Expense approved by independent ADMIN with finance.approve');
 
     const expPay = await callApi({
       method: 'POST',
@@ -810,7 +823,7 @@ export async function runFinanceIntegrationTests(
       'DEBT-2: Admin with residents.view_contact receives resident phone'
     );
 
-    const sumRes = await callApi({ method: 'GET', path: '/finance/summary?period=2029-01', token: bqt.token });
+    const sumRes = await callApi({ method: 'GET', path: '/finance/summary?period=2029-01', token: admin2.token });
     assert(sumRes.statusCode === 200 && Number(sumRes.body?.data?.totalReceivable) > 0, 'SUM-1: GET /finance/summary returns KPIs');
   } finally {
     server.close();

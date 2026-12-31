@@ -172,14 +172,14 @@ export async function runBatch1FinancialHardeningIntegrationTests(
     };
 
     const makerDb = await mkUser('maker', Role.STAFF, StaffDepartment.ACCOUNTING);
-    const bqt1Db = await mkUser('bqt1', Role.BQT, null);
-    const bqt2Db = await mkUser('bqt2', Role.BQT, null);
+    const bqt1Db = await mkUser('adm1', Role.ADMIN, null);
+    const bqt2Db = await mkUser('adm2', Role.ADMIN, null);
     const adminDb = await mkUser('admin', Role.ADMIN, null);
-    const revokedDb = await mkUser('revoked', Role.BQT, null);
+    const revokedDb = await mkUser('revoked', Role.ADMIN, null);
 
     const bqt1 = {
       id: bqt1Db.id,
-      role: Role.BQT,
+      role: Role.ADMIN,
       department: null,
       username: bqt1Db.username,
       fullName: bqt1Db.fullName,
@@ -1032,7 +1032,7 @@ export async function runBatch1FinancialHardeningIntegrationTests(
       const finFilters = validateReportFilters({ period: invPeriod, roomId: String(room.id) }, undefined, { reportType: 'financial' }).data;
       const revokedUser = {
         id: revokedDb.id,
-        role: Role.BQT,
+        role: Role.ADMIN,
         department: null,
         username: revokedDb.username,
         fullName: revokedDb.fullName,

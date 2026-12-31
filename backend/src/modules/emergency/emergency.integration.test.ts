@@ -177,7 +177,6 @@ export async function runEmergencyIntegrationTests(
   const tech = await makeUser('tech', Role.STAFF, StaffDepartment.TECHNICAL);
   const sec = await makeUser('sec', Role.STAFF, StaffDepartment.SECURITY);
   const acc = await makeUser('acc', Role.STAFF, StaffDepartment.ACCOUNTING);
-  const bqt = await makeUser('bqt', Role.BQT);
   const resA = await makeUser('resA', Role.RESIDENT, null, roomA.id);
   const resA2 = await makeUser('resA2', Role.RESIDENT, null, roomA.id);
   const resB = await makeUser('resB', Role.RESIDENT, null, roomB.id);
@@ -465,14 +464,14 @@ export async function runEmergencyIntegrationTests(
   });
   assert(goodResolve.statusCode === 200 && goodResolve.body?.data?.status === EmergencyAlertStatus.FALSE_ALARM, 'EMR-INT-07: Đóng FALSE_ALARM có lý do thành công');
 
-  // BQT cannot resolve emergency
-  const bqtResolve = await callApi({
+  // ACCOUNTING lacks emergency.resolve -> 403
+  const accResolve = await callApi({
     method: 'PATCH',
     url: `/api/emergency-alerts/${sosId}/resolve`,
-    token: bqt.token,
+    token: acc.token,
     body: { status: EmergencyAlertStatus.RESOLVED },
   });
-  assert(bqtResolve.statusCode === 403, 'EMR-INT-08: BQT bị chặn 403 xử lý cảnh báo khẩn cấp');
+  assert(accResolve.statusCode === 403, 'EMR-INT-08: ACCOUNTING bị chặn 403 xử lý cảnh báo khẩn cấp');
 
   // FIRE_ALARM visible to TECHNICAL (without phone PII)
   const fire = await callApi({

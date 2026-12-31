@@ -76,13 +76,13 @@ test('DEPARTMENT:TECHNICAL reaches ONLY TECHNICAL (never RECEPTION/SECURITY/ACCO
   expect(!getSocketRoomsForPrincipal(rec).includes('dept:TECHNICAL'), 'RECEPTION must not join dept:TECHNICAL');
 });
 
-test('MULTI internal contracts reaches ONLY ADMIN/BQT/ACCOUNTING/OPERATIONS', () => {
+test('MULTI internal contracts reaches ONLY ADMIN/ACCOUNTING/OPERATIONS (no BQT)', () => {
   const notif = {
     targetScope: NotificationTargetScope.MULTI,
     audiences: INTERNAL_CONTRACTS_AUDIENCES,
   };
   expect(canPrincipalReceiveNotification(admin, notif), 'ADMIN must receive');
-  expect(canPrincipalReceiveNotification(bqt, notif), 'BQT must receive');
+  expect(!canPrincipalReceiveNotification(bqt, notif), 'decommissioned BQT must NOT receive');
   expect(canPrincipalReceiveNotification(acc, notif), 'ACCOUNTING must receive');
   expect(canPrincipalReceiveNotification(ops, notif), 'OPERATIONS must receive');
   expect(!canPrincipalReceiveNotification(tech, notif), 'TECHNICAL must NOT receive');

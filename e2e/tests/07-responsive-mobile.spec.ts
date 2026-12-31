@@ -42,17 +42,17 @@ test.describe('E2E-07: Responsive Layout & Zero Horizontal Overflow (6 Viewports
     }
   });
 
-  test('Staff/BQT Reports & Dashboard render cleanly on desktop and tablet', async ({ page }) => {
-    await loginViaUi(page, 'e2e_bqt');
+  test('ADMIN Finance & Reports render cleanly on desktop and tablet', async ({ page }) => {
+    await loginViaUi(page, 'e2e_admin');
     for (const vp of [
       { name: '768x1024', width: 768, height: 1024 },
       { name: '1366x768', width: 1366, height: 768 },
       { name: '1440x900', width: 1440, height: 900 },
     ]) {
       await page.setViewportSize({ width: vp.width, height: vp.height });
-      await page.goto('/bqt');
+      await page.goto('/finance');
       await expect(page.locator('body')).toBeVisible();
-      await assertNoHorizontalOverflow(page, `/bqt @ ${vp.name}`);
+      await assertNoHorizontalOverflow(page, `/finance @ ${vp.name}`);
 
       await page.goto('/reports');
       await expect(page.locator('body')).toBeVisible();

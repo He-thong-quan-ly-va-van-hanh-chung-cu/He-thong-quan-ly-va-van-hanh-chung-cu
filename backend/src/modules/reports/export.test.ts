@@ -129,7 +129,7 @@ async function run() {
   assert(sheet1.includes('<v>12345.67</v>') && sheet1.includes('<v>-200.00</v>'), 'XLSX writes trusted numeric values');
 
   // 4. Export permissions matrix
-  assert(hasExportPermission({ id: 1, role: Role.BQT, permissions: ['reports.financial.view', 'reports.financial.export'] } as any, 'financial'), 'BQT can export financial');
+  assert(hasExportPermission({ id: 1, role: Role.ADMIN, permissions: ['reports.financial.view', 'reports.financial.export'] } as any, 'financial'), 'ADMIN can export financial');
   assert(!hasExportPermission({ id: 2, role: Role.RESIDENT, permissions: ['reports.financial.view', 'reports.financial.export'] } as any, 'financial'), 'RESIDENT ALWAYS denied export');
   assert(!hasExportPermission({ id: 3, role: Role.STAFF, permissions: ['reports.financial.view'] } as any, 'financial'), 'view-only denied export without .export perm');
 
@@ -155,8 +155,8 @@ async function run() {
       reportType: 'financial',
       format: 'csv',
       filters: validateReportFilters({ period: '2026-12' }).data,
-      user: { id: 10, role: Role.BQT, permissions: ['reports.financial.view', 'reports.financial.export'] } as any,
-      auditCtx: { actorUserId: 10, actorRole: Role.BQT, requestId: 'req-exp-1' },
+      user: { id: 10, role: Role.ADMIN, permissions: ['reports.financial.view', 'reports.financial.export'] } as any,
+      auditCtx: { actorUserId: 10, actorRole: Role.ADMIN, requestId: 'req-exp-1' },
       prismaClient: fakeFinPrisma,
     });
     assert(!out.isAsyncJob && out.contentType.includes('text/csv'), 'Sync CSV export returns buffer');
@@ -199,8 +199,8 @@ async function run() {
         reportType: 'financial',
         format: 'xlsx',
         filters: validateReportFilters({ period: '2026-12' }).data,
-        user: { id: 10, role: Role.BQT, permissions: ['reports.financial.view', 'reports.financial.export'] } as any,
-        auditCtx: { actorUserId: 10, actorRole: Role.BQT, requestId: 'req-async-1' },
+        user: { id: 10, role: Role.ADMIN, permissions: ['reports.financial.view', 'reports.financial.export'] } as any,
+        auditCtx: { actorUserId: 10, actorRole: Role.ADMIN, requestId: 'req-async-1' },
         prismaClient: mockAsyncPrisma,
         mode: 'async',
       });

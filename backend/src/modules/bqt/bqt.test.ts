@@ -35,11 +35,12 @@ async function run() {
 
   await test('BQT permissions exclude operational mutations & audit_logs.export', () => {
     const bqtPerms = new Set(DEFAULT_ROLE_PERMISSIONS[Role.BQT]);
-    expect(bqtPerms.has('finance.approve') && bqtPerms.has('expenses.approve'), 'BQT must have finance.approve + expenses.approve');
-    expect(bqtPerms.has('reports.financial.view') && bqtPerms.has('reports.financial.export'), 'BQT must have financial report perms');
-    expect(!bqtPerms.has('invoices.create') && !bqtPerms.has('invoices.update') && !bqtPerms.has('invoices.reconcile'), 'BQT cannot edit invoices/payments');
-    expect(!bqtPerms.has('users.create') && !bqtPerms.has('users.manage_permissions'), 'BQT cannot manage staff/RBAC');
-    expect(!bqtPerms.has('settings.manage_settings') && !bqtPerms.has('audit_logs.export'), 'BQT cannot change settings or export raw audit logs');
+    const adminPerms = new Set(DEFAULT_ROLE_PERMISSIONS[Role.ADMIN]);
+    expect(bqtPerms.size === 0, 'BQT must have zero active default permissions');
+    expect(adminPerms.has('finance.approve') && adminPerms.has('expenses.approve'), 'ADMIN must have finance.approve + expenses.approve');
+    expect(adminPerms.has('reports.financial.view') && adminPerms.has('reports.financial.export'), 'ADMIN must have financial report perms');
+    expect(!adminPerms.has('invoices.create') && !adminPerms.has('invoices.update') && !adminPerms.has('invoices.reconcile'), 'ADMIN cannot create/edit invoices');
+    expect(!adminPerms.has('expenses.create'), 'ADMIN cannot create expenses directly');
   });
 
   await test('sanitizeAuditEntryForBqt strips ipAddress, userAgent, beforeData & afterData', () => {
@@ -99,38 +100,60 @@ async function run() {
     return { db, row };
   };
 
-  await test('Above-threshold submit transitions to PENDING_BQT_APPROVAL using server threshold', async () => {
+  await test('Above-threshold submit transitions to PENDING_ADMIN_APPROVAL using server threshold', async () => {
     const { db, row } = makeMockDb('6000000.00', ExpenseVoucherStatus.DRAFT, 10);
     const out = await submitExpenseVoucher(50, { id: 10, role: Role.STAFF, permissions: ['expenses.create'] } as any, { actorUserId: 10 }, db);
-    expect(out.requiresBqtApproval && row.status === ExpenseVoucherStatus.PENDING_BQT_APPROVAL, 'must become PENDING_BQT_APPROVAL');
+    expect(out.requiresAdminApproval && row.status === ExpenseVoucherStatus.PENDING_ADMIN_APPROVAL, 'must become PENDING_ADMIN_APPROVAL');
+    expect(row.submittedById === 10, 'must record submittedById');
   });
 
   await test('Below-threshold submit stays PENDING_APPROVAL', async () => {
     const { db, row } = makeMockDb('4000000.00', ExpenseVoucherStatus.DRAFT, 10);
     const out = await submitExpenseVoucher(50, { id: 10, role: Role.STAFF, permissions: ['expenses.create'] } as any, { actorUserId: 10 }, db);
-    expect(!out.requiresBqtApproval && row.status === ExpenseVoucherStatus.PENDING_APPROVAL, 'must stay PENDING_APPROVAL');
+    expect(!out.requiresAdminApproval && row.status === ExpenseVoucherStatus.PENDING_APPROVAL, 'must stay PENDING_APPROVAL');
   });
 
-  await test('Maker cannot self-approve PENDING_BQT_APPROVAL (throws MAKER_CHECKER_VIOLATION)', async () => {
-    const { db } = makeMockDb('6000000.00', ExpenseVoucherStatus.PENDING_BQT_APPROVAL, 20);
+  await test('Maker cannot self-approve PENDING_ADMIN_APPROVAL (throws MAKER_CHECKER_VIOLATION)', async () => {
+    const { db } = makeMockDb('6000000.00', ExpenseVoucherStatus.PENDING_ADMIN_APPROVAL, 20);
     let caught = '';
     try {
-      await approveExpenseVoucher(50, { id: 20, role: Role.BQT, permissions: ['expenses.approve', 'finance.approve'] } as any, false, {}, db);
+      await approveExpenseVoucher(50, { id: 20, role: Role.ADMIN, permissions: ['expenses.approve', 'finance.approve'] } as any, false, {}, db);
     } catch (e: any) {
       caught = String(e?.message || '');
     }
     expect(caught.startsWith('MAKER_CHECKER_VIOLATION:'), `expected MAKER_CHECKER_VIOLATION, got ${caught}`);
   });
 
-  await test('ADMIN without finance.approve blocked from approving PENDING_BQT_APPROVAL', async () => {
-    const { db } = makeMockDb('6000000.00', ExpenseVoucherStatus.PENDING_BQT_APPROVAL, 10);
+  await test('Submitter cannot self-approve PENDING_ADMIN_APPROVAL even when different from creator', async () => {
+    const { db, row } = makeMockDb('6000000.00', ExpenseVoucherStatus.PENDING_ADMIN_APPROVAL, 10);
+    row.submittedById = 25;
     let caught = '';
     try {
-      await approveExpenseVoucher(50, { id: 99, role: Role.ADMIN, permissions: ['expenses.approve'] } as any, false, {}, db);
+      await approveExpenseVoucher(50, { id: 25, role: Role.ADMIN, permissions: ['expenses.approve', 'finance.approve'] } as any, false, {}, db);
+    } catch (e: any) {
+      caught = String(e?.message || '');
+    }
+    expect(caught.startsWith('MAKER_CHECKER_VIOLATION:'), `expected MAKER_CHECKER_VIOLATION, got ${caught}`);
+  });
+
+  await test('User without finance.approve blocked from approving PENDING_ADMIN_APPROVAL and legacy PENDING_BQT_APPROVAL', async () => {
+    const { db } = makeMockDb('6000000.00', ExpenseVoucherStatus.PENDING_ADMIN_APPROVAL, 10);
+    let caught = '';
+    try {
+      await approveExpenseVoucher(50, { id: 99, role: Role.STAFF, permissions: ['expenses.approve'] } as any, false, {}, db);
     } catch (e: any) {
       caught = String(e?.message || '');
     }
     expect(caught.startsWith('THRESHOLD_APPROVAL_REQUIRED:'), `expected THRESHOLD_APPROVAL_REQUIRED, got ${caught}`);
+
+    const legacy = makeMockDb('6000000.00', ExpenseVoucherStatus.PENDING_BQT_APPROVAL, 10);
+    let legacyCaught = '';
+    try {
+      await approveExpenseVoucher(50, { id: 99, role: Role.STAFF, permissions: ['expenses.approve'] } as any, false, {}, legacy.db);
+    } catch (e: any) {
+      legacyCaught = String(e?.message || '');
+    }
+    expect(legacyCaught.startsWith('THRESHOLD_APPROVAL_REQUIRED:'), `expected legacy THRESHOLD_APPROVAL_REQUIRED, got ${legacyCaught}`);
   });
 
   await test('Reject requires reason >= 3 chars', async () => {
@@ -305,7 +328,7 @@ async function run() {
     const resolved = await resolveServerExpenseBqtThreshold(db);
     expect(resolved !== null && resolved.eq(0), 'resolveServerExpenseBqtThreshold returns Decimal(0)');
     const sub = await submitExpenseVoucher(70, { id: 10, role: Role.STAFF, permissions: ['expenses.create'] } as any, { actorUserId: 10 }, db);
-    expect(sub.requiresBqtApproval && row.status === ExpenseVoucherStatus.PENDING_BQT_APPROVAL, '1 VND routes to PENDING_BQT_APPROVAL when threshold is 0');
+    expect(sub.requiresAdminApproval && row.status === ExpenseVoucherStatus.PENDING_ADMIN_APPROVAL, '1 VND routes to PENDING_ADMIN_APPROVAL when threshold is 0');
     let blocked = '';
     try {
       await approveExpenseVoucher(70, { id: 99, role: Role.ADMIN, permissions: ['expenses.approve'] } as any, false, {}, db);
