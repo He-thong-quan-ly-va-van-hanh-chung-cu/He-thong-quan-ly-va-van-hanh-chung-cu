@@ -50,8 +50,8 @@
 | | `AT-ACC-02` | Ghi nhận thanh toán (`VIETQR`, `BANK_TRANSFER`, `CASH`), chống trùng `transactionCode` | Không thể tự duyệt `PaymentReversal` / `ExpenseVoucher` do mình lập |
 | | `AT-ACC-03` | Lập báo cáo doanh thu, công nợ aging, ngân sách vs thực tế; xuất CSV | Bị 403 khi tạo/sửa dữ liệu sau khi kỳ kế toán đã `CLOSED` |
 | **`OPERATIONS`** | `AT-OPS-01` | Tạo/thực hiện checklist vệ sinh, xếp ca trực, quản lý nhà cung cấp & hợp đồng | Bị 403 khi thu tiền, sửa biểu phí, xóa `AuditLog`, quản lý phân quyền |
-| **`BQT`** | `AT-BQT-01` | Xem báo cáo tài chính, ngân sách, SLA, hợp đồng, cảnh báo khẩn, AuditLog tóm tắt | Bị 403 khi sửa hóa đơn, sửa Ticket, tạo nhân sự, thay đổi cấu hình |
-| | `AT-BQT-02` | Phê duyệt phiếu chi vượt ngưỡng khi `requireBqtApprovalThreshold` được bật | Bị 403 nếu ngưỡng chưa kích hoạt hoặc khoản dưới hạn mức BQT |
+| **`BQT`** *(Đã ngừng — `ACTOR-3ACTOR-01`)* | `AT-BQT-01` | Lưu trữ lịch sử `User` (`isActive = false`) & `AuditLog` (`actorRole = 'BQT'`); chứng từ cũ `PENDING_BQT_APPROVAL` do `ADMIN` độc lập (`finance.approve`) duyệt | Login/session bị `403 ROLE_DECOMMISSIONED`; tạo mới/override/reactivate bị `400`; `/api/bqt/*` trả `410 BQT_DECOMMISSIONED` |
+| **`ADMIN` (Finance)** | `AT-FIN-ADM` | `ADMIN` độc lập có `finance.approve` phê duyệt phiếu chi `PENDING_ADMIN_APPROVAL`, điều chỉnh hóa đơn và đảo giao dịch qua `/finance` | Bị `403` khi là Maker (`createdById`) hoặc Submitter (`submittedById`) hoặc bị `REVOKE` quyền `finance.approve` |
 
 ---
 
@@ -122,7 +122,7 @@
 5. **`E2E-05` (Chu trình Tài chính):** Kỹ thuật ghi chỉ số điện/nước kèm ảnh → Kế toán duyệt → lập hóa đơn (tách rõ Điện & Phí khác) → cư dân xem hóa đơn & QR động → Kế toán ghi nhận thanh toán → Kế toán thử tự đảo giao dịch bị chặn → Admin duyệt đảo → AuditLog ghi đủ vết.
 6. **`E2E-06` (Cư dân mới):** Tự đăng ký → chưa đăng nhập được → Lễ tân duyệt & gán phòng → đăng nhập thành công → đăng ký xe → Lễ tân duyệt xe → chuyển đi → phòng tự cập nhật trạng thái khi hết cư dân hoạt động.
 7. **`E2E-07` (Thông báo đa thiết bị):** Gửi thông báo → cư dân đọc ở trình duyệt A → mở trình duyệt B đã hiển thị "Đã đọc".
-8. **`E2E-08` (BQT giám sát):** BQT xem báo cáo tài chính/công nợ/AuditLog tóm tắt → duyệt phiếu chi vượt ngưỡng → không thể sửa hóa đơn trực tiếp.
+8. **`E2E-08` (Phê duyệt tài chính độc lập ADMIN & BQT Tombstone):** `e2e_admin2` duyệt phiếu chi `PENDING_ADMIN_APPROVAL`, `InvoiceAdjustment` & `PaymentReversal` tại `/finance` (`ConfirmDialog` / `ActionPromptModal`) → `e2e_bqt_legacy` bị `403 ROLE_DECOMMISSIONED` → `/api/bqt/*` trả `410 BQT_DECOMMISSIONED`.
 
 ---
 

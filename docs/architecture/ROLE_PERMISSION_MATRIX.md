@@ -1,6 +1,6 @@
 # MA TRẬN PHÂN QUYỀN & MÔ HÌNH TỔ CHỨC (ROLE & PERMISSION MATRIX)
 
-> **Trạng thái hiện tại:** Đã hoàn tất **Prompt 2/10–10/10 + RAG Wave 1/4** — hệ thống chính thức phục vụ **3 actor** (`ADMIN`, `STAFF` phân theo phòng ban, `RESIDENT`). Vai trò **`BQT`** trong cột bảng bên dưới là **legacy compatibility** được giữ lại cho kiểm thử hồi quy, không tạo actor mới trong RAG Wave 1. **156 mã quyền** ít đặc quyền (không wildcard; live permission revoke được kiểm chứng cả PG16 lẫn Playwright E2E), **RBAC fail-closed**, `INTERNAL_SOP` bị chặn cứng `STAFF_ONLY` ở validator/policy/controller/media/DB CHECK. Xem [SECURITY_AUDIT.md](../security/SECURITY_AUDIT.md).
+> **Trạng thái hiện tại:** Đã hoàn tất **Prompt 2/10–10/10 + RAG Wave 1/4 + `ACTOR-3ACTOR-01`** — hệ thống chính thức phục vụ **3 actor duy nhất** (`ADMIN`, `STAFF` phân theo 7 phòng ban, `RESIDENT`). Vai trò **`BQT`** đã **chính thức ngừng hoạt động** (`RolePermission = 0`, login/session `403 ROLE_DECOMMISSIONED`, `/api/bqt/*` trả `410 BQT_DECOMMISSIONED`, không thể tạo/ghi đè quyền/kích hoạt lại). Enum `Role.BQT` chỉ được giữ lại read-only trong PostgreSQL/Prisma để bảo toàn lịch sử `User`/`AuditLog`. `ADMIN` được cấp **duy nhất** quyền `finance.approve` để phê duyệt chứng từ tài chính vượt ngưỡng theo cơ chế Maker-Checker (`createdById` + `submittedById`). Xem [SECURITY_AUDIT.md](../security/SECURITY_AUDIT.md).
 > **Mục tiêu:** Chuyển đổi an toàn từ mô hình Role thô (`ADMIN`, `BQL`, `TECHNICIAN`, `RESIDENT`) sang mô hình **Tổ chức Ban quản lý đa bộ phận + Permission-based RBAC**, thực thi nghiêm ngặt ở Backend.
 
 ---
@@ -11,7 +11,6 @@
 flowchart TD
     B["Tòa nhà chung cư (1 tòa duy nhất)"]
     B --> BQL["Tổ chức Ban quản lý"]
-    B --> BQT["Ban quản trị (BQT) — Actor độc lập tùy chọn"]
     B --> RES["Cư dân (RESIDENT)"]
 
     BQL --> ADM["Quản lý / Admin (role: ADMIN)"]
@@ -26,7 +25,7 @@ flowchart TD
 ### 1.1. Nguyên tắc tổ chức bắt buộc
 1. **Một nhân viên = một tài khoản cá nhân.** Cấm tuyệt đối dùng chung tài khoản `bql` hay `kythuat`. Mỗi nhân viên có: `User` (đăng nhập cá nhân) + `StaffProfile` (mã nhân viên, chức danh, ngày vào làm, SĐT nội bộ) + `department: StaffDepartment` + bộ quyền kế thừa từ phòng ban (kèm override cá nhân nếu cần) + `isActive` + `AuditLog` theo `userId`.
 2. **Kỹ thuật là phòng ban trực thuộc BQL**, không phải một tổ chức ngang hàng với toàn bộ BQL. Tuy nhiên, `TECHNICAL` vẫn là một **actor nghiệp vụ riêng** trong Use Case vì có workflow chuyên môn riêng (nhận Work Order, ghi chỉ số, bảo trì thiết bị, xuất vật tư).
-3. **Ban quản trị (`BQT`) là actor độc lập** (không thuộc `STAFF`), tài khoản tùy chọn chỉ được Admin tạo/kích hoạt khi tòa nhà có nhu cầu giám sát/phê duyệt từ BQT.
+3. **Ban quản trị (`BQT`) đã ngừng hoạt động (`ACTOR-3ACTOR-01`).** Enum `Role.BQT` chỉ còn mục đích lưu trữ lịch sử (`isActive = false`, `RolePermission = 0`, `resolveEffectivePermissions` luôn trả `[]`). Mọi phê duyệt vượt ngưỡng tài chính do **`ADMIN` độc lập có `finance.approve`** thực hiện.
 4. **Cư dân (`RESIDENT`)** chỉ truy cập dữ liệu của chính mình và phạm vi căn hộ (`roomId`) được phê duyệt (`isApproved = true`, `isActive = true`).
 
 ---
@@ -39,7 +38,7 @@ flowchart TD
 | `ADMIN` | Quản lý / Admin tòa nhà | `NULL` | `NULL` |
 | `STAFF` | Nhân viên thuộc Ban quản lý | **Bắt buộc NOT NULL** (`StaffDepartment`) | `NULL` |
 | `RESIDENT` | Cư dân tòa nhà | `NULL` | Tùy chọn (FK → `Room.id`) |
-| `BQT` | Ban quản trị độc lập (tùy chọn) | `NULL` | `NULL` |
+| `BQT` | *(Đã ngừng — legacy read-only)* | `NULL` | `NULL` |
 
 ### 2.2. Enum `StaffDepartment` mục tiêu
 | Giá trị | Mô tả | Ghi chú |
@@ -56,7 +55,7 @@ flowchart TD
 Hệ thống sử dụng 4 bảng RBAC chuẩn hóa:
 - `Permission` (`id`, `key` unique, `module`, `action`, `description`, `isSensitive`)
 - `DepartmentPermission` (`department`, `permissionId`) — quyền mặc định của từng `StaffDepartment`
-- `RolePermission` (`role`, `permissionId`) — quyền mặc định của `ADMIN`, `BQT`, `RESIDENT`
+- `RolePermission` (`role`, `permissionId`) — quyền mặc định của `ADMIN` (bao gồm `finance.approve`), `RESIDENT` (`BQT` = 0 bản ghi)
 - `UserPermissionOverride` (`userId`, `permissionId`, `effect: GRANT | REVOKE`, `reason`, `grantedById`, `expiresAt?`)
 
 **Thứ tự giải quyết quyền (fail-closed mặc định = TỪ CHỐI):**
@@ -64,7 +63,8 @@ Hệ thống sử dụng 4 bảng RBAC chuẩn hóa:
 2. Lấy tập quyền nền:
    - `role === ADMIN` → quyền quản trị theo `RolePermission` (tất cả quyền trừ thao tác phá hủy Audit Log / tự duyệt maker-checker khi chính sách cấm).
    - `role === STAFF` → quyền mặc định của `user.department` từ `DepartmentPermission` (nếu `UNASSIGNED` thì **chỉ** có quyền tự xem/đổi thông tin cá nhân & nhận thông báo nội bộ cho đến khi Admin phân loại).
-   - `role === BQT` hoặc `RESIDENT` → quyền mặc định từ `RolePermission`.
+   - `role === RESIDENT` → quyền mặc định từ `RolePermission`.
+   - `role === BQT` → **từ chối tuyệt đối** (`403 ROLE_DECOMMISSIONED`, tập quyền hiệu lực rỗng `[]`).
 3. Áp dụng `UserPermissionOverride` còn hiệu lực (`expiresAt IS NULL OR expiresAt > now()`):
    - `GRANT` → thêm quyền.
    - `REVOKE` → gỡ quyền (**`REVOKE` luôn thắng nếu trùng**).
