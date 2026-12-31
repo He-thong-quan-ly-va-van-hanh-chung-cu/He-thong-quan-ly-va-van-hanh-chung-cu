@@ -4,10 +4,13 @@
 // Uses MockEmbeddingProvider only (zero 118 MB downloads / zero network).
 // =========================================================================
 
+import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { DocumentCategory, DocumentStatus, DocumentVisibility } from '@prisma/client';
 import {
+  TokenCounter,
+  buildFullPassageInput,
   chunkDocumentText,
   computeContentSha256,
   estimateTokenCount,
@@ -15,9 +18,14 @@ import {
 import {
   LocalTransformersEmbeddingProvider,
   MockEmbeddingProvider,
+  inspectLocalModelCache,
   l2NormalizeVector,
   serializeVectorLiteral,
 } from './embedding.service';
+import {
+  RAG_MODEL_MAX_INPUT_TOKENS,
+  getRagEmbeddingLocalModelPath,
+} from './rag.config';
 import { resolveDocumentIndexableSource } from './indexing.service';
 import {
   fuseResultsWithRrf,
@@ -119,8 +127,8 @@ async function main() {
   const longRes = chunkDocumentText(`# Hướng dẫn dài\n${longPara}`, { maxTokens: 120, overlapTokens: 25 });
   assert(
     longRes.chunks.length >= 2 &&
-      longRes.chunks.every((c) => estimateTokenCount(c.content) <= 130),
-    'W2-CHK-8: Oversized prose split within configured token cap'
+      longRes.chunks.every((c) => c.tokenCount <= 120 && c.tokenCountMode === 'ESTIMATED_HEURISTIC'),
+    'W2-CHK-8: Oversized prose split within configured full-input token cap (honest ESTIMATED_HEURISTIC mode)'
   );
 
   // Unicode NFC normalization
@@ -130,6 +138,95 @@ async function main() {
     computeContentSha256(nfd) === computeContentSha256(nfc),
     'W2-CHK-9: SHA-256 contentHash normalizes Vietnamese text to Unicode NFC'
   );
+
+  // Vietnamese & English long text, 2000-char unbroken string, deep headings & oversized single table row
+  const longViDoc = Array.from(
+    { length: 140 },
+    (_, i) => `Khoản ${i + 1}: Cư dân phải đăng ký phương tiện tại lễ tân và giữ gìn vệ sinh hành lang chung.`
+  ).join(' ');
+  const longEnDoc = Array.from(
+    { length: 140 },
+    (_, i) => `Section ${i + 1}: Residents must follow fire safety evacuation routes and elevator maintenance notices.`
+  ).join(' ');
+  const unbrokenStr = `https://example.invalid/doc/${'abc123đê'.repeat(260)}`;
+  const oversizedRow = `| Siêu dài | ${'x9y8z7'.repeat(300)} |`;
+  const deepDoc = [
+    '# Tài liệu tổng hợp tòa nhà',
+    '## Mục tiếng Việt dài',
+    `### Quy định chi tiết về vận hành thang máy và phòng cháy chữa cháy`,
+    longViDoc,
+    '## Long English Section',
+    longEnDoc,
+    '## Unbroken String',
+    unbrokenStr,
+    '## Oversized Single Table Row',
+    '| Cột 1 | Cột 2 |',
+    '| --- | --- |',
+    oversizedRow,
+  ].join('\n\n');
+
+  const deepRes = chunkDocumentText(deepDoc);
+  assert(
+    deepRes.tokenCountMode === 'ESTIMATED_HEURISTIC' &&
+      deepRes.chunks.length >= 10 &&
+      deepRes.chunks.every(
+        (c) =>
+          c.tokenCount <= RAG_MODEL_MAX_INPUT_TOKENS &&
+          estimateTokenCount(buildFullPassageInput(c.headingPath, c.content)) <= RAG_MODEL_MAX_INPUT_TOKENS &&
+          c.contentTokenCount <= c.tokenCount
+      ),
+    'W2-CHK-10: Vietnamese, English, unbroken 2000+ char string, deep headings & oversized table row all fit <= 512 full input budget'
+  );
+
+  // Exact tokenizer interface enforcement (counting full passage: + heading + content)
+  const fakeExactCounter: TokenCounter = {
+    mode: 'EXACT_MODEL_TOKENIZER',
+    modelName: 'test/exact-tokenizer',
+    countTokens: (text: string) => Array.from(text).length + 2,
+  };
+  const exactRes = chunkDocumentText(
+    '# Tiêu đề chính\n## Phụ mục dài về quy trình\nNội dung ngắn gọn để kiểm chứng bộ đếm chính xác bao gồm tiền tố passage và tiêu đề.',
+    { tokenCounter: fakeExactCounter, maxTokens: 160 }
+  );
+  assert(
+    exactRes.tokenCountMode === 'EXACT_MODEL_TOKENIZER' &&
+      exactRes.chunks.length >= 1 &&
+      exactRes.chunks.every(
+        (c) =>
+          c.tokenCountMode === 'EXACT_MODEL_TOKENIZER' &&
+          c.tokenCount === fakeExactCounter.countTokens(buildFullPassageInput(c.headingPath, c.content)) &&
+          c.tokenCount <= 160
+      ),
+    'W2-CHK-11: Custom exact tokenizer counts complete passage: + heading + content and enforces budget strictly'
+  );
+
+  // Distinct cacheDir vs localModelPath & inspectLocalModelCache missing file detection
+  const tmpCache = fs.mkdtempSync(path.join(os.tmpdir(), 'rag-w2-cache-inspect-'));
+  try {
+    const distinctLocal = getRagEmbeddingLocalModelPath(tmpCache);
+    const modelDir = path.join(tmpCache, 'Xenova', 'multilingual-e5-small');
+    fs.mkdirSync(path.join(modelDir, 'onnx'), { recursive: true });
+    fs.writeFileSync(path.join(modelDir, 'config.json'), '{}');
+    const partialInspect = inspectLocalModelCache(tmpCache, 'Xenova/multilingual-e5-small', distinctLocal);
+
+    fs.writeFileSync(path.join(modelDir, 'tokenizer.json'), '{}');
+    fs.writeFileSync(path.join(modelDir, 'tokenizer_config.json'), '{}');
+    fs.writeFileSync(path.join(modelDir, 'onnx', 'model_quantized.onnx'), 'bin');
+    const fullInspect = inspectLocalModelCache(tmpCache, 'Xenova/multilingual-e5-small', distinctLocal);
+
+    assert(
+      path.resolve(distinctLocal) !== path.resolve(tmpCache) &&
+        !partialInspect.ready &&
+        partialInspect.missingFiles.includes('tokenizer.json') &&
+        partialInspect.missingFiles.includes('tokenizer_config.json') &&
+        partialInspect.missingFiles.includes('onnx/*.onnx') &&
+        fullInspect.ready &&
+        fullInspect.source === 'cacheDir',
+      'W2-EMB-5: Distinct cacheDir/localModelPath enforced and inspectLocalModelCache detects missing tokenizer/ONNX files'
+    );
+  } finally {
+    fs.rmSync(tmpCache, { recursive: true, force: true });
+  }
 
   // 2. Source eligibility & content priority
   console.log('\n2. Source Eligibility & Content Priority:');

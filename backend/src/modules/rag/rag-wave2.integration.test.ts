@@ -538,6 +538,168 @@ export async function runRagWave2IntegrationTests(
         ftsOnlyHit.results.some((r) => r.documentId === pendingDoc.id),
       'W2-PUB-1: Publish succeeds 200 even if post-publish embedding fails; doc degrades to PARTIAL and stays FTS-searchable'
     );
+
+    // 9. Embedding-model isolation: never compare query vectors across different embeddingModel values
+    console.log('\n6. Embedding-Model Isolation & Stale-Source Guard:');
+    const modelA = new MockEmbeddingProvider({ modelName: 'mock/model-a-v1' });
+    const modelB = new MockEmbeddingProvider({ modelName: 'mock/model-b-v2' });
+    const isoTermA = `${SENTINEL}_MODELA_ONLY`;
+    const isoTermB = `${SENTINEL}_MODELB_ONLY`;
+
+    const docModelA = await prisma.buildingDocument.create({
+      data: {
+        title: `Model A Doc ${TAG}`,
+        documentCode: `KB-MA-${TAG}`,
+        category: DocumentCategory.REGULATIONS,
+        visibility: DocumentVisibility.RESIDENTS,
+        status: DocumentStatus.PUBLISHED,
+        ownerDepartment: StaffDepartment.RECEPTION,
+        content: `Quy định ${isoTermA} dành riêng kiểm thử cách ly mô hình embedding.`,
+        effectiveFrom: pastDate,
+        effectiveTo: futureDate,
+        createdById: staffRec.user.id,
+        publishedById: admin.user.id,
+        publishedAt: new Date(),
+      },
+    });
+    trackDoc(docModelA.id);
+
+    const docModelB = await prisma.buildingDocument.create({
+      data: {
+        title: `Model B Doc ${TAG}`,
+        documentCode: `KB-MB-${TAG}`,
+        category: DocumentCategory.REGULATIONS,
+        visibility: DocumentVisibility.RESIDENTS,
+        status: DocumentStatus.PUBLISHED,
+        ownerDepartment: StaffDepartment.RECEPTION,
+        content: `Quy định ${isoTermB} dành riêng kiểm thử cách ly mô hình embedding.`,
+        effectiveFrom: pastDate,
+        effectiveTo: futureDate,
+        createdById: staffRec.user.id,
+        publishedById: admin.user.id,
+        publishedAt: new Date(),
+      },
+    });
+    trackDoc(docModelB.id);
+
+    await indexDocument(docModelA.id, { provider: modelA, force: true });
+    await indexDocument(docModelB.id, { provider: modelB, force: true });
+
+    // Query using modelB for shared term: Doc A must NEVER get a VECTOR match; Doc B gets VECTOR match
+    const isoBothRes = await retrieveResidentKnowledge({
+      query: `${isoTermA} ${isoTermB} kiểm thử cách ly`,
+      topK: 10,
+      provider: modelB,
+      minVectorSimilarity: 0,
+    });
+    const hitA = isoBothRes.results.find((r) => r.documentId === docModelA.id);
+    const hitB = isoBothRes.results.find((r) => r.documentId === docModelB.id);
+    assert(
+      isoBothRes.mode === 'HYBRID' &&
+        isoBothRes.fallbackReason === null &&
+        isoBothRes.embeddingModel === 'mock/model-b-v2' &&
+        Boolean(hitB && hitB.matchedBy.includes('VECTOR') && hitB.scores.vector !== null) &&
+        (!hitA || (!hitA.matchedBy.includes('VECTOR') && hitA.scores.vector === null)),
+      'W2-ISO-1: Vector search filters strictly by c."embeddingModel" = provider.modelName (Model A vectors ignored under Model B)'
+    );
+
+    // Query using modelB for term unique to Doc A with category/scope having ZERO modelB docs -> KEYWORD_FALLBACK
+    const docModelAOnlyCat = await prisma.buildingDocument.create({
+      data: {
+        title: `Model A MoveIn ${TAG}`,
+        documentCode: `KB-MAMV-${TAG}`,
+        category: DocumentCategory.MOVE_IN_OUT,
+        visibility: DocumentVisibility.RESIDENTS,
+        status: DocumentStatus.PUBLISHED,
+        ownerDepartment: StaffDepartment.RECEPTION,
+        content: `Hướng dẫn chuyển đồ ${SENTINEL}_MVONLY sử dụng thang hàng.`,
+        effectiveFrom: pastDate,
+        effectiveTo: futureDate,
+        createdById: staffRec.user.id,
+        publishedById: admin.user.id,
+        publishedAt: new Date(),
+      },
+    });
+    trackDoc(docModelAOnlyCat.id);
+    await indexDocument(docModelAOnlyCat.id, { provider: modelA, force: true });
+
+    const isoFallbackRes = await retrieveResidentKnowledge({
+      query: `${SENTINEL}_MVONLY thang hàng`,
+      category: DocumentCategory.MOVE_IN_OUT,
+      topK: 5,
+      provider: modelB,
+      minVectorSimilarity: 0,
+    });
+    assert(
+      isoFallbackRes.mode === 'KEYWORD_FALLBACK' &&
+        isoFallbackRes.fallbackReason === 'NO_EMBEDDED_CHUNKS' &&
+        isoFallbackRes.results.some(
+          (r) =>
+            r.documentId === docModelAOnlyCat.id &&
+            r.matchedBy.includes('KEYWORD') &&
+            !r.matchedBy.includes('VECTOR') &&
+            r.scores.vector === null
+        ),
+      'W2-ISO-2: Model A-only category queried with Model B stays FTS-retrievable and reports KEYWORD_FALLBACK / NO_EMBEDDED_CHUNKS'
+    );
+
+    // 10. Stale indexing protection: source mutates during embedding generation
+    const oldContent = `Nội dung ban đầu ${SENTINEL}_OLDVER trước khi chỉnh sửa.`;
+    const newContent = `Nội dung mới ${SENTINEL}_NEWVER sau khi chỉnh sửa đồng thời.`;
+    const staleDoc = await prisma.buildingDocument.create({
+      data: {
+        title: `Stale Guard ${TAG}`,
+        documentCode: `KB-STALE-${TAG}`,
+        category: DocumentCategory.REGULATIONS,
+        visibility: DocumentVisibility.RESIDENTS,
+        status: DocumentStatus.PUBLISHED,
+        ownerDepartment: StaffDepartment.RECEPTION,
+        content: oldContent,
+        effectiveFrom: pastDate,
+        effectiveTo: futureDate,
+        createdById: staffRec.user.id,
+        publishedById: admin.user.id,
+        publishedAt: new Date(),
+      },
+    });
+    trackDoc(staleDoc.id);
+
+    const mutatingProvider = new MockEmbeddingProvider({ modelName: 'mock/stale-test-v1' });
+    const originalEmbedPassages = mutatingProvider.embedPassages.bind(mutatingProvider);
+    let mutatedOnce = false;
+    mutatingProvider.embedPassages = async (texts: string[]) => {
+      const vecs = await originalEmbedPassages(texts);
+      if (!mutatedOnce) {
+        mutatedOnce = true;
+        await prisma.buildingDocument.update({
+          where: { id: staleDoc.id },
+          data: { content: newContent },
+        });
+      }
+      return vecs;
+    };
+
+    const staleAttempt = await indexDocument(staleDoc.id, { provider: mutatingProvider });
+    const staleDocAfter = await prisma.buildingDocument.findUnique({ where: { id: staleDoc.id } });
+    const staleChunksCount = await prisma.documentChunk.count({ where: { documentId: staleDoc.id } });
+    assert(
+      staleAttempt.status === 'STALE_SOURCE' &&
+        staleAttempt.retryable === true &&
+        staleDocAfter?.indexingStatus === DocumentIndexingStatus.PENDING &&
+        staleDocAfter?.indexingError?.includes('STALE_SOURCE_CHANGED') &&
+        staleChunksCount === 0,
+      'W2-STALE-1: Source mutation during embedding aborts commit, keeps 0 stale chunks, and marks PENDING retryable'
+    );
+
+    const retryAttempt = await indexDocument(staleDoc.id, { provider: mutatingProvider });
+    const retryChunks = await prisma.documentChunk.findMany({ where: { documentId: staleDoc.id } });
+    assert(
+      retryAttempt.status === 'INDEXED' &&
+        retryChunks.length >= 1 &&
+        retryChunks.every((c: any) => !c.content.includes(`${SENTINEL}_OLDVER`)) &&
+        retryChunks.some((c: any) => c.content.includes(`${SENTINEL}_NEWVER`)),
+      'W2-STALE-2: Retry after STALE_SOURCE indexes the NEW content cleanly as INDEXED'
+    );
   } finally {
     setEmbeddingProviderForTests(null);
     if (origIndexingFlag === undefined) delete process.env.RAG_INDEXING_ENABLED;

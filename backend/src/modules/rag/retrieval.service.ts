@@ -67,6 +67,7 @@ export interface RetrievalCitation {
 export interface RetrievalResponse {
   mode: RetrievalMode;
   fallbackReason: 'EMBEDDING_UNAVAILABLE' | 'NO_EMBEDDED_CHUNKS' | null;
+  embeddingModel: string;
   topK: number;
   total: number;
   results: RetrievalCitation[];
@@ -387,6 +388,7 @@ export async function retrieveResidentKnowledge(
             AND (d."effectiveFrom" IS NULL OR d."effectiveFrom" <= ${now})
             AND (d."effectiveTo" IS NULL OR d."effectiveTo" >= ${now})
             AND c."embedding" IS NOT NULL
+            AND c."embeddingModel" = ${provider.modelName}
           ORDER BY c."embedding" <=> ${vectorLiteral}::vector ASC, c."id" ASC
           LIMIT ${candidateLimit}
         `
@@ -417,6 +419,7 @@ export async function retrieveResidentKnowledge(
             AND (d."effectiveFrom" IS NULL OR d."effectiveFrom" <= ${now})
             AND (d."effectiveTo" IS NULL OR d."effectiveTo" >= ${now})
             AND c."embedding" IS NOT NULL
+            AND c."embeddingModel" = ${provider.modelName}
           ORDER BY c."embedding" <=> ${vectorLiteral}::vector ASC, c."id" ASC
           LIMIT ${candidateLimit}
         `;
@@ -436,7 +439,7 @@ export async function retrieveResidentKnowledge(
   if (embeddingUnavailable) {
     mode = 'KEYWORD_FALLBACK';
     fallbackReason = 'EMBEDDING_UNAVAILABLE';
-  } else if (filteredVectorRows.length === 0 && keywordRows.length > 0) {
+  } else if (vectorRows.length === 0 || (filteredVectorRows.length === 0 && keywordRows.length > 0)) {
     mode = 'KEYWORD_FALLBACK';
     fallbackReason = 'NO_EMBEDDED_CHUNKS';
   }
@@ -444,6 +447,7 @@ export async function retrieveResidentKnowledge(
   return {
     mode,
     fallbackReason,
+    embeddingModel: provider.modelName,
     topK,
     total: results.length,
     results,

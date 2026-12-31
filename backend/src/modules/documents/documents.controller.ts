@@ -1881,18 +1881,33 @@ router.post('/:id/reindex', async (req: Request, res: Response) => {
       action: 'DOCUMENT_REINDEXED',
       entityType: 'BuildingDocument',
       entityId: id,
-      severity: result.status === 'FAILED' ? AuditSeverity.WARNING : AuditSeverity.INFO,
+      severity:
+        result.status === 'FAILED' || result.status === 'STALE_SOURCE'
+          ? AuditSeverity.WARNING
+          : AuditSeverity.INFO,
       afterData: {
         status: result.status,
+        retryable: result.retryable ?? false,
         chunkCount: result.chunkCount,
         embeddedCount: result.embeddedCount,
         sourceType: result.sourceType ?? null,
+        tokenCountMode: result.tokenCountMode ?? null,
         modelName: result.modelName ?? null,
         contentHash: result.contentHash ?? null,
+        latestContentHash: result.latestContentHash ?? null,
         force,
         errorMessage: result.errorMessage ?? null,
       },
     });
+
+    if (result.status === 'STALE_SOURCE') {
+      return res.status(409).json({
+        success: false,
+        code: 'STALE_SOURCE_RETRYABLE',
+        data: result,
+        message: 'Nguồn tài liệu đã thay đổi trong lúc lập chỉ mục. Không ghi dữ liệu cũ; vui lòng thử lập chỉ mục lại.',
+      });
+    }
 
     return res.status(200).json({
       success: true,

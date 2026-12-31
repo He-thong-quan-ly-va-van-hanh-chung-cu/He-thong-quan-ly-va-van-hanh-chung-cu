@@ -8,6 +8,8 @@ import path from 'path';
 export const RAG_EMBEDDING_DIMENSION = 384;
 export const RAG_DEFAULT_EMBEDDING_MODEL = 'Xenova/multilingual-e5-small';
 export const RAG_DEFAULT_CACHE_DIR = './.rag-model-cache';
+export const RAG_MODEL_MAX_INPUT_TOKENS = 512;
+export const RAG_MAX_HEADING_PREFIX_TOKENS = 96;
 export const RAG_DEFAULT_RETRIEVAL_TIMEOUT_MS = 5000;
 export const RAG_MIN_RETRIEVAL_TIMEOUT_MS = 500;
 export const RAG_MAX_RETRIEVAL_TIMEOUT_MS = 30_000;
@@ -40,6 +42,21 @@ export function getRagEmbeddingModel(): string {
 export function getRagEmbeddingCacheDir(): string {
   const configured = process.env.RAG_EMBEDDING_CACHE_DIR?.trim() || RAG_DEFAULT_CACHE_DIR;
   return path.isAbsolute(configured) ? configured : path.resolve(process.cwd(), configured);
+}
+
+/**
+ * Distinct directory for Transformers.js `env.localModelPath` (raw local model folders)
+ * so it never collides with `env.cacheDir` (Transformers.js FileCache storage).
+ */
+export function getRagEmbeddingLocalModelPath(cacheDir: string = getRagEmbeddingCacheDir()): string {
+  const configured = process.env.RAG_EMBEDDING_LOCAL_MODEL_PATH?.trim();
+  if (configured) {
+    const resolved = path.isAbsolute(configured) ? configured : path.resolve(process.cwd(), configured);
+    if (path.resolve(resolved) !== path.resolve(cacheDir)) {
+      return resolved;
+    }
+  }
+  return path.join(cacheDir, '__local_models__');
 }
 
 export function getRagRetrievalTimeoutMs(): number {

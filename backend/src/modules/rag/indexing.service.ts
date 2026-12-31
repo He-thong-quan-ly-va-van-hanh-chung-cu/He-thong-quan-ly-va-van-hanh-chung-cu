@@ -9,7 +9,13 @@
 import { DocumentIndexingStatus } from '@prisma/client';
 import prisma from '../../database/prisma';
 import { isDocumentAccessibleToResident } from '../documents/documents.policy';
-import { chunkDocumentText, computeDocumentChunkingHash } from './chunking.service';
+import {
+  TokenCountMode,
+  chunkDocumentText,
+  computeDocumentChunkingHash,
+  createEstimatedTokenCounter,
+  formatChunkForPassageEmbedding,
+} from './chunking.service';
 import {
   EmbeddingProvider,
   getDefaultEmbeddingProvider,
@@ -50,11 +56,20 @@ export interface DocumentForIndexingEligibility {
 
 export interface IndexingResult {
   documentId: number;
-  status: 'INDEXED' | 'PARTIAL' | 'FAILED' | 'NOT_ELIGIBLE' | 'SKIPPED_UNCHANGED';
+  status:
+    | 'INDEXED'
+    | 'PARTIAL'
+    | 'FAILED'
+    | 'NOT_ELIGIBLE'
+    | 'SKIPPED_UNCHANGED'
+    | 'STALE_SOURCE';
+  retryable?: boolean;
   chunkCount: number;
   embeddedCount: number;
   sourceType?: IndexableContentSourceType;
   contentHash?: string | null;
+  latestContentHash?: string | null;
+  tokenCountMode?: TokenCountMode;
   modelName?: string | null;
   errorMessage?: string | null;
 }
@@ -236,8 +251,13 @@ export async function indexDocument(
     };
   }
 
-  // Phase 2: chunking + CPU embedding generation OUTSIDE database lock
-  const { chunks, documentHash } = chunkDocumentText(initial.source.text);
+  // Phase 2: chunking (using model tokenizer when available) + CPU embedding OUTSIDE database lock
+  const tokenCounter =
+    (await provider.getTokenCounter?.()) ?? createEstimatedTokenCounter();
+  const { chunks, documentHash, tokenCountMode } = chunkDocumentText(
+    initial.source.text,
+    { tokenCounter }
+  );
   if (chunks.length === 0) {
     await prisma.buildingDocument.update({
       where: { id: documentId },
@@ -255,6 +275,7 @@ export async function indexDocument(
       embeddedCount: 0,
       sourceType: initial.source.sourceType,
       contentHash: documentHash,
+      tokenCountMode,
       errorMessage: 'EMPTY_CHUNK_RESULT',
     };
   }
@@ -264,10 +285,9 @@ export async function indexDocument(
   let embeddingError: string | null = null;
 
   try {
-    const embeddingInputs = chunks.map((c) => {
-      const heading = c.headingPath.length > 0 ? `${c.headingPath.join(' > ')}\n` : '';
-      return `${heading}${c.content}`;
-    });
+    const embeddingInputs = chunks.map((c) =>
+      formatChunkForPassageEmbedding(c.headingPath, c.content)
+    );
     const vectors = await provider.embedPassages(embeddingInputs);
     if (vectors.length !== chunks.length) {
       throw new Error(`EMBEDDING_COUNT_MISMATCH: expected ${chunks.length}, got ${vectors.length}`);
@@ -280,7 +300,10 @@ export async function indexDocument(
     embeddedCount = 0;
   }
 
-  // Phase 3: atomic replace inside transaction with live eligibility re-check
+  // Phase 3: atomic replace inside transaction with live eligibility AND stale-source hash re-check
+  const staleMessage =
+    'STALE_SOURCE_CHANGED: nguồn tài liệu đã thay đổi trong lúc lập chỉ mục; cần lập chỉ mục lại.';
+
   const committed = await prisma.$transaction(async (tx) => {
     const locked = await tx.$queryRaw<Array<{ id: number }>>`
       SELECT "id" FROM "BuildingDocument" WHERE "id" = ${documentId} FOR UPDATE
@@ -293,7 +316,8 @@ export async function indexDocument(
       where: { id: documentId },
       select: DOC_INDEXING_SELECT,
     });
-    if (!latest || !resolveDocumentIndexableSource(latest, now)) {
+    const latestSource = latest ? resolveDocumentIndexableSource(latest, now) : null;
+    if (!latest || !latestSource) {
       await tx.$executeRaw`DELETE FROM "DocumentChunk" WHERE "documentId" = ${documentId}`;
       await tx.buildingDocument.update({
         where: { id: documentId },
@@ -307,6 +331,26 @@ export async function indexDocument(
         },
       });
       return { status: 'NOT_ELIGIBLE' as const };
+    }
+
+    if (
+      latestSource.contentHash !== initial.source.contentHash ||
+      latestSource.sourceType !== initial.source.sourceType
+    ) {
+      // Source mutated while chunking/embedding ran: never commit stale chunks or mark INDEXED.
+      if (latest.indexingStatus === DocumentIndexingStatus.PROCESSING) {
+        await tx.buildingDocument.update({
+          where: { id: documentId },
+          data: {
+            indexingStatus: DocumentIndexingStatus.PENDING,
+            indexingError: staleMessage,
+          },
+        });
+      }
+      return {
+        status: 'STALE_SOURCE' as const,
+        latestContentHash: latestSource.contentHash,
+      };
     }
 
     await tx.$executeRaw`DELETE FROM "DocumentChunk" WHERE "documentId" = ${documentId}`;
@@ -399,6 +443,22 @@ export async function indexDocument(
       status: 'NOT_ELIGIBLE',
       chunkCount: 0,
       embeddedCount: 0,
+      tokenCountMode,
+    };
+  }
+
+  if (committed.status === 'STALE_SOURCE') {
+    return {
+      documentId,
+      status: 'STALE_SOURCE',
+      retryable: true,
+      chunkCount: 0,
+      embeddedCount: 0,
+      sourceType: initial.source.sourceType,
+      contentHash: initial.source.contentHash,
+      latestContentHash: committed.latestContentHash,
+      tokenCountMode,
+      errorMessage: staleMessage,
     };
   }
 
@@ -409,6 +469,7 @@ export async function indexDocument(
     embeddedCount,
     sourceType: initial.source.sourceType,
     contentHash: documentHash,
+    tokenCountMode,
     modelName: committed.status === 'INDEXED' ? provider.modelName : null,
     errorMessage: committed.status === 'PARTIAL' ? embeddingError : null,
   };

@@ -27,7 +27,8 @@ Target architecture: single medium-scale apartment building (`Node.js 24 LTS`, `
 | `RAG_INDEXING_ENABLED` | NO | Feature flag for RAG Wave 2/4 chunking, local embeddings & indexing (`false` default). Keep `false` until `pgvector` and local model cache are provisioned. |
 | `RAG_RETRIEVAL_ENABLED` | NO | Feature flag for `POST /api/assistant/retrieve` (`false` default). Returns `503` when disabled. |
 | `RAG_EMBEDDING_MODEL` | NO | Local Hugging Face model ID (default `Xenova/multilingual-e5-small`, 384-dim, quantized `q8`). |
-| `RAG_EMBEDDING_CACHE_DIR` | NO | Directory for offline embedding model cache (default `./.rag-model-cache`, excluded from Git). |
+| `RAG_EMBEDDING_CACHE_DIR` | NO | Transformers.js `FileCache` directory for downloaded model artifacts (default `./.rag-model-cache`, excluded from Git). |
+| `RAG_EMBEDDING_LOCAL_MODEL_PATH` | NO | Optional distinct Transformers.js `env.localModelPath` directory for pre-placed raw local models (defaults to `<RAG_EMBEDDING_CACHE_DIR>/__local_models__` so it never collides with `cacheDir`). |
 | `RAG_RETRIEVAL_TIMEOUT_MS` | NO | Per-query PostgreSQL `statement_timeout` for hybrid retrieval (default `5000`, clamped `500–30000`). |
 | `RAG_MIN_VECTOR_SIMILARITY` | NO | Optional cosine similarity floor after HNSW scan (default `0.15`, range `0–1`). |
 | `VITE_API_URL` (build-time Web) | YES | HTTPS backend origin (e.g. `https://api.building.example.com`) |
@@ -124,9 +125,13 @@ Target architecture: single medium-scale apartment building (`Node.js 24 LTS`, `
 - **Offline model provisioning (never in CI unit tests, never committed to Git):**
   ```sh
   cd backend
-  npm run rag:download-model   # downloads Xenova/multilingual-e5-small (~118 MB, q8) into RAG_EMBEDDING_CACHE_DIR
-  npm run rag:check-model      # verifies strictly offline inference (allowRemoteModels=false)
+  npm run rag:download-model   # downloads Xenova/multilingual-e5-small (~118 MB, q8) into RAG_EMBEDDING_CACHE_DIR & runs strict offline check (exits non-zero if cache not ready)
+  npm run rag:check-model      # verifies strictly offline inference (allowRemoteModels=false, local_files_only=true), 384 finite dims, and exact tokenizer <= 512 tokens
   ```
+- **Model isolation & token limits:**
+  - Hybrid vector search filters strictly by `c."embeddingModel" = provider.modelName` so vectors from different models are never compared.
+  - Indexing uses the configured model tokenizer (`AutoTokenizer`, `EXACT_MODEL_TOKENIZER`) when available offline and enforces `<= 512` tokens across the complete embedding input (`passage: <heading>\n<content>`). When only `MockEmbeddingProvider` / fallback is active, `tokenCountMode` reports `ESTIMATED_HEURISTIC` explicitly.
+  - Indexing re-checks the locked document's content hash and source type before committing; if mutated mid-indexing, it returns `STALE_SOURCE` (HTTP `409 STALE_SOURCE_RETRYABLE`) and preserves publish non-rollback.
 - **Graceful FTS fallback:** Runtime strictly enforces `allowRemoteModels = false` and `local_files_only = true`. If the local model cache is missing or embedding fails:
   - Indexing stores chunks with PostgreSQL `tsvector` and marks `indexingStatus = 'PARTIAL'` (document publishing NEVER rolls back).
   - Retrieval falls back to PostgreSQL Full-Text Search (`mode: 'KEYWORD_FALLBACK'`, `fallbackReason: 'EMBEDDING_UNAVAILABLE'`).
