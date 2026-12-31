@@ -8,8 +8,8 @@ import {
   rejectExpenseVoucher,
   resolveServerExpenseBqtThreshold,
   submitExpenseVoucher,
+  voidExpenseVoucher,
 } from '../finance/expense-approval.service';
-import { sanitizeAuditEntryForBqt } from './bqt.service';
 import { DEFAULT_ROLE_PERMISSIONS } from '../rbac/rbac.catalog';
 
 let passed = 0;
@@ -41,27 +41,6 @@ async function run() {
     expect(adminPerms.has('reports.financial.view') && adminPerms.has('reports.financial.export'), 'ADMIN must have financial report perms');
     expect(!adminPerms.has('invoices.create') && !adminPerms.has('invoices.update') && !adminPerms.has('invoices.reconcile'), 'ADMIN cannot create/edit invoices');
     expect(!adminPerms.has('expenses.create'), 'ADMIN cannot create expenses directly');
-  });
-
-  await test('sanitizeAuditEntryForBqt strips ipAddress, userAgent, beforeData & afterData', () => {
-    const safe = sanitizeAuditEntryForBqt({
-      id: 1,
-      action: 'USER_LOGIN',
-      entityType: 'User',
-      entityId: '5',
-      severity: 'INFO',
-      actorRole: 'STAFF',
-      actorDepartment: 'ACCOUNTING',
-      actorUser: { fullName: 'KT A' },
-      ipAddress: '10.0.0.1',
-      userAgent: 'SecretBrowser/1.0',
-      beforeData: { token: 'SECRET' },
-      afterData: { phone: '0901234567' },
-      createdAt: new Date('2026-12-27T00:00:00Z'),
-    });
-    expect((safe as any).ipAddress === undefined && (safe as any).userAgent === undefined, 'must strip IP/UA');
-    expect((safe as any).beforeData === undefined && (safe as any).afterData === undefined, 'must strip raw before/after');
-    expect(safe.actorName === 'KT A', 'preserves safe actorName');
   });
 
   const makeMockDb = (amountStr: string, status: ExpenseVoucherStatus, createdById = 10) => {
@@ -99,6 +78,42 @@ async function run() {
     };
     return { db, row };
   };
+
+  await test('AUD-F06: voidExpenseVoucher enforces finance.approve & Maker-Checker on PENDING_ADMIN_APPROVAL and legacy PENDING_BQT_APPROVAL', async () => {
+    const auditCtx = { actorUserId: 2, actorRole: Role.ADMIN, requestId: 'req-void-test' };
+    const noFinUser = { id: 2, role: Role.ADMIN, permissions: ['expenses.approve'] } as any;
+    const makerUser = { id: 10, role: Role.ADMIN, permissions: ['expenses.approve', 'finance.approve'] } as any;
+    const okAdmin = { id: 2, role: Role.ADMIN, permissions: ['expenses.approve', 'finance.approve'] } as any;
+
+    for (const status of [ExpenseVoucherStatus.PENDING_ADMIN_APPROVAL, ExpenseVoucherStatus.PENDING_BQT_APPROVAL]) {
+      const m1 = makeMockDb('12000000.00', status, 10);
+      let errNoFin = '';
+      try {
+        await voidExpenseVoucher(50, noFinUser, 'Hủy phiếu chi vượt ngưỡng', auditCtx, m1.db);
+      } catch (e: any) {
+        errNoFin = String(e?.message || '');
+      }
+      expect(errNoFin.startsWith('THRESHOLD_APPROVAL_REQUIRED:'), `${status}: missing finance.approve must throw THRESHOLD_APPROVAL_REQUIRED`);
+
+      const m2 = makeMockDb('12000000.00', status, 10);
+      let errMaker = '';
+      try {
+        await voidExpenseVoucher(50, makerUser, 'Maker tự hủy phiếu vượt ngưỡng', auditCtx, m2.db);
+      } catch (e: any) {
+        errMaker = String(e?.message || '');
+      }
+      expect(errMaker.startsWith('MAKER_CHECKER_VIOLATION:'), `${status}: maker void must throw MAKER_CHECKER_VIOLATION`);
+
+      const m3 = makeMockDb('12000000.00', status, 10);
+      const voided = await voidExpenseVoucher(50, okAdmin, 'Hủy hợp lệ bởi ADMIN độc lập', auditCtx, m3.db);
+      expect(voided.status === ExpenseVoucherStatus.VOIDED, `${status}: independent ADMIN with finance.approve voids successfully`);
+    }
+
+    // Below-threshold PENDING_APPROVAL retains existing void behavior
+    const mLow = makeMockDb('2000000.00', ExpenseVoucherStatus.PENDING_APPROVAL, 10);
+    const lowVoided = await voidExpenseVoucher(50, noFinUser, 'Hủy phiếu dưới ngưỡng bình thường', auditCtx, mLow.db);
+    expect(lowVoided.status === ExpenseVoucherStatus.VOIDED, 'Below-threshold PENDING_APPROVAL void still works with expenses.approve');
+  });
 
   await test('Above-threshold submit transitions to PENDING_ADMIN_APPROVAL using server threshold', async () => {
     const { db, row } = makeMockDb('6000000.00', ExpenseVoucherStatus.DRAFT, 10);

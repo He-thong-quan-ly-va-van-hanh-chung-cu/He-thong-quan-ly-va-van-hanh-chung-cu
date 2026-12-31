@@ -220,6 +220,16 @@ async function main() {
 
     totalPassed += w1Result.passed;
     totalFailed += w1Result.failed;
+
+    // BƯỚC 2W: ACTOR-3ACTOR-01B (AUD-F01 MIGRATION PROOF, AUD-F02, AUD-F04, AUD-F06)
+    console.log('📦 BƯỚC 2W: Nạp và chạy Suite 23/23 (ACTOR-3ACTOR-01B Acceptance Closure)...');
+    const { runActor3Actor01BIntegrationTests } = await import(
+      '../modules/finance/actor-3actor-01b.integration.test'
+    );
+    const a3bResult = await runActor3Actor01BIntegrationTests(prisma, tracker);
+
+    totalPassed += a3bResult.passed;
+    totalFailed += a3bResult.failed;
   } catch (testError: any) {
     console.error('❌ Ngoại lệ nghiêm trọng trong quá trình chạy test:', testError);
     totalFailed++;

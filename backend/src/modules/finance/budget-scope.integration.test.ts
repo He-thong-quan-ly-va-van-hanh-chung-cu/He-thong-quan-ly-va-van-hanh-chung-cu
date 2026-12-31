@@ -907,6 +907,16 @@ export async function runOnePassHardeningIntegrationTests(
           ['2035-11', 'THETA\tCAT', 'theta cat'],
           ['2035-12', 'IOTA\nCAT', 'iota   cat'],
         ];
+        const budMigSelect = {
+          id: true,
+          fiscalYear: true,
+          period: true,
+          category: true,
+          allocatedAmount: true,
+          approvedAmount: true,
+          status: true,
+          createdById: true,
+        } as const;
         const partnerIds: number[] = [];
         const keepRows: Array<{ id: number; rawCat: string; expected: string; allocated: string; approved: string; status: BudgetStatus }> = [];
         for (const [period, catA, catB] of conflictPairs) {
@@ -920,6 +930,7 @@ export async function runOnePassHardeningIntegrationTests(
               status: BudgetStatus.DRAFT,
               createdById: migUser.id,
             },
+            select: budMigSelect,
           });
           const rowB = await migClient.budget.create({
             data: {
@@ -931,6 +942,7 @@ export async function runOnePassHardeningIntegrationTests(
               status: BudgetStatus.DRAFT,
               createdById: migUser.id,
             },
+            select: budMigSelect,
           });
           keepRows.push({
             id: rowA.id,
@@ -980,7 +992,7 @@ export async function runOnePassHardeningIntegrationTests(
           select: expMigSelect,
         });
 
-        const budBefore = await migClient.budget.findMany({ orderBy: { id: 'asc' } });
+        const budBefore = await migClient.budget.findMany({ orderBy: { id: 'asc' }, select: budMigSelect });
         const expBefore = await migClient.expenseVoucher.findMany({ orderBy: { id: 'asc' }, select: expMigSelect });
 
         // NEGATIVE CASE: execute the EXACT migration.sql file with 12 conflicting Budget scopes
@@ -997,7 +1009,7 @@ export async function runOnePassHardeningIntegrationTests(
         }
         const sampleBracket = migErrOut.match(/\[(.*?)\]/s)?.[1] || '';
         const sampleEntries = sampleBracket ? sampleBracket.split('), (').length : 0;
-        const budAfterFail = await migClient.budget.findMany({ orderBy: { id: 'asc' } });
+        const budAfterFail = await migClient.budget.findMany({ orderBy: { id: 'asc' }, select: budMigSelect });
         const expAfterFail = await migClient.expenseVoucher.findMany({ orderBy: { id: 'asc' }, select: expMigSelect });
         const noMutationOnFail =
           JSON.stringify(budBefore) === JSON.stringify(budAfterFail) &&
@@ -1020,7 +1032,7 @@ export async function runOnePassHardeningIntegrationTests(
           stdio: 'pipe',
         });
 
-        const budAfterOk = await migClient.budget.findMany({ orderBy: { id: 'asc' } });
+        const budAfterOk = await migClient.budget.findMany({ orderBy: { id: 'asc' }, select: budMigSelect });
         const expAfterOk = await migClient.expenseVoucher.findMany({ orderBy: { id: 'asc' }, select: expMigSelect });
         const budAllOk =
           budAfterOk.length === keepRows.length &&
