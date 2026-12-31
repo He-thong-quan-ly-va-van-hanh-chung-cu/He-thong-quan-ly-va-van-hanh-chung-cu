@@ -31,6 +31,7 @@ import {
 import { parseMarkdownDocument } from './ingestion/markdown.parser';
 import { extractPdfTextSafe } from './ingestion/pdf.extractor';
 import {
+  extractDocumentPreviewAndPersist,
   ingestDocumentSource,
   isRagIngestionEnabled,
   sanitizeIngestionError,
@@ -549,6 +550,216 @@ async function main() {
     ingestionStatus: DocumentIngestionStatus.FAILED,
   });
   assert(!failedPdf.isValid, 'KM02A-PUB-4: Rejects FAILED extraction PDF');
+
+  // 9. Direct extractDocumentPreviewAndPersist Unit Tests (AUD-E01)
+  console.log('\n9. Direct extractDocumentPreviewAndPersist Unit Tests (AUD-E01):');
+
+  const createMockDocDb = (initialDoc: Record<string, any>) => {
+    const state = { ...initialDoc };
+    const updates: Array<Record<string, any>> = [];
+    const dbClient: any = {
+      state,
+      updates,
+      buildingDocument: {
+        findUnique: async () => ({ ...state }),
+        update: async (args: any) => {
+          updates.push({ ...args.data });
+          Object.assign(state, args.data);
+          return { ...state };
+        },
+      },
+      $queryRaw: async () => [{ id: state.id }],
+      $transaction: async (fn: (tx: any) => Promise<any>) => fn(dbClient),
+    };
+    return dbClient;
+  };
+
+  // Test A: Scanned/low-text PDF with non-empty manual content -> NEEDS_MANUAL_REVIEW (cannot bypass via content)
+  const scanPreviewDb = createMockDocDb({
+    id: 901,
+    title: 'Scan PDF with content',
+    documentCode: 'DOC-AUD-E01-A',
+    category: DocumentCategory.REGULATIONS,
+    visibility: DocumentVisibility.RESIDENTS,
+    status: DocumentStatus.DRAFT,
+    ownerDepartment: StaffDepartment.OPERATIONS,
+    sourceAuthority: 'Ban Quản Lý',
+    sourceReference: 'TB-901/2026',
+    content: '# Free-form manual summary\nMust NOT bypass scanned PDF review.',
+    contentSha256: null,
+    mediaAssetId: 701,
+    mediaAsset: {
+      id: 701,
+      publicId: 'apartment/documents/scan_901',
+      resourceType: 'raw',
+      deliveryType: 'authenticated',
+      format: 'pdf',
+      bytes: scanPdf.byteLength,
+      isConfirmed: true,
+    },
+    ingestionStatus: DocumentIngestionStatus.NOT_PROCESSED,
+  });
+  const scanPreviewRes = await extractDocumentPreviewAndPersist(901, {
+    dbClient: scanPreviewDb,
+    fetchPdfBytes: async () => ({ buffer: scanPdf }),
+  });
+  assert(
+    scanPreviewRes.outcome.status === DocumentIngestionStatus.NEEDS_MANUAL_REVIEW &&
+      scanPreviewRes.outcome.extractedText === null &&
+      scanPreviewRes.requiresManualReview === true &&
+      scanPreviewRes.readyForReview === false &&
+      scanPreviewDb.state.ingestionStatus === DocumentIngestionStatus.NEEDS_MANUAL_REVIEW &&
+      scanPreviewDb.state.extractedText === null &&
+      scanPreviewDb.state.content.includes('Free-form manual summary'),
+    'KM02B-EXT-1: Scanned PDF with non-empty content still produces NEEDS_MANUAL_REVIEW and never bypasses PDF review'
+  );
+
+  // Test B: Text PDF with differing non-empty manual content -> extracted PDF text is authoritative
+  const textPreviewDb = createMockDocDb({
+    id: 902,
+    title: 'Text PDF with differing content',
+    documentCode: 'DOC-AUD-E01-B',
+    category: DocumentCategory.REGULATIONS,
+    visibility: DocumentVisibility.RESIDENTS,
+    status: DocumentStatus.DRAFT,
+    ownerDepartment: StaffDepartment.OPERATIONS,
+    sourceAuthority: 'Ban Quản Lý',
+    sourceReference: 'TB-902/2026',
+    content: 'DIFFERING_MANUAL_CONTENT_MARKER_SHOULD_NOT_BE_EXTRACTED',
+    contentSha256: null,
+    mediaAssetId: 702,
+    mediaAsset: {
+      id: 702,
+      publicId: 'apartment/documents/text_902',
+      resourceType: 'raw',
+      deliveryType: 'authenticated',
+      format: 'pdf',
+      bytes: textPdf.byteLength,
+      isConfirmed: true,
+    },
+    ingestionStatus: DocumentIngestionStatus.NOT_PROCESSED,
+  });
+  const textPreviewRes = await extractDocumentPreviewAndPersist(902, {
+    dbClient: textPreviewDb,
+    fetchPdfBytes: async () => ({ buffer: textPdf }),
+  });
+  assert(
+    textPreviewRes.outcome.status === DocumentIngestionStatus.EXTRACTED &&
+      textPreviewRes.pageCount === 1 &&
+      Boolean(textPreviewRes.outcome.extractedText?.includes('Quiet hours start at 22:00')) &&
+      !textPreviewRes.outcome.extractedText?.includes('DIFFERING_MANUAL_CONTENT_MARKER') &&
+      textPreviewDb.state.extractedText === textPreviewRes.outcome.extractedText &&
+      textPreviewDb.state.extractedPageCount === 1 &&
+      textPreviewDb.state.content === 'DIFFERING_MANUAL_CONTENT_MARKER_SHOULD_NOT_BE_EXTRACTED',
+    'KM02B-EXT-2: Text PDF is authoritative over differing doc.content without overwriting original content'
+  );
+
+  // Immutable states rejected before fetchPdfBytes or update
+  let immutRejectedCount = 0;
+  let immutFetchCalled = false;
+  for (const st of [
+    DocumentStatus.PENDING_REVIEW,
+    DocumentStatus.PUBLISHED,
+    DocumentStatus.WITHDRAWN,
+    DocumentStatus.ARCHIVED,
+  ]) {
+    const immutDb = createMockDocDb({
+      id: 903,
+      status: st,
+      content: 'Immutable content',
+      mediaAssetId: 702,
+      mediaAsset: {
+        id: 702,
+        publicId: 'apartment/documents/text_902',
+        resourceType: 'raw',
+        deliveryType: 'authenticated',
+        format: 'pdf',
+        bytes: textPdf.byteLength,
+        isConfirmed: true,
+      },
+    });
+    try {
+      await extractDocumentPreviewAndPersist(903, {
+        dbClient: immutDb,
+        fetchPdfBytes: async () => {
+          immutFetchCalled = true;
+          return { buffer: textPdf };
+        },
+      });
+    } catch (err: any) {
+      if (err?.message === 'IMMUTABLE_DOCUMENT_EXTRACTION' && immutDb.updates.length === 0) {
+        immutRejectedCount++;
+      }
+    }
+  }
+  assert(
+    immutRejectedCount === 4 && !immutFetchCalled,
+    'KM02B-EXT-3: Immutable states (PENDING_REVIEW/PUBLISHED/WITHDRAWN/ARCHIVED) rejected before fetch or update'
+  );
+
+  // Concurrent state mutation & concurrent content mutation rejected inside transaction
+  const concStatusDb = createMockDocDb({
+    id: 904,
+    status: DocumentStatus.DRAFT,
+    content: 'Original content',
+    mediaAssetId: 702,
+    mediaAsset: {
+      id: 702,
+      publicId: 'apartment/documents/text_902',
+      resourceType: 'raw',
+      deliveryType: 'authenticated',
+      format: 'pdf',
+      bytes: textPdf.byteLength,
+      isConfirmed: true,
+    },
+  });
+  let concStatusErr = '';
+  try {
+    await extractDocumentPreviewAndPersist(904, {
+      dbClient: concStatusDb,
+      fetchPdfBytes: async () => {
+        concStatusDb.state.status = DocumentStatus.PENDING_REVIEW;
+        return { buffer: textPdf };
+      },
+    });
+  } catch (err: any) {
+    concStatusErr = String(err?.message || '');
+  }
+
+  const concContentDb = createMockDocDb({
+    id: 905,
+    status: DocumentStatus.DRAFT,
+    content: 'Original content v1',
+    mediaAssetId: 702,
+    mediaAsset: {
+      id: 702,
+      publicId: 'apartment/documents/text_902',
+      resourceType: 'raw',
+      deliveryType: 'authenticated',
+      format: 'pdf',
+      bytes: textPdf.byteLength,
+      isConfirmed: true,
+    },
+  });
+  let concContentErr = '';
+  try {
+    await extractDocumentPreviewAndPersist(905, {
+      dbClient: concContentDb,
+      fetchPdfBytes: async () => {
+        concContentDb.state.content = 'Concurrently edited content v2';
+        return { buffer: textPdf };
+      },
+    });
+  } catch (err: any) {
+    concContentErr = String(err?.message || '');
+  }
+  assert(
+    concStatusErr === 'IMMUTABLE_DOCUMENT_EXTRACTION' &&
+      concStatusDb.updates.length === 0 &&
+      concContentErr === 'IMMUTABLE_DOCUMENT_EXTRACTION' &&
+      concContentDb.updates.length === 0,
+    'KM02B-EXT-4: Concurrent status or content mutation during fetch aborts cleanly inside transaction'
+  );
 
   console.log(`\n📊 KẾT QUẢ DOCUMENTS WAVE 1 UNIT: ${passed} ĐẠT | ${failed} THẤT BẠI\n`);
   if (failed > 0) process.exit(1);

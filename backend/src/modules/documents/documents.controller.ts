@@ -1768,8 +1768,9 @@ router.post('/:id/ingest', requirePermissions('documents.manage'), async (req: R
     const id = parsePositiveInt(req.params.id);
     if (!id) return res.status(400).json({ success: false, data: null, message: 'ID tài liệu không hợp lệ.' });
 
+    const currentUser = req.user!;
     const auditCtx = buildAuditContextFromRequest(req);
-    const result = await runDocumentIngestion(id);
+    const result = await runDocumentIngestion(id, { actor: currentUser });
     if (result.disabled || !result.outcome) {
       return res.status(503).json({
         success: false,
@@ -1817,6 +1818,22 @@ router.post('/:id/ingest', requirePermissions('documents.manage'), async (req: R
   } catch (error: any) {
     if (error?.message === 'DOCUMENT_NOT_FOUND') {
       return res.status(404).json({ success: false, data: null, message: 'Không tìm thấy tài liệu.' });
+    }
+    if (error?.message === 'DEPARTMENT_SCOPE_VIOLATION') {
+      return res.status(403).json({
+        success: false,
+        code: 'DEPARTMENT_SCOPE_VIOLATION',
+        data: null,
+        message: 'Bạn không có quyền trích xuất tài liệu thuộc phòng ban khác.',
+      });
+    }
+    if (error?.message === 'IMMUTABLE_DOCUMENT') {
+      return res.status(409).json({
+        success: false,
+        code: 'IMMUTABLE_DOCUMENT',
+        data: null,
+        message: 'Chỉ được chạy trích xuất tài liệu ở trạng thái DRAFT hoặc REJECTED.',
+      });
     }
     console.error('[Documents Error - POST /:id/ingest]:', sanitizeForLog(String(error?.message || error)));
     return res.status(500).json({ success: false, data: null, message: 'Lỗi máy chủ khi trích xuất nội dung tài liệu.' });

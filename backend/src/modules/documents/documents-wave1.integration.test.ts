@@ -10,6 +10,7 @@ import {
   DocumentCategory,
   DocumentStatus,
   DocumentVisibility,
+  PermissionOverrideEffect,
   Role,
   RoomStatus,
   StaffDepartment,
@@ -930,6 +931,325 @@ export async function runDocumentsWave1IntegrationTests(
         archWithdrawn.body?.data?.status === DocumentStatus.ARCHIVED,
       'KM-WD-2: WITHDRAWN revokes resident access, blocks re-publish & extract-preview (409), and permits retention archive (200)'
     );
+
+    // =========================================================================
+    // AUD-B01: Real HTTP Integration Tests for UserPermissionOverride on STAFF
+    // =========================================================================
+    const createdOverrideIds: number[] = [];
+    try {
+      const [permReview, permPublish, permManage] = await Promise.all([
+        prisma.permission.findUnique({ where: { key: 'documents.review' }, select: { id: true } }),
+        prisma.permission.findUnique({ where: { key: 'documents.publish' }, select: { id: true } }),
+        prisma.permission.findUnique({ where: { key: 'documents.manage' }, select: { id: true } }),
+      ]);
+      assert(
+        Boolean(permReview?.id && permPublish?.id && permManage?.id),
+        'KM02B-OV-0: Seeded Permission records exist for documents.review, documents.publish and documents.manage'
+      );
+
+      if (permReview?.id && permPublish?.id) {
+        const ovReview = await prisma.userPermissionOverride.create({
+          data: {
+            userId: ops2.user.id,
+            permissionId: permReview.id,
+            effect: PermissionOverrideEffect.GRANT,
+            reason: `KM02B override test ${RUN}`,
+            grantedById: admin.user.id,
+          },
+        });
+        createdOverrideIds.push(ovReview.id);
+        const ovPublish = await prisma.userPermissionOverride.create({
+          data: {
+            userId: ops2.user.id,
+            permissionId: permPublish.id,
+            effect: PermissionOverrideEffect.GRANT,
+            reason: `KM02B override test ${RUN}`,
+            grantedById: admin.user.id,
+          },
+        });
+        createdOverrideIds.push(ovPublish.id);
+
+        // 1. Cross-department review/approve/reject/request-changes with overrides -> 403 DEPARTMENT_SCOPE_VIOLATION
+        const secPendingDoc = await prisma.buildingDocument.create({
+          data: {
+            title: `Security pending review ${RUN}`,
+            documentCode: `KM-SCP-${CODE_TAG}`,
+            category: DocumentCategory.INTERNAL_SOP,
+            visibility: DocumentVisibility.STAFF_ONLY,
+            status: DocumentStatus.PENDING_REVIEW,
+            ownerDepartment: StaffDepartment.SECURITY,
+            sourceAuthority: 'Phòng An ninh',
+            sourceReference: `ANP-${CODE_TAG}`,
+            content: '# Quy trình kiểm soát cổng mật\nNội dung nội bộ An ninh.',
+            ingestionStatus: 'EXTRACTED',
+            extractedText: '# Quy trình kiểm soát cổng mật\nNội dung nội bộ An ninh.',
+            extractedAt: new Date(),
+            createdById: security.user.id,
+            submittedById: security.user.id,
+            submittedAt: new Date(),
+          },
+        });
+        tracker.trackBuildingDocument(secPendingDoc.id);
+
+        const ovCrossApprove = await callApi({ method: 'POST', path: `/documents/${secPendingDoc.id}/approve`, token: ops2.token });
+        const ovCrossReject = await callApi({ method: 'POST', path: `/documents/${secPendingDoc.id}/reject`, token: ops2.token, body: { reason: 'Cố tình từ chối phòng ban khác.' } });
+        const ovCrossChanges = await callApi({ method: 'POST', path: `/documents/${secPendingDoc.id}/request-changes`, token: ops2.token, body: { reason: 'Cố tình yêu cầu sửa phòng ban khác.' } });
+        assert(
+          ovCrossApprove.statusCode === 403 &&
+            ovCrossApprove.body?.code === 'DEPARTMENT_SCOPE_VIOLATION' &&
+            ovCrossReject.statusCode === 403 &&
+            ovCrossReject.body?.code === 'DEPARTMENT_SCOPE_VIOLATION' &&
+            ovCrossChanges.statusCode === 403 &&
+            ovCrossChanges.body?.code === 'DEPARTMENT_SCOPE_VIOLATION',
+          'KM02B-OV-1: STAFF with documents.review/publish overrides cannot review another department (403 DEPARTMENT_SCOPE_VIOLATION)'
+        );
+
+        // 2. Self-approve / self-reject with overrides -> 403 MAKER_CHECKER_VIOLATION
+        const ops2OwnDraft = await callApi({
+          method: 'POST',
+          path: '/documents',
+          token: ops2.token,
+          body: {
+            title: `Ops2 own draft ${RUN}`,
+            documentCode: `KM-O2S-${CODE_TAG}`,
+            category: 'UTILITY_GUIDE',
+            visibility: 'RESIDENTS',
+            sourceAuthority: 'Phòng Vận hành',
+            sourceReference: `O2S-${CODE_TAG}`,
+            content: '# Quy định nội bộ vận hành\nNgười tạo không tự duyệt.',
+          },
+        });
+        const ops2OwnId = ops2OwnDraft.body?.data?.id;
+        if (ops2OwnId) tracker.trackBuildingDocument(ops2OwnId);
+        await callApi({ method: 'POST', path: `/documents/${ops2OwnId}/extract-preview`, token: ops2.token });
+        await callApi({ method: 'POST', path: `/documents/${ops2OwnId}/submit-review`, token: ops2.token });
+        await trackDocNotifications(ops2OwnId);
+
+        const ovSelfApprove = await callApi({ method: 'POST', path: `/documents/${ops2OwnId}/approve`, token: ops2.token });
+        const ovSelfReject = await callApi({ method: 'POST', path: `/documents/${ops2OwnId}/reject`, token: ops2.token, body: { reason: 'Cố tình tự từ chối tài liệu.' } });
+        assert(
+          ovSelfApprove.statusCode === 403 &&
+            ovSelfApprove.body?.code === 'MAKER_CHECKER_VIOLATION' &&
+            ovSelfReject.statusCode === 403 &&
+            ovSelfReject.body?.code === 'MAKER_CHECKER_VIOLATION',
+          'KM02B-OV-2: STAFF with documents.review/publish overrides cannot bypass Maker-Checker on own doc (403)'
+        );
+
+        // 3. Different authorized reviewer in the same OPERATIONS department succeeds
+        const opsPeerDraft = await callApi({
+          method: 'POST',
+          path: '/documents',
+          token: ops.token,
+          body: {
+            title: `Ops peer draft ${RUN}`,
+            documentCode: `KM-OPP-${CODE_TAG}`,
+            category: 'UTILITY_GUIDE',
+            visibility: 'RESIDENTS',
+            sourceAuthority: 'Phòng Vận hành',
+            sourceReference: `OPP-${CODE_TAG}`,
+            effectiveFrom: new Date('2026-01-01T00:00:00.000Z').toISOString(),
+            content: '# Hướng dẫn vận hành cùng phòng\nDuyệt bởi đồng nghiệp có override.',
+          },
+        });
+        const opsPeerId = opsPeerDraft.body?.data?.id;
+        if (opsPeerId) tracker.trackBuildingDocument(opsPeerId);
+        await callApi({ method: 'POST', path: `/documents/${opsPeerId}/extract-preview`, token: ops.token });
+        await callApi({ method: 'POST', path: `/documents/${opsPeerId}/submit-review`, token: ops.token });
+        await trackDocNotifications(opsPeerId);
+
+        const ovPeerApprove = await callApi({
+          method: 'POST',
+          path: `/documents/${opsPeerId}/approve`,
+          token: ops2.token,
+          body: { note: 'Đồng nghiệp cùng phòng ban phê duyệt.' },
+        });
+        assert(
+          ovPeerApprove.statusCode === 200 &&
+            ovPeerApprove.body?.data?.status === DocumentStatus.PUBLISHED,
+          'KM02B-OV-3: Independent same-department STAFF reviewer with overrides approves successfully (200 PUBLISHED)'
+        );
+      }
+
+      // =========================================================================
+      // AUD-C01: Real HTTP Integration Tests for POST /api/documents/:id/ingest
+      // =========================================================================
+      const secSopSecretHeading = `SECRET_SEC_SOP_HEADING_${CODE_TAG}`;
+      const secPubSecretHeading = `SEC_PUBLIC_DRAFT_HEADING_${CODE_TAG}`;
+
+      const secSopDraft = await prisma.buildingDocument.create({
+        data: {
+          title: `Security SOP Ingest ${RUN}`,
+          documentCode: `KM-ISOP-${CODE_TAG}`,
+          category: DocumentCategory.INTERNAL_SOP,
+          visibility: DocumentVisibility.STAFF_ONLY,
+          status: DocumentStatus.DRAFT,
+          ownerDepartment: StaffDepartment.SECURITY,
+          sourceAuthority: 'Phòng An ninh',
+          sourceReference: `ISOP-${CODE_TAG}`,
+          content: `# ${secSopSecretHeading}\nQuy trình an ninh nội bộ chỉ dành cho An ninh.`,
+          createdById: security.user.id,
+        },
+      });
+      tracker.trackBuildingDocument(secSopDraft.id);
+
+      const secPubDraft = await prisma.buildingDocument.create({
+        data: {
+          title: `Security Public Draft Ingest ${RUN}`,
+          documentCode: `KM-IPUB-${CODE_TAG}`,
+          category: DocumentCategory.RESIDENT_INFO,
+          visibility: DocumentVisibility.RESIDENTS,
+          status: DocumentStatus.DRAFT,
+          ownerDepartment: StaffDepartment.SECURITY,
+          sourceAuthority: 'Phòng An ninh',
+          sourceReference: `IPUB-${CODE_TAG}`,
+          content: `# ${secPubSecretHeading}\nHướng dẫn giữ an ninh chung cho cư dân.`,
+          createdById: security.user.id,
+        },
+      });
+      tracker.trackBuildingDocument(secPubDraft.id);
+
+      const secNoManage = await mkUser('w1_secnomg', Role.STAFF, StaffDepartment.SECURITY, null);
+      if (permManage?.id) {
+        const revokeManage = await prisma.userPermissionOverride.create({
+          data: {
+            userId: secNoManage.user.id,
+            permissionId: permManage.id,
+            effect: PermissionOverrideEffect.REVOKE,
+            reason: `KM02B revoke manage test ${RUN}`,
+            grantedById: admin.user.id,
+          },
+        });
+        createdOverrideIds.push(revokeManage.id);
+      }
+
+      const prevRagFlag = process.env.RAG_INGESTION_ENABLED;
+      delete process.env.RAG_INGESTION_ENABLED;
+
+      // 7. Disabled feature flag returns 503 RAG_INGESTION_DISABLED
+      const ingestDisabledBefore = await callApi({ method: 'POST', path: `/documents/${secPubDraft.id}/ingest`, token: security.token });
+      assert(
+        ingestDisabledBefore.statusCode === 503 &&
+          ingestDisabledBefore.body?.code === 'RAG_INGESTION_DISABLED' &&
+          ingestDisabledBefore.body?.data === null,
+        'KM02B-ING-0: POST /documents/:id/ingest returns 503 RAG_INGESTION_DISABLED when flag is off'
+      );
+
+      try {
+        process.env.RAG_INGESTION_ENABLED = 'true';
+
+        // 1. Foreign STAFF -> SECURITY INTERNAL_SOP -> 403 DEPARTMENT_SCOPE_VIOLATION, zero leak
+        const techIngSop = await callApi({ method: 'POST', path: `/documents/${secSopDraft.id}/ingest`, token: tech.token });
+        const techIngSopRaw = JSON.stringify(techIngSop.body ?? {});
+        assert(
+          techIngSop.statusCode === 403 &&
+            techIngSop.body?.code === 'DEPARTMENT_SCOPE_VIOLATION' &&
+            techIngSop.body?.data === null &&
+            !techIngSopRaw.includes(secSopSecretHeading) &&
+            !techIngSopRaw.includes('sections'),
+          'KM02B-ING-1: Foreign STAFF cannot ingest SECURITY INTERNAL_SOP (403 DEPARTMENT_SCOPE_VIOLATION, zero leak)'
+        );
+
+        // 2. Foreign STAFF -> SECURITY resident-visible DRAFT -> 403 DEPARTMENT_SCOPE_VIOLATION, zero leak
+        const techIngPub = await callApi({ method: 'POST', path: `/documents/${secPubDraft.id}/ingest`, token: tech.token });
+        const techIngPubRaw = JSON.stringify(techIngPub.body ?? {});
+        assert(
+          techIngPub.statusCode === 403 &&
+            techIngPub.body?.code === 'DEPARTMENT_SCOPE_VIOLATION' &&
+            techIngPub.body?.data === null &&
+            !techIngPubRaw.includes(secPubSecretHeading) &&
+            !techIngPubRaw.includes('sections'),
+          'KM02B-ING-2: Foreign STAFF cannot ingest SECURITY resident-visible DRAFT (403 DEPARTMENT_SCOPE_VIOLATION, zero leak)'
+        );
+
+        // 3. Same-department STAFF lacking documents.manage (REVOKE override) -> 403, zero leak
+        const noPermIng = await callApi({ method: 'POST', path: `/documents/${secPubDraft.id}/ingest`, token: secNoManage.token });
+        const noPermIngRaw = JSON.stringify(noPermIng.body ?? {});
+        assert(
+          noPermIng.statusCode === 403 &&
+            !noPermIngRaw.includes(secPubSecretHeading) &&
+            !noPermIngRaw.includes('sections'),
+          'KM02B-ING-3: Same-department STAFF without documents.manage is denied (403, zero leak)'
+        );
+
+        // 4 & 5. Immutable lifecycle states rejected with 409 IMMUTABLE_DOCUMENT
+        const immutDocIds: Array<{ status: DocumentStatus; id: number }> = [];
+        for (const immutStatus of [
+          DocumentStatus.PENDING_REVIEW,
+          DocumentStatus.PUBLISHED,
+          DocumentStatus.WITHDRAWN,
+          DocumentStatus.ARCHIVED,
+        ]) {
+          const d = await prisma.buildingDocument.create({
+            data: {
+              title: `Security ${immutStatus} ${RUN}`,
+              documentCode: `KM-IM-${immutStatus.slice(0, 3)}-${CODE_TAG}`,
+              category: DocumentCategory.INTERNAL_SOP,
+              visibility: DocumentVisibility.STAFF_ONLY,
+              status: immutStatus,
+              ownerDepartment: StaffDepartment.SECURITY,
+              sourceAuthority: 'Phòng An ninh',
+              sourceReference: `IM-${immutStatus.slice(0, 3)}-${CODE_TAG}`,
+              content: `# IMMUT_${immutStatus}_${CODE_TAG}\nTrạng thái bất biến.`,
+              createdById: security.user.id,
+            },
+          });
+          tracker.trackBuildingDocument(d.id);
+          immutDocIds.push({ status: immutStatus, id: d.id });
+        }
+
+        let immutAllOk = true;
+        for (const entry of immutDocIds) {
+          const r = await callApi({ method: 'POST', path: `/documents/${entry.id}/ingest`, token: security.token });
+          const raw = JSON.stringify(r.body ?? {});
+          if (
+            r.statusCode !== 409 ||
+            r.body?.code !== 'IMMUTABLE_DOCUMENT' ||
+            r.body?.data !== null ||
+            raw.includes(`IMMUT_${entry.status}_${CODE_TAG}`)
+          ) {
+            immutAllOk = false;
+          }
+        }
+        assert(
+          immutAllOk,
+          'KM02B-ING-4: Authorized same-department STAFF rejected with 409 IMMUTABLE_DOCUMENT on PENDING_REVIEW, PUBLISHED, WITHDRAWN, ARCHIVED'
+        );
+
+        // 6. Authorized same-department STAFF succeeds on eligible mutable DRAFT
+        const okIng = await callApi({ method: 'POST', path: `/documents/${secPubDraft.id}/ingest`, token: security.token });
+        const dbAfterIng = await prisma.buildingDocument.findUnique({
+          where: { id: secPubDraft.id },
+          select: { ingestionStatus: true, extractedText: true },
+        });
+        assert(
+          okIng.statusCode === 200 &&
+            okIng.body?.data?.ingestionStatus === 'EXTRACTED' &&
+            okIng.body?.data?.sectionCount >= 1 &&
+            dbAfterIng?.ingestionStatus === 'EXTRACTED' &&
+            Boolean(dbAfterIng?.extractedText?.includes(secPubSecretHeading)),
+          'KM02B-ING-5: Authorized same-department STAFF ingests eligible DRAFT when flag enabled (200 EXTRACTED)'
+        );
+      } finally {
+        if (prevRagFlag === undefined) {
+          delete process.env.RAG_INGESTION_ENABLED;
+        } else {
+          process.env.RAG_INGESTION_ENABLED = prevRagFlag;
+        }
+      }
+
+      // Restore check: flag is off again -> 503
+      const ingestDisabledAfter = await callApi({ method: 'POST', path: `/documents/${secPubDraft.id}/ingest`, token: security.token });
+      assert(
+        ingestDisabledAfter.statusCode === 503 && ingestDisabledAfter.body?.code === 'RAG_INGESTION_DISABLED',
+        'KM02B-ING-6: Restoring RAG_INGESTION_ENABLED returns 503 RAG_INGESTION_DISABLED'
+      );
+    } finally {
+      if (createdOverrideIds.length > 0) {
+        await prisma.userPermissionOverride.deleteMany({
+          where: { id: { in: createdOverrideIds } },
+        });
+      }
+    }
   } finally {
     server.close();
   }

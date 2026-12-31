@@ -14,6 +14,7 @@ import {
   PDF_EXTRACT_TIMEOUT_MS,
 } from './ingestion.types';
 import { generateSignedAccessUrl } from '../../media/services/media-upload.service';
+import { canUserManageDocumentInScope, type DocumentScopeActor } from '../documents.policy';
 import { validateDocumentForPublish } from '../documents.validator';
 import { parseMarkdownDocument } from './markdown.parser';
 import { extractPdfTextSafe, PdfExtractOptions } from './pdf.extractor';
@@ -93,9 +94,107 @@ export async function ingestDocumentSource(input: {
   };
 }
 
+async function resolveAttachmentOrContentOutcome(
+  doc: {
+    content?: string | null;
+    mediaAsset?: {
+      id: number;
+      publicId: string;
+      resourceType: string;
+      deliveryType: string;
+      format: string | null;
+      bytes: number;
+      isConfirmed: boolean;
+    } | null;
+  },
+  options: {
+    pdfBuffer?: Buffer | null;
+    pdfOptions?: PdfExtractOptions;
+    fetchPdfBytes?: (mediaAsset: any) => Promise<{ buffer: Buffer | null; error?: string }>;
+  } = {}
+): Promise<{ outcome: DocumentIngestionOutcome; pageCount: number | null }> {
+  if (options.pdfBuffer) {
+    const outcome = await ingestDocumentSource({
+      pdfBuffer: options.pdfBuffer,
+      pdfOptions: options.pdfOptions,
+    });
+    return { outcome, pageCount: outcome.pageCount ?? null };
+  }
+
+  // P1-01: Khi có tệp đính kèm, LUÔN ưu tiên xử lý tệp đính kèm (PDF/ảnh),
+  // KHÔNG cho phép trường `content` tự do bỏ qua bước trích xuất PDF/kiểm tra ảnh.
+  if (doc.mediaAsset && doc.mediaAsset.isConfirmed) {
+    const fmt = String(doc.mediaAsset.format || '').toLowerCase();
+    const rType = String(doc.mediaAsset.resourceType || '').toLowerCase();
+    if (fmt === 'pdf' || rType === 'raw') {
+      const fetcher = options.fetchPdfBytes ?? defaultFetchPdfFromSignedMedia;
+      const fetched = await fetcher(doc.mediaAsset);
+      if (!fetched.buffer) {
+        return {
+          outcome: {
+            status: DocumentIngestionStatus.NEEDS_MANUAL_REVIEW,
+            extractedText: null,
+            contentSha256: null,
+            sections: [],
+            pageCount: undefined,
+            errorCode: 'PDF_FETCH_UNAVAILABLE',
+            errorMessage: sanitizeIngestionError(
+              fetched.error || 'Không thể tải tệp PDF để trích xuất; cần rà soát thủ công.'
+            ),
+          },
+          pageCount: null,
+        };
+      }
+      const outcome = await ingestDocumentSource({
+        pdfBuffer: fetched.buffer,
+        pdfOptions: options.pdfOptions,
+      });
+      return { outcome, pageCount: outcome.pageCount ?? null };
+    }
+    if (['jpg', 'jpeg', 'png', 'webp'].includes(fmt) || rType === 'image') {
+      return {
+        outcome: {
+          status: DocumentIngestionStatus.NEEDS_MANUAL_REVIEW,
+          extractedText: null,
+          contentSha256: null,
+          sections: [],
+          errorCode: 'IMAGE_MANUAL_REVIEW_REQUIRED',
+          errorMessage: sanitizeIngestionError(
+            'Tệp đính kèm dạng hình ảnh không hỗ trợ OCR tự động; vui lòng nhập bản chép tay và rà soát thủ công.'
+          ),
+        },
+        pageCount: null,
+      };
+    }
+    return {
+      outcome: {
+        status: DocumentIngestionStatus.FAILED,
+        extractedText: null,
+        contentSha256: null,
+        sections: [],
+        errorCode: 'UNSUPPORTED_ATTACHMENT_FORMAT',
+        errorMessage: sanitizeIngestionError(`Định dạng tệp .${fmt || 'unknown'} không được hỗ trợ trích xuất tự động.`),
+      },
+      pageCount: null,
+    };
+  }
+
+  if (typeof doc.content === 'string' && doc.content.trim().length > 0) {
+    return { outcome: await ingestDocumentSource({ content: doc.content }), pageCount: null };
+  }
+
+  return { outcome: await ingestDocumentSource({ content: null, pdfBuffer: null }), pageCount: null };
+}
+
 export async function runDocumentIngestion(
   documentId: number,
-  options: { pdfBuffer?: Buffer | null; pdfOptions?: PdfExtractOptions; dbClient?: any } = {}
+  options: {
+    actor?: DocumentScopeActor;
+    pdfBuffer?: Buffer | null;
+    pdfOptions?: PdfExtractOptions;
+    dbClient?: any;
+    fetchPdfBytes?: (mediaAsset: any) => Promise<{ buffer: Buffer | null; error?: string }>;
+  } = {}
 ): Promise<{
   disabled: boolean;
   outcome?: DocumentIngestionOutcome;
@@ -109,8 +208,22 @@ export async function runDocumentIngestion(
     where: { id: documentId },
     select: {
       id: true,
+      status: true,
+      ownerDepartment: true,
       content: true,
+      contentSha256: true,
       mediaAssetId: true,
+      mediaAsset: {
+        select: {
+          id: true,
+          publicId: true,
+          resourceType: true,
+          deliveryType: true,
+          format: true,
+          bytes: true,
+          isConfirmed: true,
+        },
+      },
     },
   });
 
@@ -118,22 +231,65 @@ export async function runDocumentIngestion(
     throw new Error('DOCUMENT_NOT_FOUND');
   }
 
-  const outcome = await ingestDocumentSource({
-    content: doc.content,
+  if (options.actor && !canUserManageDocumentInScope(doc, options.actor)) {
+    throw new Error('DEPARTMENT_SCOPE_VIOLATION');
+  }
+
+  if (doc.status !== DocumentStatus.DRAFT && doc.status !== DocumentStatus.REJECTED) {
+    throw new Error('IMMUTABLE_DOCUMENT');
+  }
+
+  const { outcome, pageCount } = await resolveAttachmentOrContentOutcome(doc, {
     pdfBuffer: options.pdfBuffer ?? null,
     pdfOptions: options.pdfOptions,
+    fetchPdfBytes: options.fetchPdfBytes,
   });
 
-  await db.buildingDocument.update({
-    where: { id: documentId },
-    data: {
-      extractedText: outcome.status === DocumentIngestionStatus.EXTRACTED ? outcome.extractedText : null,
-      extractedAt: outcome.status === DocumentIngestionStatus.EXTRACTED ? new Date() : null,
-      contentSha256: outcome.contentSha256 ?? undefined,
-      ingestionStatus: outcome.status as DocumentIngestionStatus,
-      ingestionError: outcome.status === DocumentIngestionStatus.EXTRACTED ? null : outcome.errorMessage ?? null,
-    },
-  });
+  const persistTx = async (tx: any) => {
+    if (typeof tx.$queryRaw === 'function') {
+      await tx.$queryRaw`SELECT id FROM "BuildingDocument" WHERE id = ${documentId} FOR UPDATE`;
+    }
+    const current = await tx.buildingDocument.findUnique({
+      where: { id: documentId },
+      select: {
+        id: true,
+        status: true,
+        ownerDepartment: true,
+        mediaAssetId: true,
+        content: true,
+      },
+    });
+    if (!current) {
+      throw new Error('DOCUMENT_NOT_FOUND');
+    }
+    if (options.actor && !canUserManageDocumentInScope(current, options.actor)) {
+      throw new Error('DEPARTMENT_SCOPE_VIOLATION');
+    }
+    if (current.status !== DocumentStatus.DRAFT && current.status !== DocumentStatus.REJECTED) {
+      throw new Error('IMMUTABLE_DOCUMENT');
+    }
+    if (current.mediaAssetId !== doc.mediaAssetId || current.content !== doc.content) {
+      throw new Error('IMMUTABLE_DOCUMENT');
+    }
+
+    return tx.buildingDocument.update({
+      where: { id: documentId },
+      data: {
+        extractedText: outcome.status === DocumentIngestionStatus.EXTRACTED ? outcome.extractedText : null,
+        extractedPageCount: pageCount,
+        extractedAt: outcome.status === DocumentIngestionStatus.EXTRACTED ? new Date() : null,
+        contentSha256: outcome.contentSha256 ?? doc.contentSha256 ?? undefined,
+        ingestionStatus: outcome.status as DocumentIngestionStatus,
+        ingestionError: outcome.status === DocumentIngestionStatus.EXTRACTED ? null : outcome.errorMessage ?? null,
+      },
+    });
+  };
+
+  if (typeof db.$transaction === 'function') {
+    await db.$transaction(persistTx);
+  } else {
+    await persistTx(db);
+  }
 
   return { disabled: false, outcome };
 }
@@ -314,62 +470,10 @@ export async function extractDocumentPreviewAndPersist(
     throw new Error('IMMUTABLE_DOCUMENT_EXTRACTION');
   }
 
-  let outcome: DocumentIngestionOutcome;
-  let pageCount: number | null = null;
-
-  // P1-01: Khi có tệp đính kèm, LUÔN ưu tiên xử lý tệp đính kèm (PDF/ảnh),
-  // KHÔNG cho phép trường `content` tự do bỏ qua bước trích xuất PDF/kiểm tra ảnh.
-  if (doc.mediaAsset && doc.mediaAsset.isConfirmed) {
-    const fmt = String(doc.mediaAsset.format || '').toLowerCase();
-    const rType = String(doc.mediaAsset.resourceType || '').toLowerCase();
-    if (fmt === 'pdf' || rType === 'raw') {
-      const fetcher = options.fetchPdfBytes ?? defaultFetchPdfFromSignedMedia;
-      const fetched = await fetcher(doc.mediaAsset);
-      if (!fetched.buffer) {
-        outcome = {
-          status: DocumentIngestionStatus.NEEDS_MANUAL_REVIEW,
-          extractedText: null,
-          contentSha256: null,
-          sections: [],
-          pageCount: undefined,
-          errorCode: 'PDF_FETCH_UNAVAILABLE',
-          errorMessage: sanitizeIngestionError(
-            fetched.error || 'Không thể tải tệp PDF để trích xuất; cần rà soát thủ công.'
-          ),
-        };
-      } else {
-        outcome = await ingestDocumentSource({
-          pdfBuffer: fetched.buffer,
-          pdfOptions: options.pdfOptions,
-        });
-        pageCount = outcome.pageCount ?? null;
-      }
-    } else if (['jpg', 'jpeg', 'png', 'webp'].includes(fmt) || rType === 'image') {
-      outcome = {
-        status: DocumentIngestionStatus.NEEDS_MANUAL_REVIEW,
-        extractedText: null,
-        contentSha256: null,
-        sections: [],
-        errorCode: 'IMAGE_MANUAL_REVIEW_REQUIRED',
-        errorMessage: sanitizeIngestionError(
-          'Tệp đính kèm dạng hình ảnh không hỗ trợ OCR tự động; vui lòng nhập bản chép tay và rà soát thủ công.'
-        ),
-      };
-    } else {
-      outcome = {
-        status: DocumentIngestionStatus.FAILED,
-        extractedText: null,
-        contentSha256: null,
-        sections: [],
-        errorCode: 'UNSUPPORTED_ATTACHMENT_FORMAT',
-        errorMessage: sanitizeIngestionError(`Định dạng tệp .${fmt || 'unknown'} không được hỗ trợ trích xuất tự động.`),
-      };
-    }
-  } else if (typeof doc.content === 'string' && doc.content.trim().length > 0) {
-    outcome = await ingestDocumentSource({ content: doc.content });
-  } else {
-    outcome = await ingestDocumentSource({ content: null, pdfBuffer: null });
-  }
+  const { outcome, pageCount } = await resolveAttachmentOrContentOutcome(doc, {
+    pdfOptions: options.pdfOptions,
+    fetchPdfBytes: options.fetchPdfBytes,
+  });
 
   // P1-02: Khóa dòng và kiểm tra lại trạng thái + nguồn trước khi ghi kết quả trích xuất
   const persistTx = async (tx: any) => {
