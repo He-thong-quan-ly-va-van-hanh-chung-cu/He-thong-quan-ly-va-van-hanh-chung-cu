@@ -313,6 +313,7 @@ jobs:
               'PaymentReversal_valid_check',
               'InvoiceAdjustment_valid_check',
               'ExpenseVoucher_valid_check',
+              'ExpenseVoucher_submitter_checker_check',
               'Budget_valid_check',
               'AccountingPeriod_format_check',
               'Room_archive_consistency_check',

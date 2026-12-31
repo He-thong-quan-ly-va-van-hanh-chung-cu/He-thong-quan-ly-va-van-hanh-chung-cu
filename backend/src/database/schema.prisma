@@ -16,10 +16,11 @@ generator client {
 
 // 1. Phân quyền vai trò người dùng trong hệ thống (RBAC)
 enum Role {
-  ADMIN // Quản lý/Admin tòa nhà: quản trị tổ chức, nhân sự, phân quyền, cấu hình, Audit Log, giám sát
+  ADMIN // Quản lý/Admin tòa nhà: quản trị tổ chức, nhân sự, phân quyền, cấu hình, Audit Log, giám sát & phê duyệt tài chính độc lập
   STAFF // Nhân viên Ban quản lý: phân loại theo phòng ban (StaffDepartment) & bộ quyền chi tiết
   RESIDENT // Cư dân: Báo hỏng, tra cứu hóa đơn, quét mã QR nộp tiền, gửi hòm thư góp ý
-  BQT // Ban quản trị độc lập (tài khoản tùy chọn): giám sát & phê duyệt vượt hạn mức
+  /// @deprecated LEGACY READ-ONLY: Decommissioned in ACTOR-3ACTOR-01. Preserved only for historical User/AuditLog integrity.
+  BQT
 }
 
 // 1b. Phòng ban trực thuộc Ban quản lý (chỉ áp dụng khi role = STAFF)
@@ -194,6 +195,8 @@ enum InvoiceAdjustmentStatus {
 enum ExpenseVoucherStatus {
   DRAFT
   PENDING_APPROVAL
+  PENDING_ADMIN_APPROVAL
+  /// @deprecated LEGACY READ-ONLY: Decommissioned in ACTOR-3ACTOR-01. Replaced by PENDING_ADMIN_APPROVAL.
   PENDING_BQT_APPROVAL
   APPROVED
   PAID
@@ -645,6 +648,7 @@ model User {
   createdAdjustments      InvoiceAdjustment[]  @relation("CreatedInvoiceAdjustments")
   approvedAdjustments     InvoiceAdjustment[]  @relation("ApprovedInvoiceAdjustments")
   createdExpenses         ExpenseVoucher[]     @relation("CreatedExpenseVouchers")
+  submittedExpenses       ExpenseVoucher[]     @relation("SubmittedExpenseVouchers")
   approvedExpenses        ExpenseVoucher[]     @relation("ApprovedExpenseVouchers")
   paidExpenses            ExpenseVoucher[]     @relation("PaidExpenseVouchers")
   createdBudgets          Budget[]             @relation("CreatedBudgets")
@@ -1509,6 +1513,9 @@ model ExpenseVoucher {
   status          ExpenseVoucherStatus @default(DRAFT)
   createdById     Int
   createdBy       User                 @relation("CreatedExpenseVouchers", fields: [createdById], references: [id], onDelete: Restrict)
+  submittedById   Int?
+  submittedBy     User?                @relation("SubmittedExpenseVouchers", fields: [submittedById], references: [id], onDelete: SetNull)
+  submittedAt     DateTime?
   approvedById    Int?
   approvedBy      User?                @relation("ApprovedExpenseVouchers", fields: [approvedById], references: [id], onDelete: SetNull)
   paidById        Int?
