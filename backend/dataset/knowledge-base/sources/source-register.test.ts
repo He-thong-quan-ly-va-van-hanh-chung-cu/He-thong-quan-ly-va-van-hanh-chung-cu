@@ -201,5 +201,32 @@ assert(
   'SR-14: All PUBLIC-KB-01 & FUTURE_EFFECTIVE sources enforce doNotIndex=true, PENDING_REVIEW, PDPL=INTERNAL_GOVERNANCE, and 240/2026 flags 42/2026 future effective date'
 );
 
+// SR-15: PUBLIC-KB-01A reconciliation, zero duplicate sourceIds, 113/142 links & future legal gating
+const allIds = (reg.sources || []).map((s: any) => s.sourceId);
+const hasUniqueIds = allIds.length === new Set(allIds).size;
+const src113 = (reg.sources || []).find((s: any) => s.sourceId === 'SRC-LAW-AMEND-113-2025');
+const src142 = (reg.sources || []).find((s: any) => s.sourceId === 'SRC-LAW-AMEND-142-2025');
+const src132 = (reg.sources || []).find((s: any) => s.sourceId === 'SRC-HOUSING-LAW-132-2025');
+const src56 = (reg.sources || []).find((s: any) => s.sourceId === 'SRC-LAW-HOUSING-56-2026');
+const src42 = (reg.sources || []).find((s: any) => s.sourceId === 'SRC-LAW-PCCC-42-2026');
+const ref113 = amendRefs.find((r: any) => r.sourceId === 'REF-AMEND-113-2025-QH15');
+const ref142 = amendRefs.find((r: any) => r.sourceId === 'REF-AMEND-142-2025-QH15');
+
+assert(
+  hasUniqueIds &&
+    Boolean(src113 && src113.doNotIndex === true && src113.reviewStatus === 'PENDING_REVIEW' && src113.amends?.includes('SRC-HOUSING-LAW-132-2025')) &&
+    Boolean(src142 && src142.doNotIndex === true && src142.reviewStatus === 'PENDING_REVIEW' && src142.amends?.includes('SRC-HOUSING-LAW-132-2025')) &&
+    ref113?.downloadedSourceId === 'SRC-LAW-AMEND-113-2025' &&
+    ref142?.downloadedSourceId === 'SRC-LAW-AMEND-142-2025' &&
+    src132?.legalStatus === 'IN_FORCE_AMENDED' &&
+    src56?.legalStatus === 'FUTURE_EFFECTIVE' &&
+    src56?.effectiveFrom === '2027-07-01' &&
+    src56?.doNotIndex === true &&
+    src42?.legalStatus === 'FUTURE_EFFECTIVE' &&
+    src42?.effectiveFrom === '2027-03-01' &&
+    src42?.doNotIndex === true,
+  'SR-15: Unique sourceIds, Laws 113/142 linked to 132/VBHN-VPQH (IN_FORCE_AMENDED), 56/2026 (2027-07-01) & 42/2026 (2027-03-01) gated FUTURE_EFFECTIVE + doNotIndex'
+);
+
 console.log(`\n📊 SOURCE REGISTER VALIDATION: ${passed} ĐẠT | ${failed} THẤT BẠI\n`);
 if (failed > 0) process.exit(1);

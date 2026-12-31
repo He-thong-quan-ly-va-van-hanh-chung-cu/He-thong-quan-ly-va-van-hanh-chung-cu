@@ -1,20 +1,20 @@
 {
   "schemaVersion": "1.1.0",
-  "updatedAt": "2026-12-31T09:24:39Z",
+  "updatedAt": "2026-12-31T09:41:06Z",
   "asOfDate": "2026-12-31",
   "corpusStatus": "INCOMPLETE_MISSING_BUILDING_SOURCES",
   "approvedSourceCount": 0,
   "summary": {
-    "checkedOfficialUrls": 25,
-    "downloadedSourceCount": 16,
-    "downloadedFileCount": 24,
-    "totalDownloadedBytes": 83978034,
-    "verifiedOriginCount": 16,
-    "pendingReviewCount": 16,
+    "checkedOfficialUrls": 29,
+    "downloadedSourceCount": 18,
+    "downloadedFileCount": 28,
+    "totalDownloadedBytes": 87224324,
+    "verifiedOriginCount": 18,
+    "pendingReviewCount": 18,
     "amendingLawReferenceCount": 7,
     "unavailableOrExcludedCount": 1,
-    "confirmedScannedPdfFiles": 7,
-    "wordAlternativeFiles": 4,
+    "confirmedScannedPdfFiles": 8,
+    "wordAlternativeFiles": 5,
     "exceedsWave1Max100PagesFiles": 4
   },
   "governancePolicy": {
@@ -667,7 +667,7 @@
       "consolidatedAt": "2025-08-29",
       "effectiveFrom": null,
       "effectiveTo": "2027-06-30",
-      "legalStatus": "REVIEW_REQUIRED",
+      "legalStatus": "IN_FORCE_AMENDED",
       "jurisdiction": "NATIONAL",
       "category": "regulations",
       "officialSourceUrl": "https://vanban.chinhphu.vn/?docid=215257&pageid=27160",
@@ -680,8 +680,8 @@
       ],
       "amends": [],
       "amendedBy": [
-        "113/2025/QH15",
-        "142/2025/QH15"
+        "SRC-LAW-AMEND-113-2025",
+        "SRC-LAW-AMEND-142-2025"
       ],
       "consolidatedInstruments": [
         {
@@ -721,7 +721,7 @@
           "effectiveFrom": "2025-10-01"
         }
       ],
-      "transitionalRules": "Ngày lập VBHN (29/08/2025) không phải ngày hiệu lực chung. Chưa bao gồm 113/2025/QH15 (10/12/2025) và 142/2025/QH15 (11/12/2025); xem amendingLawReferences[]. Bị thay thế từ 01/07/2027 bởi Luật Nhà ở 56/2026/QH16 (SRC-LAW-HOUSING-56-2026) trừ chuyển tiếp Điều 129.",
+      "transitionalRules": "Ngày lập VBHN (29/08/2025) không phải ngày hiệu lực chung. Đã bị sửa đổi bổ sung sau ngày hợp nhất bởi 113/2025/QH15 (Điều 29 khoản 3, hiệu lực 01/07/2026) và 142/2025/QH15 (Điều 86 khoản 5, hiệu lực 01/03/2026); KHÔNG được coi là văn bản hợp nhất hoàn chỉnh chưa sửa đổi tại ngày 31/12/2026. Bị thay thế từ 01/07/2027 bởi Luật Nhà ở 56/2026/QH16 (SRC-LAW-HOUSING-56-2026) trừ chuyển tiếp Điều 129.",
       "files": [
         {
           "part": 1,
@@ -738,7 +738,7 @@
         }
       ],
       "alternateRepresentations": [],
-      "applicabilityNotes": "Văn bản hợp nhất Luật Nhà ở hiện hành (đến 29/08/2025, cần đọc kèm 113/2025/QH15 và 142/2025/QH15). Quy định về Ban quản trị nhà chung cư (BQT) trong luật là nghĩa vụ/cơ chế pháp lý quốc gia, không phải actor tài khoản trong phần mềm.",
+      "applicabilityNotes": "Văn bản hợp nhất Luật Nhà ở (hợp nhất tới 29/08/2025 — gồm 27/2023 + 43/2024, 47/2024, 84/2025, 90/2025, 93/2025; PHẢI đọc kèm SRC-LAW-AMEND-113-2025 và SRC-LAW-AMEND-142-2025). Vượt ngưỡng MAX_PDF_PAGES=100 (139 trang / 340,629 raw chars / 262,194 non-ws chars) — xem bản đồ phân đoạn SEG-132-01..04 trong PUBLIC_KB_01A_READINESS_REPORT.md. Quy định về Ban quản trị (BQT) trong luật là cơ chế pháp lý quốc gia, không phải actor tài khoản trong phần mềm.",
       "intendedAudience": "RESIDENTS",
       "intendedScope": "GENERAL_VIETNAM",
       "rightsAssessment": "STATUTORY_EXEMPT_DIEU_15_LUAT_SHTT — Văn bản hợp nhất Luật do Văn phòng Quốc hội ban hành (không thuộc đối tượng bảo hộ quyền tác giả theo khoản 2 Điều 15 Luật SHTT).",
@@ -771,7 +771,7 @@
       ],
       "amendedBy": [],
       "consolidatedInto": "SRC-VBHN-BXD-21-2026",
-      "transitionalRules": "Đã được hợp nhất vào Văn bản hợp nhất số 21/VBHN-BXD (SRC-VBHN-BXD-21-2026). Ưu tiên trích xuất từ 21/VBHN-BXD cho truy xuất tổng hợp vì tệp PDF ký số 54/2026/NĐ-CP là ảnh scan 22/22 trang (0 ký tự).",
+      "transitionalRules": "Đã được xác minh hợp nhất trong SRC-VBHN-BXD-21-2026 (26 lần dẫn chiếu \"54/2026/NĐ-CP\" trên 20 trang của 21-vbhn-bxd-2026.pdf). Không lập chỉ mục trùng lặp giữa bản sửa đổi gốc (PDF scan 22 trang, 0 ký tự) và bản hợp nhất 21/VBHN-BXD (106/106 trang có text layer). Giữ tệp gốc làm bằng chứng provenance.",
       "files": [
         {
           "part": 1,
@@ -841,7 +841,7 @@
           "effectiveFrom": "2027-03-01"
         }
       ],
-      "transitionalRules": "CẢNH BÁO HIỆU LỰC HỖN HỢP: 240/2026/VBHN-LQ-VPQH đã hợp nhất cả phần sửa đổi của Luật 42/2026/QH16 (SRC-LAW-PCCC-42-2026), NHƯNG Luật 42/2026/QH16 CHƯA có hiệu lực cho tới 01/03/2027. Bắt buộc tách phân đoạn trước/sau 01/03/2027 trước khi biên soạn hoặc phê duyệt cho cư dân. Đối với hiệu lực tại 31/12/2026, đối chiếu song song SRC-VBHN-VPQH-58-2026.",
+      "transitionalRules": "CẢNH BÁO HIỆU LỰC HỖN HỢP: 240/2026/VBHN-LQ-VPQH đã hợp nhất 18 chú thích sửa đổi/bãi bỏ của Luật 42/2026/QH16 (SRC-LAW-PCCC-42-2026, hiệu lực 01/03/2027: Điều 2.19, 4.3, 6.2, 8.5, 11.2.a, 14.5, 18, 22.2.c, 22.3, 41.5, 41.10, 44, Chương VIII fn.25, 55.2, 55.4, 55.5, 55.6.b, 55.7). BẮT BUỘC dùng SRC-VBHN-VPQH-58-2026 cho quy định hiện hành tại 31/12/2026 và KHÔNG khẳng định số khẩn cấp 114 đã bị bãi bỏ (fn.4 Điều 6.2 chỉ thay cụm từ \"quy định thống nhất trong cả nước là 114\" bằng \"thiết lập thống nhất trong cả nước\" từ 01/03/2027, không bãi bỏ 114). Xem bản đồ phân đoạn thời gian trong PUBLIC_KB_01A_READINESS_REPORT.md.",
       "files": [
         {
           "part": 1,
@@ -1011,6 +1011,126 @@
       "doNotIndex": true,
       "reviewStatus": "PENDING_REVIEW",
       "intakeBatch": "PUBLIC-KB-01"
+    },
+    {
+      "sourceId": "SRC-LAW-AMEND-113-2025",
+      "title": "Luật Dân số số 113/2025/QH15 (kèm Kết luận đính chính của UBTVQH khóa XVI — chỉ trích xuất khoản sửa đổi Luật Nhà ở)",
+      "documentNumber": "113/2025/QH15",
+      "issuingAuthority": "Quốc hội",
+      "issuedAt": "2025-12-10",
+      "consolidatedAt": null,
+      "effectiveFrom": "2026-07-01",
+      "effectiveTo": null,
+      "legalStatus": "IN_FORCE",
+      "jurisdiction": "NATIONAL",
+      "category": "regulations",
+      "officialSourceUrl": "https://vanban.chinhphu.vn/?pageid=27160&docid=216497&classid=1&orggroupid=1",
+      "downloadedAt": "2026-12-31T09:41:06Z",
+      "localFilePath": "backend/dataset/knowledge-base/sources/raw/luat-113-2025-qh15.pdf",
+      "sha256": "792cc0e350fd37e05e38fed76341bab9479b239313af3e6e57926d18d6b085af",
+      "supersedes": [],
+      "amends": [
+        "SRC-LAW-HOUSING-27-2023",
+        "SRC-HOUSING-LAW-132-2025"
+      ],
+      "amendedBy": [],
+      "transitionalRules": "Hiệu lực chung từ 01/07/2026 (riêng điểm c và điểm d khoản 1 Điều 14 hiệu lực từ 01/01/2027). CHỈ Điều 29 khoản 3 (điểm a, b, c, d, đ, e, g, h) sửa đổi Luật Nhà ở 27/2023/QH15 về đối tượng/thứ tự ưu tiên nhà ở xã hội (bổ sung khoản 13 Điều 76: \"Người có từ 02 con đẻ trở lên.\"). Không sử dụng toàn bộ Luật Dân số làm tri thức vận hành chung cư thông thường. Kèm tệp đính chính chính thức của UBTVQH (1 trang PDF scan 0 ký tự, chưa OCR).",
+      "files": [
+        {
+          "part": 1,
+          "fileName": "luat-113-2025-qh15.pdf",
+          "localFilePath": "backend/dataset/knowledge-base/sources/raw/luat-113-2025-qh15.pdf",
+          "downloadUrl": "https://datafiles.chinhphu.vn/cpp/files/vbpq/2026/01/luat113-2025.pdf",
+          "bytes": 858166,
+          "sha256": "792cc0e350fd37e05e38fed76341bab9479b239313af3e6e57926d18d6b085af",
+          "pageCount": 15,
+          "pagesWithText": 15,
+          "totalNonWsChars": 22769,
+          "fullInspection": "TEXT_EXTRACTABLE_ALL_PAGES_VERIFIED",
+          "notes": "15/15 trang có text layer tiếng Việt Unicode; Điều 29 khoản 3 nằm tại trang 13–14, Điều 30 tại trang 15."
+        },
+        {
+          "part": 2,
+          "fileName": "kl-ubtvqh16-dinh-chinh-luat-113-2025.signed.pdf",
+          "localFilePath": "backend/dataset/knowledge-base/sources/raw/kl-ubtvqh16-dinh-chinh-luat-113-2025.signed.pdf",
+          "downloadUrl": "https://datafiles.chinhphu.vn/cpp/files/vbpq/2026/12/kl-ubtvqh16dinhchinhluatdanso.signed.pdf",
+          "bytes": 1284947,
+          "sha256": "c1581f930657d58e20763bccacf4689830392858938235e24965ba15525e0767",
+          "pageCount": 1,
+          "pagesWithText": 0,
+          "totalNonWsChars": 0,
+          "fullInspection": "CONFIRMED_SCANNED_IMAGE_PDF_ZERO_TEXT",
+          "notes": "Kết luận đính chính Luật Dân số của UBTVQH khóa XVI (1/1 trang ảnh scan 0 ký tự, chưa OCR). Cần rà soát thủ công xem có ảnh hưởng Điều 29 khoản 3 hay không."
+        }
+      ],
+      "alternateRepresentations": [],
+      "applicabilityNotes": "Áp dụng toàn quốc từ 01/07/2026. Chỉ trích xuất phần sửa đổi Luật Nhà ở (Điều 29 khoản 3) để đối chiếu với SRC-HOUSING-LAW-132-2025; không đưa vào FAQ vận hành chung cư thông thường.",
+      "intendedAudience": "REFERENCE_ONLY",
+      "intendedScope": "GENERAL_VIETNAM_AMENDMENT_LINEAGE",
+      "rightsAssessment": "STATUTORY_EXEMPT_DIEU_15_LUAT_SHTT — Luật và Kết luận đính chính chính thức của Quốc hội / UBTVQH.",
+      "doNotIndex": true,
+      "reviewStatus": "PENDING_REVIEW",
+      "intakeBatch": "PUBLIC-KB-01A"
+    },
+    {
+      "sourceId": "SRC-LAW-AMEND-142-2025",
+      "title": "Luật Phục hồi, phá sản số 142/2025/QH15 (chỉ trích xuất khoản sửa đổi thuật ngữ Luật Nhà ở)",
+      "documentNumber": "142/2025/QH15",
+      "issuingAuthority": "Quốc hội",
+      "issuedAt": "2025-12-11",
+      "consolidatedAt": null,
+      "effectiveFrom": "2026-03-01",
+      "effectiveTo": null,
+      "legalStatus": "IN_FORCE",
+      "jurisdiction": "NATIONAL",
+      "category": "regulations",
+      "officialSourceUrl": "https://congbao.chinhphu.vn/van-ban/luat-so-142-2025-qh15-468702.htm",
+      "downloadedAt": "2026-12-31T09:41:06Z",
+      "localFilePath": "backend/dataset/knowledge-base/sources/raw/luat-142-2025-qh15.signed.pdf",
+      "sha256": "fdabaa9bc1bb8cc49f4979f46f75704f2eb607b69e4c8c8072866b8b196e945e",
+      "supersedes": [],
+      "amends": [
+        "SRC-LAW-HOUSING-27-2023",
+        "SRC-HOUSING-LAW-132-2025"
+      ],
+      "amendedBy": [],
+      "transitionalRules": "Hiệu lực chung từ 01/03/2026 (riêng khoản 3 Điều 38 hiệu lực từ 01/07/2026). CHỈ Điều 86 khoản 5 tác động gián tiếp đến Luật Nhà ở 27/2023/QH15 bằng cách thay thế cụm từ (\"áp dụng Luật Phá sản\" → \"áp dụng Luật Phục hồi, phá sản\", \"pháp luật về phá sản\" → \"pháp luật về phục hồi, phá sản\", \"Tòa Phá sản\" → \"Tòa Phục hồi, phá sản\", \"vụ việc phá sản\" → \"vụ việc phục hồi, phá sản\") tại mọi luật/nghị quyết ban hành trước ngày hiệu lực. Không sử dụng toàn bộ Luật Phục hồi, phá sản làm tri thức vận hành chung cư thông thường.",
+      "files": [
+        {
+          "part": 1,
+          "fileName": "luat-142-2025-qh15.signed.pdf",
+          "localFilePath": "backend/dataset/knowledge-base/sources/raw/luat-142-2025-qh15.signed.pdf",
+          "downloadUrl": "https://congbaocdn.chinhphu.vn/180507251028987904/2026/1/27/142signed-17694806700781867490897.pdf",
+          "bytes": 972991,
+          "sha256": "fdabaa9bc1bb8cc49f4979f46f75704f2eb607b69e4c8c8072866b8b196e945e",
+          "pageCount": 60,
+          "pagesWithText": 60,
+          "totalNonWsChars": 108484,
+          "fullInspection": "TEXT_EXTRACTABLE_ALL_PAGES_VERIFIED",
+          "notes": "Bản PDF ký số từ Công báo (Số 44/Ngày 22-01-2026, 60/60 trang có text layer tiếng Việt)."
+        }
+      ],
+      "alternateRepresentations": [
+        {
+          "representationType": "OFFICIAL_WORD_DOCX",
+          "fileName": "luat-142-2025-qh15.docx",
+          "localFilePath": "backend/dataset/knowledge-base/sources/raw/luat-142-2025-qh15.docx",
+          "officialPageUrl": "https://congbao.chinhphu.vn/van-ban/luat-so-142-2025-qh15-468702.htm",
+          "downloadUrl": "https://congbaocdn.chinhphu.vn/180507251028987904/2026/1/27/142-17694806916602112750584.docx",
+          "bytes": 130186,
+          "sha256": "88d08295244fb32d74bdf0c4e4b6a4804359359e87ec9cb29563f848c861a0a0",
+          "downloadedAt": "2026-12-31T09:41:06Z",
+          "structureInspection": "VERIFIED_XML: 902+ đoạn văn, xác thực nguyên văn Điều 86 khoản 5, Điều 87 và Điều 88.",
+          "notes": "Bản Word chính thức từ Công báo cho cùng văn bản pháp luật (không tạo record riêng)."
+        }
+      ],
+      "applicabilityNotes": "Áp dụng toàn quốc từ 01/03/2026. Chỉ trích xuất Điều 86 khoản 5 để đối chiếu thuật ngữ với SRC-HOUSING-LAW-132-2025; không đưa vào FAQ vận hành chung cư thông thường.",
+      "intendedAudience": "REFERENCE_ONLY",
+      "intendedScope": "GENERAL_VIETNAM_AMENDMENT_LINEAGE",
+      "rightsAssessment": "STATUTORY_EXEMPT_DIEU_15_LUAT_SHTT — Luật do Quốc hội ban hành (bản PDF ký số + DOCX Công báo).",
+      "doNotIndex": true,
+      "reviewStatus": "PENDING_REVIEW",
+      "intakeBatch": "PUBLIC-KB-01A"
     }
   ],
   "amendingLawReferences": [
@@ -1100,7 +1220,7 @@
       "effectiveFrom": "2026-07-01",
       "amends": "SRC-LAW-HOUSING-27-2023",
       "officialSourceUrl": "https://vanban.chinhphu.vn/?pageid=27160&docid=216497&classid=1&orggroupid=1",
-      "downloadedSourceId": null,
+      "downloadedSourceId": "SRC-LAW-AMEND-113-2025",
       "amendmentScopeSummary": "Khoản 3 (trang 14 bản PDF): bổ sung khoản 13 Điều 76 ('Người có từ 02 con đẻ trở lên') và cập nhật dẫn chiếu tại Điều 77 về đối tượng nhà ở xã hội.",
       "residentImpact": "OUT_OF_RESIDENT_SCOPE_NO_CHUNK_NEEDED",
       "verificationStatus": "VERIFIED_FROM_PRIMARY_PDF",
@@ -1115,7 +1235,7 @@
       "effectiveFrom": "2026-03-01",
       "amends": "SRC-LAW-HOUSING-27-2023",
       "officialSourceUrl": "https://congbao.chinhphu.vn/van-ban/luat-so-142-2025-qh15-468702.htm",
-      "downloadedSourceId": null,
+      "downloadedSourceId": "SRC-LAW-AMEND-142-2025",
       "amendmentScopeSummary": "Khoản 5 Điều 86 (bản DOCX Công báo): Thay thế hàng loạt cụm từ 'áp dụng Luật Phá sản' → 'áp dụng Luật Phục hồi, phá sản', 'pháp luật về phá sản' → 'pháp luật về phục hồi, phá sản', 'Tòa Phá sản' → 'Tòa Phục hồi, phá sản', 'vụ việc phá sản' → 'vụ việc phục hồi, phá sản' tại toàn bộ luật, nghị quyết của Quốc hội ban hành trước ngày 01/03/2026 (nên không xuất hiện cụm chữ 'Luật Nhà ở' trực tiếp). Chỉ thay thế thuật ngữ phá sản, không tác động vận hành nhà chung cư của cư dân.",
       "residentImpact": "OUT_OF_RESIDENT_SCOPE_NO_CHUNK_NEEDED",
       "verificationStatus": "VERIFIED_FROM_PRIMARY_DOCX",
