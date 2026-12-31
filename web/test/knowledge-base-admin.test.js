@@ -21,6 +21,7 @@ import {
   validateKnowledgeUploadFile,
   validateReviewReason,
 } from '../src/utils/knowledgeBase.ts';
+import { validateMediaCandidateFile } from '../src/utils/mediaUpload.ts';
 
 describe('KM-ADMIN-01 — AI Knowledge Management Admin Console', () => {
   it('KM-01: MENU_ITEMS & AppRoutes mount /admin/knowledge-base with exact RBAC permissions', () => {
@@ -235,5 +236,31 @@ describe('KM-ADMIN-01 — AI Knowledge Management Admin Console', () => {
     assert(detailSrc.includes('Phê duyệt & Phát hành'));
     assert(detailSrc.includes('Thu hồi tài liệu'));
     assert(detailSrc.includes('manualTranscriptionText'));
+    assert(detailSrc.includes("(doc.status === 'DRAFT' || doc.status === 'REJECTED')"));
+  });
+
+  it('KM-09: Purpose-aware image upload limits allow 10MB for documents and retain 5MB for other purposes (P1-03)', () => {
+    const img6Mb = { name: 'notice.png', type: 'image/png', size: 6 * 1024 * 1024 };
+    const img10Mb = { name: 'notice.png', type: 'image/png', size: 10 * 1024 * 1024 };
+    const imgOver10Mb = { name: 'notice.png', type: 'image/png', size: 10 * 1024 * 1024 + 1 };
+    const img5Mb = { name: 'ticket.png', type: 'image/png', size: 5 * 1024 * 1024 };
+
+    assert.strictEqual(validateMediaCandidateFile(img6Mb, { purpose: 'documents' }).isValid, true);
+    assert.strictEqual(validateMediaCandidateFile(img10Mb, { purpose: 'documents' }).isValid, true);
+    assert.strictEqual(validateMediaCandidateFile(imgOver10Mb, { purpose: 'documents' }).isValid, false);
+    assert.strictEqual(validateMediaCandidateFile(img5Mb, { purpose: 'tickets' }).isValid, true);
+    assert.strictEqual(validateMediaCandidateFile(img6Mb, { purpose: 'tickets' }).isValid, false);
+    assert.strictEqual(validateMediaCandidateFile(img6Mb).isValid, false);
+  });
+
+  it('KM-10: Legacy DocumentsPage removes direct DRAFT publish and PUBLISHED archive bypasses (P0-01, P0-02)', () => {
+    const legacySrc = fs.readFileSync(
+      path.join(__dirname, '../src/pages/documents/DocumentsPage.tsx'),
+      'utf8'
+    );
+    assert.strictEqual(legacySrc.includes('API_ENDPOINTS.DOCUMENTS.PUBLISH'), false);
+    assert.strictEqual(legacySrc.includes("d.status !== 'ARCHIVED'"), false);
+    assert(legacySrc.includes("d.status === 'DRAFT' || d.status === 'REJECTED' || d.status === 'WITHDRAWN'"));
+    assert(legacySrc.includes('/admin/knowledge-base'));
   });
 });

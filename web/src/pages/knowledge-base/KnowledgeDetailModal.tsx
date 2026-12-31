@@ -242,7 +242,7 @@ export const KnowledgeDetailModal: React.FC<KnowledgeDetailModalProps> = ({
                     Tải tệp gốc (Signed URL)
                   </Button>
                 )}
-                {(canManage || canReview) && (
+                {(canManage || canReview) && (doc.status === 'DRAFT' || doc.status === 'REJECTED') && (
                   <Button size="sm" variant="secondary" isLoading={busy} onClick={() => void handleRunExtract()}>
                     Trích xuất xem trước
                   </Button>

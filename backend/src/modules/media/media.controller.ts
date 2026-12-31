@@ -15,7 +15,7 @@ import {
 import { getFallbackBasePermissions, userHasPermission } from '../rbac/rbac.service';
 import { validateSignatureRequest, validateConfirmRequest } from './media.validator';
 import { createUploadSignature, confirmUploadedAsset, generateSignedAccessUrl } from './media.service';
-import { isDocumentAccessibleToResident } from '../documents/documents.policy';
+import { canUserReadDocument, isDocumentAccessibleToResident } from '../documents/documents.policy';
 
 const router = Router();
 
@@ -285,60 +285,92 @@ router.get('/access/:publicId(*)', mediaAccessRateLimiter, async (req: Request, 
       }
     }
 
-    // Phân quyền đọc tài sản dựa trên dữ liệu đáng tin cậy từ CSDL + permission media.view_all
-    if (!canViewAllMedia) {
-      if (asset.purpose === 'announcements') {
-        // Tài sản thông báo tòa nhà hợp lệ trong CSDL: mọi người dùng đã xác thực đều được xem
-      } else if (asset.purpose === 'documents') {
-        const docs = await prisma.buildingDocument.findMany({
-          where: { mediaAssetId: asset.id },
-          select: {
-            id: true,
-            category: true,
-            visibility: true,
-            status: true,
-            effectiveFrom: true,
-            effectiveTo: true,
-          },
-        });
-        if (docs.length === 0) {
-          if (asset.uploaderId !== currentUser.id) {
-            return res.status(403).json({
-              success: false,
-              data: null,
-              message: 'Bạn không có quyền truy cập tệp tài liệu chưa phát hành của người khác.',
-            });
-          }
-        } else if (currentUser.role === Role.RESIDENT) {
-          // Cross-scope fail-closed guard: block resident access if ANY linked document is INTERNAL_SOP or STAFF_ONLY
-          const linkedToInternalDoc = docs.some(
-            (d) =>
-              d.category === DocumentCategory.INTERNAL_SOP ||
-              d.visibility === DocumentVisibility.STAFF_ONLY
-          );
-          if (linkedToInternalDoc) {
-            return res.status(403).json({
-              success: false,
-              data: null,
-              message: 'Bạn không có quyền truy cập tệp đính kèm liên kết với tài liệu nội bộ.',
-            });
-          }
-          const now = new Date();
-          const hasAccessibleResidentDoc = docs.some((d) => isDocumentAccessibleToResident(d, now));
-          if (!hasAccessibleResidentDoc) {
-            return res.status(403).json({
-              success: false,
-              data: null,
-              message: 'Bạn không có quyền truy cập tài liệu nội bộ, chưa phát hành hoặc ngoài thời gian hiệu lực.',
-            });
-          }
-        } else if (!userHasPermission(principal, 'documents.view') && !userHasPermission(principal, 'documents.manage')) {
+    // P0-03: Kiểm tra phạm vi tài liệu TRƯỚC media.view_all (ngăn media.view_all vượt rào phòng ban)
+    if (asset.purpose === 'documents') {
+      const docs = await prisma.buildingDocument.findMany({
+        where: { mediaAssetId: asset.id },
+        select: {
+          id: true,
+          category: true,
+          visibility: true,
+          status: true,
+          ownerDepartment: true,
+          effectiveFrom: true,
+          effectiveTo: true,
+        },
+      });
+      if (docs.length === 0) {
+        if (asset.uploaderId !== currentUser.id && currentUser.role !== Role.ADMIN) {
           return res.status(403).json({
             success: false,
             data: null,
-            message: 'Bạn không có quyền truy cập tài liệu tòa nhà này.',
+            message: 'Bạn không có quyền truy cập tệp tài liệu chưa phát hành của người khác.',
           });
         }
+      } else if (currentUser.role === Role.RESIDENT) {
+        // Cross-scope fail-closed guard: block resident access if ANY linked document is INTERNAL_SOP or STAFF_ONLY
+        const linkedToInternalDoc = docs.some(
+          (d) =>
+            d.category === DocumentCategory.INTERNAL_SOP ||
+            d.visibility === DocumentVisibility.STAFF_ONLY
+        );
+        if (linkedToInternalDoc) {
+          return res.status(403).json({
+            success: false,
+            data: null,
+            message: 'Bạn không có quyền truy cập tệp đính kèm liên kết với tài liệu nội bộ.',
+          });
+        }
+        const now = new Date();
+        const hasAccessibleResidentDoc = docs.some((d) => isDocumentAccessibleToResident(d, now));
+        if (!hasAccessibleResidentDoc) {
+          return res.status(403).json({
+            success: false,
+            data: null,
+            message: 'Bạn không có quyền truy cập tài liệu nội bộ, chưa phát hành hoặc ngoài thời gian hiệu lực.',
+          });
+        }
+      } else if (
+        !userHasPermission(principal, 'documents.view') &&
+        !userHasPermission(principal, 'documents.manage')
+      ) {
+        return res.status(403).json({
+          success: false,
+          data: null,
+          message: 'Bạn không có quyền truy cập tài liệu tòa nhà này.',
+        });
+      } else {
+        if (currentUser.role === Role.STAFF) {
+          const linkedToForeignInternal = docs.some(
+            (d) =>
+              (d.category === DocumentCategory.INTERNAL_SOP ||
+                d.visibility === DocumentVisibility.STAFF_ONLY) &&
+              (!currentUser.department || d.ownerDepartment !== currentUser.department)
+          );
+          if (linkedToForeignInternal) {
+            return res.status(403).json({
+              success: false,
+              data: null,
+              message: 'Bạn không có quyền truy cập tệp tài liệu nội bộ thuộc phòng ban khác.',
+            });
+          }
+        }
+        const now = new Date();
+        const hasReadableDoc = docs.some((d) => canUserReadDocument(d, currentUser, now));
+        if (!hasReadableDoc) {
+          return res.status(403).json({
+            success: false,
+            data: null,
+            message: 'Bạn không có quyền truy cập tài liệu thuộc phòng ban khác hoặc chưa phát hành.',
+          });
+        }
+      }
+    }
+
+    // Phân quyền đọc tài sản dựa trên dữ liệu đáng tin cậy từ CSDL + permission media.view_all
+    if (!canViewAllMedia && asset.purpose !== 'documents') {
+      if (asset.purpose === 'announcements') {
+        // Tài sản thông báo tòa nhà hợp lệ trong CSDL: mọi người dùng đã xác thực đều được xem
       } else if (asset.purpose === 'assets') {
         if (currentUser.role === Role.RESIDENT || !userHasPermission(principal, 'assets.view')) {
           return res.status(403).json({

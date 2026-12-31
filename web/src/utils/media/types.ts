@@ -13,10 +13,19 @@ export type MediaPurpose = 'tickets' | 'materials' | 'announcements' | 'utility_
 export type UploadStage = 'idle' | 'signing' | 'uploading' | 'confirming' | 'confirmed' | 'error';
 
 export const WEB_MEDIA_LIMITS: Record<MediaResourceType, number> = {
-  image: 5 * 1024 * 1024, // 5 MB
+  image: 5 * 1024 * 1024, // 5 MB (default for ticket/asset/utility images)
   video: 20 * 1024 * 1024, // 20 MB
   raw: 10 * 1024 * 1024, // 10 MB (PDF documents)
 };
+
+export const WEB_DOCUMENT_MAX_BYTES = 10 * 1024 * 1024; // 10 MB (purpose = 'documents' for PDF & images)
+
+export function getWebMediaMaxBytes(resourceType: MediaResourceType, purpose?: MediaPurpose): number {
+  if (purpose === 'documents' && (resourceType === 'raw' || resourceType === 'image')) {
+    return WEB_DOCUMENT_MAX_BYTES;
+  }
+  return WEB_MEDIA_LIMITS[resourceType];
+}
 
 export const ALLOWED_MEDIA_FORMATS: Record<MediaResourceType, readonly string[]> = {
   image: ['jpg', 'jpeg', 'png', 'webp'],

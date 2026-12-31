@@ -281,7 +281,7 @@ export async function executeDirectSignedUpload(
   const endpoints = options.endpoints || MEDIA_ENDPOINT_PATHS;
   const uploader = options.uploadTransport || defaultDirectCloudinaryUploader;
 
-  const fileCheck = validateMediaCandidateFile(file);
+  const fileCheck = validateMediaCandidateFile(file, { purpose: options.purpose });
   if (!fileCheck.isValid || !fileCheck.resourceType || !fileCheck.format) {
     throw new MediaWorkflowStageError(fileCheck.error || 'Tệp không hợp lệ để tải lên.', {
       stage: 'idle',

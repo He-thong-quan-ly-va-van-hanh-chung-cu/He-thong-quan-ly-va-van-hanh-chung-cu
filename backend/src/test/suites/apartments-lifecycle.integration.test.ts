@@ -483,7 +483,19 @@ export async function runApartmentsLifecycleIntegrationTests(
     });
     const docStaffId = docStaff.body?.data?.id;
     tracker.trackBuildingDocument(docStaffId);
-    await callApi({ method: 'POST', path: `/documents/${docStaffId}/publish`, token: recep.token });
+    const trackDocNotifs = async (docId: number) => {
+      const notifs = await prisma.notification.findMany({
+        where: { entityType: 'BuildingDocument', entityId: String(docId) },
+        select: { id: true },
+      });
+      for (const n of notifs) tracker.trackNotification(n.id);
+    };
+    const submitAndApprove = async (docId: number) => {
+      await callApi({ method: 'POST', path: `/documents/${docId}/submit-review`, token: recep.token });
+      await trackDocNotifs(docId);
+      return callApi({ method: 'POST', path: `/documents/${docId}/approve`, token: admin.token });
+    };
+    await submitAndApprove(docStaffId);
 
     const resStaffDocDenied = await callApi({ method: 'GET', path: `/documents/${docStaffId}`, token: resA.token });
     assert(resStaffDocDenied.statusCode === 403, 'P5-DOC-1: Resident blocked from STAFF_ONLY published document (403)');
@@ -496,7 +508,8 @@ export async function runApartmentsLifecycleIntegrationTests(
     });
     assert(editPublishedDenied.statusCode === 409, 'P5-DOC-2: Cannot edit PUBLISHED document directly (must version)');
 
-    // Concurrency #8: Publish vs Archive simultaneously on DRAFT doc
+    // Concurrency #8: Two independent admins race approve simultaneously on PENDING_REVIEW doc
+    const admin2 = await mkUser('p5adm2', Role.ADMIN, null, null, true);
     const docRace = await callApi({
       method: 'POST',
       path: '/documents',
@@ -513,14 +526,26 @@ export async function runApartmentsLifecycleIntegrationTests(
     });
     const docRaceId = docRace.body?.data?.id;
     tracker.trackBuildingDocument(docRaceId);
-    await Promise.all([
-      callApi({ method: 'POST', path: `/documents/${docRaceId}/publish`, token: admin.token }),
-      callApi({ method: 'POST', path: `/documents/${docRaceId}/archive`, token: recep.token, body: { reason: 'Lưu trữ đồng thời' } }),
+    await callApi({ method: 'POST', path: `/documents/${docRaceId}/submit-review`, token: recep.token });
+    await trackDocNotifs(docRaceId);
+    const [appRaceA, appRaceB] = await Promise.all([
+      callApi({ method: 'POST', path: `/documents/${docRaceId}/approve`, token: admin.token }),
+      callApi({ method: 'POST', path: `/documents/${docRaceId}/approve`, token: admin2.token }),
     ]);
+    const raceCodes = [appRaceA.statusCode, appRaceB.statusCode].sort((a, b) => a - b);
     const finalDoc = await prisma.buildingDocument.findUnique({ where: { id: docRaceId } });
+    const archPubDenied = await callApi({
+      method: 'POST',
+      path: `/documents/${docRaceId}/archive`,
+      token: recep.token,
+      body: { reason: 'Cố gắng lưu trữ tài liệu đang phát hành' },
+    });
     assert(
-      finalDoc?.status === DocumentStatus.ARCHIVED && Boolean(finalDoc.archivedAt),
-      'P5-CONC-8: Concurrent publish vs archive ends consistently in DB (ARCHIVED)'
+      raceCodes[0] === 200 &&
+        raceCodes[1] === 409 &&
+        finalDoc?.status === DocumentStatus.PUBLISHED &&
+        archPubDenied.statusCode === 409,
+      'P5-CONC-8: Concurrent approve yields 200 & 409 (PUBLISHED) and archive on PUBLISHED is blocked (409)'
     );
 
     // Check tech/bqt read permissions work without PII leak
@@ -633,15 +658,15 @@ export async function runApartmentsLifecycleIntegrationTests(
     const futureTo = new Date(Date.now() + 30 * 86400000).toISOString();
 
     const docFutureId = await mkDoc(`Future ${RUN}`, { effectiveFrom: futureFrom, effectiveTo: null });
-    await callApi({ method: 'POST', path: `/documents/${docFutureId}/publish`, token: recep.token });
+    await submitAndApprove(docFutureId);
     const docActiveId = await mkDoc(`Active ${RUN}`, { effectiveFrom: pastFrom, effectiveTo: futureTo });
-    await callApi({ method: 'POST', path: `/documents/${docActiveId}/publish`, token: recep.token });
+    await submitAndApprove(docActiveId);
     const docExpiredId = await mkDoc(`Expired ${RUN}`, { effectiveFrom: pastFrom, effectiveTo: pastTo });
-    await callApi({ method: 'POST', path: `/documents/${docExpiredId}/publish`, token: recep.token });
+    await submitAndApprove(docExpiredId);
     const docNullFromId = await mkDoc(`NullFrom ${RUN}`, { effectiveFrom: null, effectiveTo: futureTo });
-    await callApi({ method: 'POST', path: `/documents/${docNullFromId}/publish`, token: recep.token });
+    await submitAndApprove(docNullFromId);
     const docNullToId = await mkDoc(`NullTo ${RUN}`, { effectiveFrom: pastFrom, effectiveTo: null });
-    await callApi({ method: 'POST', path: `/documents/${docNullToId}/publish`, token: recep.token });
+    await submitAndApprove(docNullToId);
     const docDraftId = await mkDoc(`Draft ${RUN}`, { effectiveFrom: null, effectiveTo: null });
 
     const listRes = await callApi({ method: 'GET', path: `/documents?limit=50&search=${encodeURIComponent(RUN)}`, token: resA.token });

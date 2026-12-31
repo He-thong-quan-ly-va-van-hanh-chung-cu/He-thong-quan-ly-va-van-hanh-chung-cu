@@ -107,7 +107,7 @@ async function main() {
   await upsertUser('e2e_tech', 'E2E Technician', Role.STAFF, StaffDepartment.TECHNICAL);
   await upsertUser('e2e_security', 'E2E Security', Role.STAFF, StaffDepartment.SECURITY);
   const accounting = await upsertUser('e2e_accounting', 'E2E Accounting', Role.STAFF, StaffDepartment.ACCOUNTING);
-  await upsertUser('e2e_operations', 'E2E Operations', Role.STAFF, StaffDepartment.OPERATIONS);
+  const operations = await upsertUser('e2e_operations', 'E2E Operations', Role.STAFF, StaffDepartment.OPERATIONS);
   await upsertUser('e2e_bqt', 'E2E BQT', Role.BQT);
   await upsertUser('e2e_bqt2', 'E2E BQT 2', Role.BQT);
   await upsertUser('e2e_resident', 'E2E Resident A101', Role.RESIDENT, null, roomA101.id, true, true);
@@ -175,6 +175,44 @@ async function main() {
     throw new Error(
       `Post-seed BuildingDocument assertion failed for "${e2eDocTitle}": ${JSON.stringify(verifiedDoc)}`
     );
+  }
+
+  // Deterministic NOT_PROCESSED PDF fixture owned by e2e_operations for KM-ADMIN-02A E2E #11
+  const e2ePdfAsset = await prisma.mediaAsset.upsert({
+    where: { publicId: 'apartment/documents/e2e_unprocessed_pdf' },
+    update: { isConfirmed: true, cleanupStatus: 'AVAILABLE', uploaderId: operations.id },
+    create: {
+      publicId: 'apartment/documents/e2e_unprocessed_pdf',
+      url: 'https://res.cloudinary.com/demo/raw/authenticated/v1/apartment/documents/e2e_unprocessed_pdf.pdf',
+      resourceType: 'raw',
+      deliveryType: 'authenticated',
+      purpose: 'documents',
+      bytes: 4096,
+      format: 'pdf',
+      uploaderId: operations.id,
+      isConfirmed: true,
+      confirmedAt: new Date('2025-01-01T00:00:00.000Z'),
+    },
+  });
+  const e2eUnprocTitle = 'E2E Unprocessed PDF Fixture';
+  const existingUnprocDoc = await prisma.buildingDocument.findFirst({ where: { title: e2eUnprocTitle } });
+  if (!existingUnprocDoc) {
+    await prisma.buildingDocument.create({
+      data: {
+        title: e2eUnprocTitle,
+        documentCode: 'E2E-UNPROC-PDF',
+        category: DocumentCategory.UTILITY_GUIDE,
+        visibility: DocumentVisibility.RESIDENTS,
+        status: DocumentStatus.DRAFT,
+        ownerDepartment: StaffDepartment.OPERATIONS,
+        sourceAuthority: 'Phòng Vận hành E2E',
+        sourceReference: 'VH-E2E-UNPROC',
+        content: 'Mo ta tu do khong thay the trich xuat PDF.',
+        mediaAssetId: e2ePdfAsset.id,
+        ingestionStatus: 'NOT_PROCESSED',
+        createdById: operations.id,
+      },
+    });
   }
 
   // Ensure an active management tariff exists for batch billing E2E

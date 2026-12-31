@@ -98,6 +98,47 @@ assert(
   'STAFF/UNASSIGNED chỉ có quyền cá nhân tối thiểu (notifications.view, sessions.manage_own)'
 );
 
+// KM-ADMIN-02A: Department-scoped document makers & least privilege
+const makerDepts: StaffDepartment[] = [
+  StaffDepartment.RECEPTION,
+  StaffDepartment.TECHNICAL,
+  StaffDepartment.SECURITY,
+  StaffDepartment.ACCOUNTING,
+  StaffDepartment.OPERATIONS,
+];
+for (const dept of makerDepts) {
+  const perms = new Set(DEFAULT_DEPARTMENT_PERMISSIONS[dept]);
+  assert(
+    perms.has('documents.view') &&
+      perms.has('documents.manage') &&
+      perms.has('media.upload_documents') &&
+      !perms.has('documents.review') &&
+      !perms.has('documents.publish') &&
+      !perms.has('documents.withdraw'),
+    `KM-02A: STAFF/${dept} có quyền maker (view/manage/upload_documents) và KHÔNG có review/publish/withdraw mặc định`
+  );
+}
+for (const dept of [StaffDepartment.OTHER, StaffDepartment.UNASSIGNED]) {
+  const perms = new Set(DEFAULT_DEPARTMENT_PERMISSIONS[dept]);
+  assert(
+    !perms.has('documents.view') &&
+      !perms.has('documents.manage') &&
+      !perms.has('documents.review') &&
+      !perms.has('documents.publish') &&
+      !perms.has('documents.withdraw') &&
+      !perms.has('media.upload_documents'),
+    `KM-02A: STAFF/${dept} không có quyền tài liệu mặc định`
+  );
+}
+assert(
+  adminDefaults.has('documents.view') &&
+    adminDefaults.has('documents.review') &&
+    adminDefaults.has('documents.publish') &&
+    adminDefaults.has('documents.withdraw') &&
+    !adminDefaults.has('documents.manage'),
+  'KM-02A: ADMIN giữ tách quyền review/publish/withdraw và KHÔNG có documents.manage mặc định'
+);
+
 const bqtDefaults = new Set(DEFAULT_ROLE_PERMISSIONS[Role.BQT]);
 assert(
   bqtDefaults.has('audit_logs.view') &&

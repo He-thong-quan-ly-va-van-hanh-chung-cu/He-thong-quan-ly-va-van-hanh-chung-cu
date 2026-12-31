@@ -1,8 +1,9 @@
 import {
   ALLOWED_MEDIA_FORMATS,
+  getWebMediaMaxBytes,
   MIME_TO_MEDIA_INFO,
-  WEB_MEDIA_LIMITS,
   type MediaFileValidationResult,
+  type MediaPurpose,
   type MediaResourceType,
   type UploadCandidateFile,
   type UploadSignatureResponse,
@@ -10,9 +11,13 @@ import {
 } from './types.ts';
 
 /**
- * Thẩm định file ảnh/video trước khi yêu cầu chữ ký tải lên Backend.
+ * Thẩm định file ảnh/video/PDF trước khi yêu cầu chữ ký tải lên Backend.
+ * Hỗ trợ giới hạn theo purpose (ví dụ `documents` cho phép ảnh & PDF tối đa 10 MB).
  */
-export function validateMediaCandidateFile(file: UploadCandidateFile | null | undefined): MediaFileValidationResult {
+export function validateMediaCandidateFile(
+  file: UploadCandidateFile | null | undefined,
+  options?: { purpose?: MediaPurpose }
+): MediaFileValidationResult {
   if (!file || typeof file !== 'object' || typeof file.name !== 'string') {
     return {
       isValid: false,
@@ -60,7 +65,7 @@ export function validateMediaCandidateFile(file: UploadCandidateFile | null | un
     }
   }
 
-  const maxBytes = WEB_MEDIA_LIMITS[mimeInfo.resourceType];
+  const maxBytes = getWebMediaMaxBytes(mimeInfo.resourceType, options?.purpose);
   if (file.size > maxBytes) {
     const maxMb = Math.round(maxBytes / (1024 * 1024));
     const actualMb = (file.size / (1024 * 1024)).toFixed(2);

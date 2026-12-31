@@ -53,11 +53,17 @@ import {
 } from './documents.validator';
 import {
   buildAiIndexingStatus,
+  buildDocumentScopeWhere,
   buildResidentEffectiveDocumentWhere,
+  canUserManageDocumentInScope,
+  canUserReadDocument,
+  canUserReviewOrWithdrawInScope,
+  canUserSeeInternalGovernanceFields,
   classifyDocumentEffectiveState,
   computeAdjustedEffectiveTo,
   doEffectiveWindowsOverlap,
-  isDocumentAccessibleToResident,
+  isMakerStaffDepartment,
+  type DocumentScopeActor,
 } from './documents.policy';
 import {
   buildDocumentValidationChecklist,
@@ -104,8 +110,8 @@ const DOC_INCLUDE = {
   archivedBy: { select: USER_META_SELECT },
 };
 
-function sanitizeDocumentForViewer(doc: any, isResident: boolean, now: Date = new Date()) {
-  if (isResident) {
+function sanitizeDocumentForViewer(doc: any, user: DocumentScopeActor, now: Date = new Date()) {
+  if (user.role === Role.RESIDENT) {
     // Không làm lộ metadata kiểm duyệt/nội bộ/transcription cho cư dân
     return {
       id: doc.id,
@@ -123,6 +129,32 @@ function sanitizeDocumentForViewer(doc: any, isResident: boolean, now: Date = ne
       sourceReference: doc.sourceReference,
       effectiveFrom: doc.effectiveFrom,
       effectiveTo: doc.effectiveTo,
+      publishedAt: doc.publishedAt,
+      createdAt: doc.createdAt,
+      updatedAt: doc.updatedAt,
+    };
+  }
+
+  if (!canUserSeeInternalGovernanceFields(doc, user)) {
+    // Không làm lộ reviewNote, bản chép tay, thông tin người duyệt/thu hồi/nội bộ sang phòng ban khác hoặc BQT
+    return {
+      id: doc.id,
+      title: doc.title,
+      documentCode: doc.documentCode,
+      category: doc.category,
+      description: doc.description,
+      content: doc.content,
+      visibility: doc.visibility,
+      status: doc.status,
+      version: doc.version,
+      ownerDepartment: doc.ownerDepartment,
+      mediaAssetId: doc.mediaAssetId,
+      hasAttachment: Boolean(doc.mediaAssetId),
+      sourceAuthority: doc.sourceAuthority,
+      sourceReference: doc.sourceReference,
+      effectiveFrom: doc.effectiveFrom,
+      effectiveTo: doc.effectiveTo,
+      effectiveState: classifyDocumentEffectiveState(doc, now),
       publishedAt: doc.publishedAt,
       createdAt: doc.createdAt,
       updatedAt: doc.updatedAt,
@@ -245,71 +277,31 @@ function isMakerCheckerViolation(doc: { createdById: number; submittedById?: num
   return doc.createdById === actorUserId || (doc.submittedById !== null && doc.submittedById !== undefined && doc.submittedById === actorUserId);
 }
 
-// GET /api/documents/summary — Thống kê cho bảng điều khiển Quản lý tri thức AI (chặn RESIDENT)
-router.get('/summary', requirePermissions('documents.view'), async (req: Request, res: Response) => {
-  try {
-    if (req.user!.role === Role.RESIDENT) {
-      return res.status(403).json({
-        success: false,
-        data: null,
-        message: 'Cư dân không có quyền xem thống kê quản trị tài liệu.',
-      });
-    }
+// GET /api/documents/summary — Thống kê quản lý tri thức AI theo phạm vi quyền (P1-05)
+router.get(
+  '/summary',
+  requireAnyPermissions('documents.manage', 'documents.review', 'documents.publish', 'documents.withdraw'),
+  async (req: Request, res: Response) => {
+    try {
+      const currentUser = req.user!;
+      if (currentUser.role === Role.RESIDENT) {
+        return res.status(403).json({
+          success: false,
+          data: null,
+          message: 'Cư dân không có quyền xem thống kê quản trị tài liệu.',
+        });
+      }
 
-    const now = new Date();
-    const [
-      total,
-      draft,
-      pendingReview,
-      published,
-      effectiveNow,
-      futureEffective,
-      expired,
-      rejected,
-      withdrawn,
-      archived,
-      needsManualReview,
-    ] = await Promise.all([
-      prisma.buildingDocument.count(),
-      prisma.buildingDocument.count({ where: { status: DocumentStatus.DRAFT } }),
-      prisma.buildingDocument.count({ where: { status: DocumentStatus.PENDING_REVIEW } }),
-      prisma.buildingDocument.count({ where: { status: DocumentStatus.PUBLISHED } }),
-      prisma.buildingDocument.count({
-        where: {
-          status: DocumentStatus.PUBLISHED,
-          AND: [
-            { OR: [{ effectiveFrom: null }, { effectiveFrom: { lte: now } }] },
-            { OR: [{ effectiveTo: null }, { effectiveTo: { gte: now } }] },
-          ],
-        },
-      }),
-      prisma.buildingDocument.count({
-        where: {
-          status: DocumentStatus.PUBLISHED,
-          effectiveFrom: { gt: now },
-        },
-      }),
-      prisma.buildingDocument.count({
-        where: {
-          status: DocumentStatus.PUBLISHED,
-          effectiveTo: { lt: now },
-        },
-      }),
-      prisma.buildingDocument.count({ where: { status: DocumentStatus.REJECTED } }),
-      prisma.buildingDocument.count({ where: { status: DocumentStatus.WITHDRAWN } }),
-      prisma.buildingDocument.count({ where: { status: DocumentStatus.ARCHIVED } }),
-      prisma.buildingDocument.count({
-        where: {
-          ingestionStatus: {
-            in: [DocumentIngestionStatus.NEEDS_MANUAL_REVIEW, DocumentIngestionStatus.FAILED],
+      const now = new Date();
+      const scopeWhere = buildDocumentScopeWhere(currentUser, now);
+      const scopedCount = (extra: Record<string, any> = {}) =>
+        prisma.buildingDocument.count({
+          where: {
+            AND: [scopeWhere, extra],
           },
-        },
-      }),
-    ]);
+        });
 
-    return res.status(200).json({
-      success: true,
-      data: {
+      const [
         total,
         draft,
         pendingReview,
@@ -321,14 +313,59 @@ router.get('/summary', requirePermissions('documents.view'), async (req: Request
         withdrawn,
         archived,
         needsManualReview,
-      },
-      message: 'Lấy thống kê quản lý tri thức AI thành công.',
-    });
-  } catch (error: any) {
-    console.error('[Documents Error - GET /summary]:', sanitizeForLog(String(error?.message || error)));
-    return res.status(500).json({ success: false, data: null, message: 'Lỗi máy chủ khi lấy thống kê tài liệu.' });
+      ] = await Promise.all([
+        scopedCount(),
+        scopedCount({ status: DocumentStatus.DRAFT }),
+        scopedCount({ status: DocumentStatus.PENDING_REVIEW }),
+        scopedCount({ status: DocumentStatus.PUBLISHED }),
+        scopedCount({
+          status: DocumentStatus.PUBLISHED,
+          AND: [
+            { OR: [{ effectiveFrom: null }, { effectiveFrom: { lte: now } }] },
+            { OR: [{ effectiveTo: null }, { effectiveTo: { gte: now } }] },
+          ],
+        }),
+        scopedCount({
+          status: DocumentStatus.PUBLISHED,
+          effectiveFrom: { gt: now },
+        }),
+        scopedCount({
+          status: DocumentStatus.PUBLISHED,
+          effectiveTo: { lt: now },
+        }),
+        scopedCount({ status: DocumentStatus.REJECTED }),
+        scopedCount({ status: DocumentStatus.WITHDRAWN }),
+        scopedCount({ status: DocumentStatus.ARCHIVED }),
+        scopedCount({
+          ingestionStatus: {
+            in: [DocumentIngestionStatus.NEEDS_MANUAL_REVIEW, DocumentIngestionStatus.FAILED],
+          },
+        }),
+      ]);
+
+      return res.status(200).json({
+        success: true,
+        data: {
+          total,
+          draft,
+          pendingReview,
+          published,
+          effectiveNow,
+          futureEffective,
+          expired,
+          rejected,
+          withdrawn,
+          archived,
+          needsManualReview,
+        },
+        message: 'Lấy thống kê quản lý tri thức AI thành công.',
+      });
+    } catch (error: any) {
+      console.error('[Documents Error - GET /summary]:', sanitizeForLog(String(error?.message || error)));
+      return res.status(500).json({ success: false, data: null, message: 'Lỗi máy chủ khi lấy thống kê tài liệu.' });
+    }
   }
-});
+);
 
 // GET /api/documents
 router.get('/', requirePermissions('documents.view'), async (req: Request, res: Response) => {
@@ -367,6 +404,11 @@ router.get('/', requirePermissions('documents.view'), async (req: Request, res: 
       });
       andFilters.push(...baseResidentWhere.AND);
     } else {
+      // P0-03: Luôn áp dụng phạm vi phòng ban cho mọi non-RESIDENT
+      const scopeWhere = buildDocumentScopeWhere(currentUser, now);
+      if (Object.keys(scopeWhere).length > 0) {
+        andFilters.push(scopeWhere);
+      }
       if (req.query.visibility !== undefined && req.query.visibility !== '') {
         const v = String(req.query.visibility).trim().toUpperCase();
         if (!VALID_DOC_VISIBILITIES.includes(v as DocumentVisibility)) {
@@ -467,7 +509,7 @@ router.get('/', requirePermissions('documents.view'), async (req: Request, res: 
 
     return res.status(200).json({
       success: true,
-      data: docs.map((d) => sanitizeDocumentForViewer(d, isResident, now)),
+      data: docs.map((d) => sanitizeDocumentForViewer(d, currentUser, now)),
       pagination: {
         page: pag.page,
         limit: pag.limit,
@@ -491,27 +533,34 @@ router.get('/:id', requirePermissions('documents.view'), async (req: Request, re
     const doc = await prisma.buildingDocument.findUnique({ where: { id }, include: DOC_INCLUDE });
     if (!doc) return res.status(404).json({ success: false, data: null, message: 'Không tìm thấy tài liệu.' });
 
-    const isResident = req.user!.role === Role.RESIDENT;
+    const currentUser = req.user!;
+    const isResident = currentUser.role === Role.RESIDENT;
     const now = new Date();
 
-    if (isResident && !isDocumentAccessibleToResident(doc, now)) {
+    if (!canUserReadDocument(doc, currentUser, now)) {
       return res.status(403).json({
         success: false,
+        code: isResident ? undefined : 'DEPARTMENT_SCOPE_VIOLATION',
         data: null,
-        message: 'Bạn không có quyền truy cập tài liệu nội bộ, chưa phát hành hoặc ngoài thời gian hiệu lực.',
+        message: isResident
+          ? 'Bạn không có quyền truy cập tài liệu nội bộ, chưa phát hành hoặc ngoài thời gian hiệu lực.'
+          : 'Bạn không có quyền truy cập tài liệu nội bộ thuộc phòng ban khác hoặc chưa phát hành.',
       });
     }
 
     if (isResident) {
       return res.status(200).json({
         success: true,
-        data: sanitizeDocumentForViewer(doc, true, now),
+        data: sanitizeDocumentForViewer(doc, currentUser, now),
         message: 'Lấy chi tiết tài liệu thành công.',
       });
     }
 
-    // Staff/Admin/BQT: tải thêm lịch sử phiên bản, AuditLog và checklist xác thực
-    const versionWhere: any = doc.documentCode
+    const canSeeInternal = canUserSeeInternalGovernanceFields(doc, currentUser);
+    // P0-04: Chỉ trả raw auditHistory khi có quyền audit_logs.view VÀ đúng phạm vi nội bộ
+    const canSeeRawAudit = canSeeInternal && hasRequestPermission(currentUser, 'audit_logs.view');
+
+    const versionFamilyWhere: any = doc.documentCode
       ? { documentCode: doc.documentCode }
       : {
           OR: [
@@ -520,10 +569,11 @@ router.get('/:id', requirePermissions('documents.view'), async (req: Request, re
             { previousVersionId: doc.id },
           ],
         };
+    const scopeWhere = buildDocumentScopeWhere(currentUser, now);
 
     const [versions, auditHistory] = await Promise.all([
       prisma.buildingDocument.findMany({
-        where: versionWhere,
+        where: Object.keys(scopeWhere).length > 0 ? { AND: [versionFamilyWhere, scopeWhere] } : versionFamilyWhere,
         orderBy: [{ version: 'desc' }, { id: 'desc' }],
         select: {
           id: true,
@@ -536,42 +586,48 @@ router.get('/:id', requirePermissions('documents.view'), async (req: Request, re
           publishedAt: true,
           withdrawnAt: true,
           archivedAt: true,
-          createdBy: { select: USER_META_SELECT },
-          reviewedBy: { select: USER_META_SELECT },
+          ...(canSeeInternal
+            ? {
+                createdBy: { select: USER_META_SELECT },
+                reviewedBy: { select: USER_META_SELECT },
+              }
+            : {}),
         },
       }),
-      prisma.auditLog.findMany({
-        where: {
-          entityType: 'BuildingDocument',
-          entityId: String(doc.id),
-        },
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        take: 50,
-        select: {
-          id: true,
-          action: true,
-          severity: true,
-          reason: true,
-          beforeData: true,
-          afterData: true,
-          createdAt: true,
-          actorRole: true,
-          actorDepartment: true,
-          actorUser: { select: USER_META_SELECT },
-        },
-      }),
+      canSeeRawAudit
+        ? prisma.auditLog.findMany({
+            where: {
+              entityType: 'BuildingDocument',
+              entityId: String(doc.id),
+            },
+            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+            take: 50,
+            select: {
+              id: true,
+              action: true,
+              severity: true,
+              reason: true,
+              beforeData: true,
+              afterData: true,
+              createdAt: true,
+              actorRole: true,
+              actorDepartment: true,
+              actorUser: { select: USER_META_SELECT },
+            },
+          })
+        : Promise.resolve(undefined),
     ]);
 
     return res.status(200).json({
       success: true,
       data: {
-        ...sanitizeDocumentForViewer(doc, false, now),
+        ...sanitizeDocumentForViewer(doc, currentUser, now),
         versions: versions.map((v) => ({
           ...v,
           effectiveState: classifyDocumentEffectiveState(v, now),
         })),
-        auditHistory,
-        validationChecklist: buildDocumentValidationChecklist(doc),
+        ...(canSeeRawAudit ? { auditHistory } : {}),
+        ...(canSeeInternal ? { validationChecklist: buildDocumentValidationChecklist(doc) } : {}),
       },
       message: 'Lấy chi tiết tài liệu thành công.',
     });
@@ -593,11 +649,12 @@ router.get('/:id/download', requirePermissions('documents.view'), async (req: Re
     });
     if (!doc) return res.status(404).json({ success: false, data: null, message: 'Không tìm thấy tài liệu.' });
 
-    if (req.user!.role === Role.RESIDENT && !isDocumentAccessibleToResident(doc, new Date())) {
+    if (!canUserReadDocument(doc, req.user!, new Date())) {
       return res.status(403).json({
         success: false,
+        code: req.user!.role === Role.RESIDENT ? undefined : 'DEPARTMENT_SCOPE_VIOLATION',
         data: null,
-        message: 'Bạn không có quyền tải tài liệu nội bộ, chưa phát hành hoặc ngoài thời gian hiệu lực.',
+        message: 'Bạn không có quyền tải tài liệu nội bộ, thuộc phòng ban khác, chưa phát hành hoặc ngoài thời gian hiệu lực.',
       });
     }
 
@@ -653,7 +710,7 @@ router.get('/:id/download', requirePermissions('documents.view'), async (req: Re
   }
 });
 
-// POST /api/documents (tạo bản nháp DRAFT; hỗ trợ previousVersionId chống fork & kế thừa documentCode)
+// POST /api/documents (tạo bản nháp DRAFT; khóa ownerDepartment theo phòng ban STAFF; kế thừa media hợp lệ qua lineage)
 router.post('/', requirePermissions('documents.manage'), async (req: Request, res: Response) => {
   try {
     const val = validateCreateDocumentInput(req.body);
@@ -661,17 +718,45 @@ router.post('/', requirePermissions('documents.manage'), async (req: Request, re
       return res.status(400).json({ success: false, data: null, message: val.errors.join('; ') });
     }
     const input = val.parsed;
+    const currentUser = req.user!;
     const auditCtx = buildAuditContextFromRequest(req);
+
+    // P0-03: Nhân viên STAFF chỉ được tạo tài liệu trong đúng phòng ban của mình
+    if (currentUser.role === Role.STAFF) {
+      if (!isMakerStaffDepartment(currentUser.department)) {
+        return res.status(403).json({
+          success: false,
+          code: 'DEPARTMENT_SCOPE_VIOLATION',
+          data: null,
+          message: 'Phòng ban hiện tại của bạn không được phép tạo tài liệu tòa nhà.',
+        });
+      }
+      if (input.ownerDepartment && input.ownerDepartment !== currentUser.department) {
+        return res.status(403).json({
+          success: false,
+          code: 'DEPARTMENT_SCOPE_VIOLATION',
+          data: null,
+          message: 'Bạn chỉ được tạo tài liệu thuộc phòng ban của chính mình.',
+        });
+      }
+    }
 
     const created = await prisma.$transaction(async (tx) => {
       let version = 1;
       let resolvedDocumentCode = input.documentCode;
+      let resolvedOwnerDepartment =
+        currentUser.role === Role.STAFF ? currentUser.department! : input.ownerDepartment;
+      let inheritedMediaAssetId: number | null = null;
 
       if (input.previousVersionId) {
         // Lock parent row to prevent concurrent version forks
         await tx.$queryRaw`SELECT id FROM "BuildingDocument" WHERE id = ${input.previousVersionId} FOR UPDATE`;
         const prev = await tx.buildingDocument.findUnique({ where: { id: input.previousVersionId } });
         if (!prev) throw new Error('PREV_DOC_NOT_FOUND');
+
+        if (!canUserManageDocumentInScope(prev, currentUser)) {
+          throw new Error('DEPARTMENT_SCOPE_VIOLATION');
+        }
 
         const existingChild = await tx.buildingDocument.findFirst({
           where: { previousVersionId: input.previousVersionId },
@@ -685,15 +770,22 @@ router.post('/', requirePermissions('documents.manage'), async (req: Request, re
           }
           resolvedDocumentCode = prev.documentCode;
         }
+        resolvedOwnerDepartment =
+          prev.ownerDepartment ??
+          (currentUser.role === Role.STAFF ? currentUser.department! : input.ownerDepartment);
+        if (currentUser.role === Role.STAFF && resolvedOwnerDepartment !== currentUser.department) {
+          throw new Error('DEPARTMENT_SCOPE_VIOLATION');
+        }
+        inheritedMediaAssetId = prev.mediaAssetId ?? null;
         version = prev.version + 1;
       }
 
       if (input.mediaAssetId) {
-        const allowReuse = hasRequestPermission(req.user, 'media.view_all');
+        // P1-04: Cho phép kế thừa mediaAssetId từ chính phiên bản cha được phép mà không cần media.view_all toàn hệ thống
         const check = await verifyDocumentMediaOwnership({
           mediaAssetId: input.mediaAssetId,
-          userId: req.user!.id,
-          allowExistingSharedByPermission: allowReuse && Boolean(input.previousVersionId),
+          userId: currentUser.id,
+          authorizedInheritedMediaAssetId: inheritedMediaAssetId,
           targetVisibility: input.visibility,
           targetCategory: input.category,
           dbClient: tx,
@@ -713,7 +805,7 @@ router.post('/', requirePermissions('documents.manage'), async (req: Request, re
           contentSha256: input.contentSha256,
           sourceAuthority: input.sourceAuthority,
           sourceReference: input.sourceReference,
-          ownerDepartment: input.ownerDepartment ?? req.user!.department ?? null,
+          ownerDepartment: resolvedOwnerDepartment ?? null,
           lastReviewedAt: input.lastReviewedAt,
           visibility: input.visibility,
           status: DocumentStatus.DRAFT,
@@ -721,7 +813,7 @@ router.post('/', requirePermissions('documents.manage'), async (req: Request, re
           previousVersionId: input.previousVersionId,
           mediaAssetId: input.mediaAssetId,
           ingestionStatus: DocumentIngestionStatus.NOT_PROCESSED,
-          createdById: req.user!.id,
+          createdById: currentUser.id,
           effectiveFrom: input.effectiveFrom,
           effectiveTo: input.effectiveTo,
         },
@@ -753,11 +845,19 @@ router.post('/', requirePermissions('documents.manage'), async (req: Request, re
 
     return res.status(201).json({
       success: true,
-      data: sanitizeDocumentForViewer(created, false),
+      data: sanitizeDocumentForViewer(created, currentUser),
       message: 'Tạo bản nháp tài liệu thành công.',
     });
   } catch (error: any) {
     if (error?.message === 'PREV_DOC_NOT_FOUND') return res.status(404).json({ success: false, data: null, message: 'Không tìm thấy phiên bản tài liệu trước đó.' });
+    if (error?.message === 'DEPARTMENT_SCOPE_VIOLATION') {
+      return res.status(403).json({
+        success: false,
+        code: 'DEPARTMENT_SCOPE_VIOLATION',
+        data: null,
+        message: 'Bạn không có quyền tạo phiên bản cho tài liệu thuộc phòng ban khác.',
+      });
+    }
     if (error?.message === 'VERSION_FORK_CONFLICT' || error?.code === 'P2002') {
       return res.status(409).json({
         success: false,
@@ -788,14 +888,25 @@ router.put('/:id', requirePermissions('documents.manage'), async (req: Request, 
       return res.status(400).json({ success: false, data: null, message: val.errors.join('; ') });
     }
     const input = val.parsed;
+    const currentUser = req.user!;
     const auditCtx = buildAuditContextFromRequest(req);
 
     const updated = await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM "BuildingDocument" WHERE id = ${id} FOR UPDATE`;
       const existing = await tx.buildingDocument.findUnique({ where: { id } });
       if (!existing) throw new Error('NOT_FOUND');
+      if (!canUserManageDocumentInScope(existing, currentUser)) {
+        throw new Error('DEPARTMENT_SCOPE_VIOLATION');
+      }
       if (existing.status !== DocumentStatus.DRAFT && existing.status !== DocumentStatus.REJECTED) {
         throw new Error('IMMUTABLE_DOCUMENT');
+      }
+      if (
+        currentUser.role === Role.STAFF &&
+        Object.prototype.hasOwnProperty.call(input, 'ownerDepartment') &&
+        input.ownerDepartment !== existing.ownerDepartment
+      ) {
+        throw new Error('DEPARTMENT_SCOPE_VIOLATION');
       }
 
       const nextCategory = Object.prototype.hasOwnProperty.call(input, 'category') ? input.category : existing.category;
@@ -825,11 +936,10 @@ router.put('/:id', requirePermissions('documents.manage'), async (req: Request, 
       const mediaChanged = Object.prototype.hasOwnProperty.call(input, 'mediaAssetId');
       const scopeChanged = nextCategory !== existing.category || nextVisibility !== existing.visibility;
       if (nextMediaId && (mediaChanged || scopeChanged)) {
-        const allowReuse = hasRequestPermission(req.user, 'media.view_all') && !mediaChanged;
         const check = await verifyDocumentMediaOwnership({
           mediaAssetId: nextMediaId,
-          userId: req.user!.id,
-          allowExistingSharedByPermission: allowReuse,
+          userId: currentUser.id,
+          authorizedInheritedMediaAssetId: existing.mediaAssetId ?? null,
           targetVisibility: nextVisibility,
           targetCategory: nextCategory,
           excludeDocumentId: id,
@@ -886,9 +996,17 @@ router.put('/:id', requirePermissions('documents.manage'), async (req: Request, 
       return saved;
     });
 
-    return res.status(200).json({ success: true, data: sanitizeDocumentForViewer(updated, false), message: 'Cập nhật bản nháp tài liệu thành công.' });
+    return res.status(200).json({ success: true, data: sanitizeDocumentForViewer(updated, currentUser), message: 'Cập nhật bản nháp tài liệu thành công.' });
   } catch (error: any) {
     if (error?.message === 'NOT_FOUND') return res.status(404).json({ success: false, data: null, message: 'Không tìm thấy tài liệu.' });
+    if (error?.message === 'DEPARTMENT_SCOPE_VIOLATION') {
+      return res.status(403).json({
+        success: false,
+        code: 'DEPARTMENT_SCOPE_VIOLATION',
+        data: null,
+        message: 'Bạn không có quyền chỉnh sửa tài liệu thuộc phòng ban khác hoặc đổi phòng ban sở hữu.',
+      });
+    }
     if (error?.message === 'IMMUTABLE_DOCUMENT') return res.status(409).json({ success: false, data: null, message: 'Không thể chỉnh sửa tài liệu đang chờ duyệt, đã phát hành, đã thu hồi hoặc đã lưu trữ. Vui lòng tạo phiên bản mới.' });
     if (error?.message === 'INTERNAL_SOP_VISIBILITY') return res.status(400).json({ success: false, data: null, message: 'Tài liệu danh mục INTERNAL_SOP bắt buộc có phạm vi hiển thị STAFF_ONLY.' });
     if (error?.message === 'DOCUMENT_CODE_MISMATCH') return res.status(400).json({ success: false, data: null, message: 'Phiên bản mới phải giữ nguyên mã tài liệu (documentCode) của phiên bản trước.' });
@@ -901,7 +1019,7 @@ router.put('/:id', requirePermissions('documents.manage'), async (req: Request, 
   }
 });
 
-// POST /api/documents/:id/extract-preview — Trích xuất xem trước nội dung (không ghi đè nguồn gốc)
+// POST /api/documents/:id/extract-preview — Trích xuất xem trước nội dung (chỉ DRAFT/REJECTED, trong đúng scope)
 router.post(
   '/:id/extract-preview',
   requireAnyPermissions('documents.manage', 'documents.review'),
@@ -909,6 +1027,33 @@ router.post(
     try {
       const id = parsePositiveInt(req.params.id);
       if (!id) return res.status(400).json({ success: false, data: null, message: 'ID tài liệu không hợp lệ.' });
+
+      const currentUser = req.user!;
+      const existing = await prisma.buildingDocument.findUnique({
+        where: { id },
+        select: { id: true, status: true, ownerDepartment: true },
+      });
+      if (!existing) {
+        return res.status(404).json({ success: false, data: null, message: 'Không tìm thấy tài liệu.' });
+      }
+      const inManageScope = hasRequestPermission(currentUser, 'documents.manage') && canUserManageDocumentInScope(existing, currentUser);
+      const inReviewScope = hasRequestPermission(currentUser, 'documents.review') && canUserReviewOrWithdrawInScope(existing, currentUser);
+      if (!inManageScope && !inReviewScope) {
+        return res.status(403).json({
+          success: false,
+          code: 'DEPARTMENT_SCOPE_VIOLATION',
+          data: null,
+          message: 'Bạn không có quyền trích xuất tài liệu thuộc phòng ban khác.',
+        });
+      }
+      if (existing.status !== DocumentStatus.DRAFT && existing.status !== DocumentStatus.REJECTED) {
+        return res.status(409).json({
+          success: false,
+          code: 'IMMUTABLE_DOCUMENT',
+          data: null,
+          message: 'Chỉ được chạy trích xuất xem trước cho tài liệu ở trạng thái DRAFT hoặc REJECTED.',
+        });
+      }
 
       const auditCtx = buildAuditContextFromRequest(req);
       const preview = await extractDocumentPreviewAndPersist(id);
@@ -960,6 +1105,14 @@ router.post(
       if (error?.message === 'DOCUMENT_NOT_FOUND') {
         return res.status(404).json({ success: false, data: null, message: 'Không tìm thấy tài liệu.' });
       }
+      if (error?.message === 'IMMUTABLE_DOCUMENT_EXTRACTION') {
+        return res.status(409).json({
+          success: false,
+          code: 'IMMUTABLE_DOCUMENT',
+          data: null,
+          message: 'Chỉ được chạy trích xuất xem trước cho tài liệu ở trạng thái DRAFT hoặc REJECTED.',
+        });
+      }
       console.error('[Documents Error - POST /:id/extract-preview]:', sanitizeForLog(String(error?.message || error)));
       return res.status(500).json({ success: false, data: null, message: 'Lỗi máy chủ khi trích xuất xem trước.' });
     }
@@ -977,11 +1130,15 @@ router.put('/:id/transcription', requirePermissions('documents.manage'), async (
       return res.status(400).json({ success: false, data: null, message: check.error });
     }
 
+    const currentUser = req.user!;
     const auditCtx = buildAuditContextFromRequest(req);
     const updated = await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM "BuildingDocument" WHERE id = ${id} FOR UPDATE`;
       const existing = await tx.buildingDocument.findUnique({ where: { id } });
       if (!existing) throw new Error('NOT_FOUND');
+      if (!canUserManageDocumentInScope(existing, currentUser)) {
+        throw new Error('DEPARTMENT_SCOPE_VIOLATION');
+      }
       if (existing.status !== DocumentStatus.DRAFT && existing.status !== DocumentStatus.REJECTED) {
         throw new Error('IMMUTABLE_DOCUMENT');
       }
@@ -991,7 +1148,7 @@ router.put('/:id/transcription', requirePermissions('documents.manage'), async (
         where: { id },
         data: {
           manualTranscriptionText: check.sanitized!,
-          manualTranscriptionById: req.user!.id,
+          manualTranscriptionById: currentUser.id,
           manualTranscriptionAt: now,
         },
         include: DOC_INCLUDE,
@@ -1017,11 +1174,19 @@ router.put('/:id/transcription', requirePermissions('documents.manage'), async (
 
     return res.status(200).json({
       success: true,
-      data: sanitizeDocumentForViewer(updated, false),
+      data: sanitizeDocumentForViewer(updated, currentUser),
       message: 'Đã lưu bản chép tay (tách biệt với tệp gốc bất biến).',
     });
   } catch (error: any) {
     if (error?.message === 'NOT_FOUND') return res.status(404).json({ success: false, data: null, message: 'Không tìm thấy tài liệu.' });
+    if (error?.message === 'DEPARTMENT_SCOPE_VIOLATION') {
+      return res.status(403).json({
+        success: false,
+        code: 'DEPARTMENT_SCOPE_VIOLATION',
+        data: null,
+        message: 'Bạn không có quyền cập nhật bản chép tay cho tài liệu thuộc phòng ban khác.',
+      });
+    }
     if (error?.message === 'IMMUTABLE_DOCUMENT') return res.status(409).json({ success: false, data: null, message: 'Chỉ được cập nhật bản chép tay khi tài liệu ở trạng thái DRAFT hoặc REJECTED.' });
     console.error('[Documents Error - PUT /:id/transcription]:', sanitizeForLog(String(error?.message || error)));
     return res.status(500).json({ success: false, data: null, message: 'Lỗi máy chủ.' });
@@ -1034,11 +1199,18 @@ router.post('/:id/submit-review', requirePermissions('documents.manage'), async 
     const id = parsePositiveInt(req.params.id);
     if (!id) return res.status(400).json({ success: false, data: null, message: 'ID tài liệu không hợp lệ.' });
 
+    const currentUser = req.user!;
     const auditCtx = buildAuditContextFromRequest(req);
     const result = await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM "BuildingDocument" WHERE id = ${id} FOR UPDATE`;
-      const existing = await tx.buildingDocument.findUnique({ where: { id } });
+      const existing = await tx.buildingDocument.findUnique({
+        where: { id },
+        include: { mediaAsset: { select: { id: true, resourceType: true, format: true } } },
+      });
       if (!existing) throw new Error('NOT_FOUND');
+      if (!canUserManageDocumentInScope(existing, currentUser)) {
+        throw new Error('DEPARTMENT_SCOPE_VIOLATION');
+      }
       if (existing.status !== DocumentStatus.DRAFT && existing.status !== DocumentStatus.REJECTED) {
         throw new Error('INVALID_STATUS');
       }
@@ -1053,7 +1225,7 @@ router.post('/:id/submit-review', requirePermissions('documents.manage'), async 
         where: { id },
         data: {
           status: DocumentStatus.PENDING_REVIEW,
-          submittedById: req.user!.id,
+          submittedById: currentUser.id,
           submittedAt: now,
         },
         include: DOC_INCLUDE,
@@ -1070,15 +1242,16 @@ router.post('/:id/submit-review', requirePermissions('documents.manage'), async 
           afterData: {
             status: saved.status,
             documentCode: saved.documentCode,
+            ownerDepartment: saved.ownerDepartment,
             version: saved.version,
           },
         },
         tx
       );
 
+      // KM-ADMIN-02A: Người duyệt mặc định tập trung ở ROLE:ADMIN (không còn gửi mặc định tới RECEPTION)
       const audiences = normalizeAudienceEntries([
         { targetType: NotificationAudienceType.ROLE, targetRole: Role.ADMIN },
-        { targetType: NotificationAudienceType.DEPARTMENT, targetDepartment: StaffDepartment.RECEPTION },
       ]);
 
       const notification = await tx.notification.create({
@@ -1090,7 +1263,7 @@ router.post('/:id/submit-review', requirePermissions('documents.manage'), async 
           entityType: 'BuildingDocument',
           entityId: String(saved.id),
           targetPath: '/admin/knowledge-base',
-          authorId: req.user!.id,
+          authorId: currentUser.id,
           audiences: { create: audiences },
         },
         include: {
@@ -1131,11 +1304,19 @@ router.post('/:id/submit-review', requirePermissions('documents.manage'), async 
 
     return res.status(200).json({
       success: true,
-      data: sanitizeDocumentForViewer(result.doc, false),
+      data: sanitizeDocumentForViewer(result.doc, currentUser),
       message: 'Đã gửi tài liệu vào hàng đợi phê duyệt.',
     });
   } catch (error: any) {
     if (error?.message === 'NOT_FOUND') return res.status(404).json({ success: false, data: null, message: 'Không tìm thấy tài liệu.' });
+    if (error?.message === 'DEPARTMENT_SCOPE_VIOLATION') {
+      return res.status(403).json({
+        success: false,
+        code: 'DEPARTMENT_SCOPE_VIOLATION',
+        data: null,
+        message: 'Bạn không có quyền gửi duyệt tài liệu thuộc phòng ban khác.',
+      });
+    }
     if (error?.message === 'INVALID_STATUS') return res.status(409).json({ success: false, data: null, message: 'Chỉ có thể gửi duyệt tài liệu ở trạng thái DRAFT hoặc REJECTED.' });
     if (error?.message?.startsWith('SUBMIT_INVALID:')) return res.status(400).json({ success: false, data: null, message: error.message.replace('SUBMIT_INVALID: ', '') });
     console.error('[Documents Error - POST /:id/submit-review]:', sanitizeForLog(String(error?.message || error)));
@@ -1143,76 +1324,115 @@ router.post('/:id/submit-review', requirePermissions('documents.manage'), async 
   }
 });
 
-// POST /api/documents/:id/approve — Phê duyệt & phát hành (PENDING_REVIEW -> PUBLISHED; Maker-Checker chặt chẽ, KHÔNG bypass ADMIN)
+// Hàm dùng chung cho luồng chuẩn POST /:id/approve và bí danh tương thích POST /:id/publish (P0-01)
+async function handleApproveAndPublishDocument(req: Request, res: Response, routeLabel: 'approve' | 'publish') {
+  try {
+    const id = parsePositiveInt(req.params.id);
+    if (!id) return res.status(400).json({ success: false, data: null, message: 'ID tài liệu không hợp lệ.' });
+
+    let optionalNote: string | null = null;
+    if (req.body?.note !== undefined && req.body?.note !== null && String(req.body.note).trim() !== '') {
+      const noteCheck = validateReviewDecisionReason(req.body.note, 'Ghi chú phê duyệt');
+      if (!noteCheck.isValid) {
+        return res.status(400).json({ success: false, data: null, message: noteCheck.error });
+      }
+      optionalNote = noteCheck.sanitized!;
+    }
+
+    const currentUser = req.user!;
+    const auditCtx = buildAuditContextFromRequest(req);
+    const result = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "BuildingDocument" WHERE id = ${id} FOR UPDATE`;
+      const existing = await tx.buildingDocument.findUnique({
+        where: { id },
+        include: { mediaAsset: { select: { id: true, resourceType: true, format: true } } },
+      });
+      if (!existing) throw new Error('NOT_FOUND');
+      if (existing.status === DocumentStatus.DRAFT) {
+        throw new Error('REVIEW_REQUIRED');
+      }
+      if (existing.status === DocumentStatus.ARCHIVED) throw new Error('ALREADY_ARCHIVED');
+      if (existing.status === DocumentStatus.WITHDRAWN) throw new Error('ALREADY_WITHDRAWN');
+      if (existing.status === DocumentStatus.REJECTED) throw new Error('ALREADY_REJECTED');
+      if (existing.status !== DocumentStatus.PENDING_REVIEW) {
+        throw new Error('NOT_PENDING_REVIEW');
+      }
+      if (!canUserReviewOrWithdrawInScope(existing, currentUser)) {
+        throw new Error('DEPARTMENT_SCOPE_VIOLATION');
+      }
+      if (isMakerCheckerViolation(existing, currentUser.id)) {
+        throw new Error('MAKER_CHECKER_VIOLATION');
+      }
+      return publishDocumentWithLockTx(tx, existing, currentUser.id, auditCtx, {
+        action: 'DOCUMENT_APPROVED_AND_PUBLISHED',
+        setReviewed: true,
+        reviewNote: optionalNote,
+      });
+    });
+
+    return res.status(200).json({
+      success: true,
+      data: sanitizeDocumentForViewer(result.doc, currentUser),
+      meta: { autoAdjustedVersions: result.autoAdjustedVersions },
+      message: 'Phê duyệt và phát hành tài liệu thành công.',
+    });
+  } catch (error: any) {
+    if (error?.message === 'NOT_FOUND') return res.status(404).json({ success: false, data: null, message: 'Không tìm thấy tài liệu.' });
+    if (error?.message === 'REVIEW_REQUIRED') {
+      return res.status(409).json({
+        success: false,
+        code: 'REVIEW_REQUIRED',
+        data: null,
+        message: 'Không thể phát hành trực tiếp bản nháp (DRAFT). Vui lòng gửi duyệt (submit-review) trước khi người duyệt độc lập phê duyệt.',
+      });
+    }
+    if (error?.message === 'ALREADY_ARCHIVED') return res.status(409).json({ success: false, code: 'ALREADY_ARCHIVED', data: null, message: 'Tài liệu đã được lưu trữ, không thể phát hành.' });
+    if (error?.message === 'ALREADY_WITHDRAWN') return res.status(409).json({ success: false, code: 'ALREADY_WITHDRAWN', data: null, message: 'Tài liệu đã bị thu hồi, không thể phát hành lại. Vui lòng tạo phiên bản mới.' });
+    if (error?.message === 'ALREADY_REJECTED') return res.status(409).json({ success: false, code: 'ALREADY_REJECTED', data: null, message: 'Tài liệu đã bị từ chối. Vui lòng chỉnh sửa và gửi duyệt lại.' });
+    if (error?.message === 'NOT_PENDING_REVIEW') return res.status(409).json({ success: false, code: 'NOT_PENDING_REVIEW', data: null, message: 'Chỉ có thể phê duyệt và phát hành tài liệu đang ở trạng thái PENDING_REVIEW.' });
+    if (error?.message === 'DEPARTMENT_SCOPE_VIOLATION') {
+      return res.status(403).json({
+        success: false,
+        code: 'DEPARTMENT_SCOPE_VIOLATION',
+        data: null,
+        message: 'Bạn không có quyền phê duyệt tài liệu thuộc phòng ban khác.',
+      });
+    }
+    if (error?.message === 'MAKER_CHECKER_VIOLATION') {
+      return res.status(403).json({
+        success: false,
+        code: 'MAKER_CHECKER_VIOLATION',
+        data: null,
+        message: 'Nguyên tắc Maker-Checker: Người tạo hoặc người gửi duyệt không được tự phê duyệt tài liệu của chính mình.',
+      });
+    }
+    if (error?.message === 'EFFECTIVE_WINDOW_OVERLAP') {
+      return res.status(409).json({
+        success: false,
+        data: null,
+        message: 'Cửa sổ hiệu lực UTC bị chồng lấn với phiên bản PUBLISHED khác của cùng documentCode.',
+      });
+    }
+    if (error?.message?.startsWith('PUBLISH_INVALID:')) {
+      return res.status(400).json({
+        success: false,
+        data: null,
+        message: error.message.replace('PUBLISH_INVALID: ', ''),
+      });
+    }
+    console.error(`[Documents Error - POST /:${routeLabel}]:`, sanitizeForLog(String(error?.message || error)));
+    return res.status(500).json({ success: false, data: null, message: 'Lỗi máy chủ.' });
+  }
+}
+
+// POST /api/documents/:id/approve — Luồng chuẩn: PENDING_REVIEW -> PUBLISHED (Maker-Checker chặt chẽ, KHÔNG bypass ADMIN)
 router.post(
   '/:id/approve',
   requirePermissions('documents.review', 'documents.publish'),
-  async (req: Request, res: Response) => {
-    try {
-      const id = parsePositiveInt(req.params.id);
-      if (!id) return res.status(400).json({ success: false, data: null, message: 'ID tài liệu không hợp lệ.' });
-
-      let optionalNote: string | null = null;
-      if (req.body?.note !== undefined && req.body?.note !== null && String(req.body.note).trim() !== '') {
-        const noteCheck = validateReviewDecisionReason(req.body.note, 'Ghi chú phê duyệt');
-        if (!noteCheck.isValid) {
-          return res.status(400).json({ success: false, data: null, message: noteCheck.error });
-        }
-        optionalNote = noteCheck.sanitized!;
-      }
-
-      const auditCtx = buildAuditContextFromRequest(req);
-      const result = await prisma.$transaction(async (tx) => {
-        await tx.$queryRaw`SELECT id FROM "BuildingDocument" WHERE id = ${id} FOR UPDATE`;
-        const existing = await tx.buildingDocument.findUnique({ where: { id } });
-        if (!existing) throw new Error('NOT_FOUND');
-        if (existing.status !== DocumentStatus.PENDING_REVIEW) {
-          throw new Error('NOT_PENDING_REVIEW');
-        }
-        if (isMakerCheckerViolation(existing, req.user!.id)) {
-          throw new Error('MAKER_CHECKER_VIOLATION');
-        }
-        return publishDocumentWithLockTx(tx, existing, req.user!.id, auditCtx, {
-          action: 'DOCUMENT_APPROVED_AND_PUBLISHED',
-          setReviewed: true,
-          reviewNote: optionalNote,
-        });
-      });
-
-      return res.status(200).json({
-        success: true,
-        data: sanitizeDocumentForViewer(result.doc, false),
-        meta: { autoAdjustedVersions: result.autoAdjustedVersions },
-        message: 'Phê duyệt và phát hành tài liệu thành công.',
-      });
-    } catch (error: any) {
-      if (error?.message === 'NOT_FOUND') return res.status(404).json({ success: false, data: null, message: 'Không tìm thấy tài liệu.' });
-      if (error?.message === 'NOT_PENDING_REVIEW') return res.status(409).json({ success: false, data: null, message: 'Chỉ có thể phê duyệt tài liệu đang ở trạng thái PENDING_REVIEW.' });
-      if (error?.message === 'MAKER_CHECKER_VIOLATION') {
-        return res.status(403).json({
-          success: false,
-          code: 'MAKER_CHECKER_VIOLATION',
-          data: null,
-          message: 'Nguyên tắc Maker-Checker: Người tạo hoặc người gửi duyệt không được tự phê duyệt tài liệu của chính mình.',
-        });
-      }
-      if (error?.message === 'EFFECTIVE_WINDOW_OVERLAP') {
-        return res.status(409).json({
-          success: false,
-          data: null,
-          message: 'Cửa sổ hiệu lực UTC bị chồng lấn với phiên bản PUBLISHED khác của cùng documentCode.',
-        });
-      }
-      if (error?.message?.startsWith('PUBLISH_INVALID:')) {
-        return res.status(400).json({ success: false, data: null, message: error.message.replace('PUBLISH_INVALID: ', '') });
-      }
-      console.error('[Documents Error - POST /:id/approve]:', sanitizeForLog(String(error?.message || error)));
-      return res.status(500).json({ success: false, data: null, message: 'Lỗi máy chủ.' });
-    }
-  }
+  async (req: Request, res: Response) => handleApproveAndPublishDocument(req, res, 'approve')
 );
 
-// POST /api/documents/:id/reject — Từ chối tài liệu chờ duyệt (bắt buộc lý do, Maker-Checker)
+// POST /api/documents/:id/reject — Từ chối tài liệu chờ duyệt (bắt buộc lý do, Maker-Checker, đúng scope)
 router.post('/:id/reject', requirePermissions('documents.review'), async (req: Request, res: Response) => {
   try {
     const id = parsePositiveInt(req.params.id);
@@ -1223,20 +1443,24 @@ router.post('/:id/reject', requirePermissions('documents.review'), async (req: R
       return res.status(400).json({ success: false, code: 'INVALID_REVIEW_REASON', data: null, message: reasonCheck.error });
     }
 
+    const currentUser = req.user!;
     const auditCtx = buildAuditContextFromRequest(req);
     const updated = await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM "BuildingDocument" WHERE id = ${id} FOR UPDATE`;
       const existing = await tx.buildingDocument.findUnique({ where: { id } });
       if (!existing) throw new Error('NOT_FOUND');
+      if (!canUserReviewOrWithdrawInScope(existing, currentUser)) {
+        throw new Error('DEPARTMENT_SCOPE_VIOLATION');
+      }
       if (existing.status !== DocumentStatus.PENDING_REVIEW) throw new Error('NOT_PENDING_REVIEW');
-      if (isMakerCheckerViolation(existing, req.user!.id)) throw new Error('MAKER_CHECKER_VIOLATION');
+      if (isMakerCheckerViolation(existing, currentUser.id)) throw new Error('MAKER_CHECKER_VIOLATION');
 
       const now = new Date();
       const saved = await tx.buildingDocument.update({
         where: { id },
         data: {
           status: DocumentStatus.REJECTED,
-          reviewedById: req.user!.id,
+          reviewedById: currentUser.id,
           reviewedAt: now,
           reviewNote: reasonCheck.sanitized!,
         },
@@ -1261,11 +1485,19 @@ router.post('/:id/reject', requirePermissions('documents.review'), async (req: R
 
     return res.status(200).json({
       success: true,
-      data: sanitizeDocumentForViewer(updated, false),
+      data: sanitizeDocumentForViewer(updated, currentUser),
       message: 'Đã từ chối tài liệu.',
     });
   } catch (error: any) {
     if (error?.message === 'NOT_FOUND') return res.status(404).json({ success: false, data: null, message: 'Không tìm thấy tài liệu.' });
+    if (error?.message === 'DEPARTMENT_SCOPE_VIOLATION') {
+      return res.status(403).json({
+        success: false,
+        code: 'DEPARTMENT_SCOPE_VIOLATION',
+        data: null,
+        message: 'Bạn không có quyền từ chối tài liệu thuộc phòng ban khác.',
+      });
+    }
     if (error?.message === 'NOT_PENDING_REVIEW') return res.status(409).json({ success: false, data: null, message: 'Chỉ có thể từ chối tài liệu đang ở trạng thái PENDING_REVIEW.' });
     if (error?.message === 'MAKER_CHECKER_VIOLATION') {
       return res.status(403).json({
@@ -1280,7 +1512,7 @@ router.post('/:id/reject', requirePermissions('documents.review'), async (req: R
   }
 });
 
-// POST /api/documents/:id/request-changes — Yêu cầu chỉnh sửa (PENDING_REVIEW -> DRAFT, bắt buộc lý do, Maker-Checker)
+// POST /api/documents/:id/request-changes — Yêu cầu chỉnh sửa (PENDING_REVIEW -> DRAFT, bắt buộc lý do, Maker-Checker, đúng scope)
 router.post('/:id/request-changes', requirePermissions('documents.review'), async (req: Request, res: Response) => {
   try {
     const id = parsePositiveInt(req.params.id);
@@ -1291,20 +1523,24 @@ router.post('/:id/request-changes', requirePermissions('documents.review'), asyn
       return res.status(400).json({ success: false, code: 'INVALID_REVIEW_REASON', data: null, message: reasonCheck.error });
     }
 
+    const currentUser = req.user!;
     const auditCtx = buildAuditContextFromRequest(req);
     const updated = await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM "BuildingDocument" WHERE id = ${id} FOR UPDATE`;
       const existing = await tx.buildingDocument.findUnique({ where: { id } });
       if (!existing) throw new Error('NOT_FOUND');
+      if (!canUserReviewOrWithdrawInScope(existing, currentUser)) {
+        throw new Error('DEPARTMENT_SCOPE_VIOLATION');
+      }
       if (existing.status !== DocumentStatus.PENDING_REVIEW) throw new Error('NOT_PENDING_REVIEW');
-      if (isMakerCheckerViolation(existing, req.user!.id)) throw new Error('MAKER_CHECKER_VIOLATION');
+      if (isMakerCheckerViolation(existing, currentUser.id)) throw new Error('MAKER_CHECKER_VIOLATION');
 
       const now = new Date();
       const saved = await tx.buildingDocument.update({
         where: { id },
         data: {
           status: DocumentStatus.DRAFT,
-          reviewedById: req.user!.id,
+          reviewedById: currentUser.id,
           reviewedAt: now,
           reviewNote: reasonCheck.sanitized!,
         },
@@ -1329,11 +1565,19 @@ router.post('/:id/request-changes', requirePermissions('documents.review'), asyn
 
     return res.status(200).json({
       success: true,
-      data: sanitizeDocumentForViewer(updated, false),
+      data: sanitizeDocumentForViewer(updated, currentUser),
       message: 'Đã chuyển tài liệu về bản nháp kèm yêu cầu chỉnh sửa.',
     });
   } catch (error: any) {
     if (error?.message === 'NOT_FOUND') return res.status(404).json({ success: false, data: null, message: 'Không tìm thấy tài liệu.' });
+    if (error?.message === 'DEPARTMENT_SCOPE_VIOLATION') {
+      return res.status(403).json({
+        success: false,
+        code: 'DEPARTMENT_SCOPE_VIOLATION',
+        data: null,
+        message: 'Bạn không có quyền yêu cầu chỉnh sửa tài liệu thuộc phòng ban khác.',
+      });
+    }
     if (error?.message === 'NOT_PENDING_REVIEW') return res.status(409).json({ success: false, data: null, message: 'Chỉ có thể yêu cầu chỉnh sửa tài liệu đang ở trạng thái PENDING_REVIEW.' });
     if (error?.message === 'MAKER_CHECKER_VIOLATION') {
       return res.status(403).json({
@@ -1348,7 +1592,7 @@ router.post('/:id/request-changes', requirePermissions('documents.review'), asyn
   }
 });
 
-// POST /api/documents/:id/withdraw — Thu hồi tài liệu đang phát hành (PUBLISHED -> WITHDRAWN, bắt buộc lý do)
+// POST /api/documents/:id/withdraw — Thu hồi tài liệu đang phát hành (PUBLISHED -> WITHDRAWN, bắt buộc lý do, đúng scope)
 router.post('/:id/withdraw', requirePermissions('documents.withdraw'), async (req: Request, res: Response) => {
   try {
     const id = parsePositiveInt(req.params.id);
@@ -1359,11 +1603,15 @@ router.post('/:id/withdraw', requirePermissions('documents.withdraw'), async (re
       return res.status(400).json({ success: false, code: 'INVALID_WITHDRAW_REASON', data: null, message: reasonCheck.error });
     }
 
+    const currentUser = req.user!;
     const auditCtx = buildAuditContextFromRequest(req);
     const updated = await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM "BuildingDocument" WHERE id = ${id} FOR UPDATE`;
       const existing = await tx.buildingDocument.findUnique({ where: { id } });
       if (!existing) throw new Error('NOT_FOUND');
+      if (!canUserReviewOrWithdrawInScope(existing, currentUser)) {
+        throw new Error('DEPARTMENT_SCOPE_VIOLATION');
+      }
       if (existing.status !== DocumentStatus.PUBLISHED) throw new Error('NOT_PUBLISHED');
 
       const now = new Date();
@@ -1371,7 +1619,7 @@ router.post('/:id/withdraw', requirePermissions('documents.withdraw'), async (re
         where: { id },
         data: {
           status: DocumentStatus.WITHDRAWN,
-          withdrawnById: req.user!.id,
+          withdrawnById: currentUser.id,
           withdrawnAt: now,
           withdrawalReason: reasonCheck.sanitized!,
         },
@@ -1396,108 +1644,61 @@ router.post('/:id/withdraw', requirePermissions('documents.withdraw'), async (re
 
     return res.status(200).json({
       success: true,
-      data: sanitizeDocumentForViewer(updated, false),
+      data: sanitizeDocumentForViewer(updated, currentUser),
       message: 'Đã thu hồi tài liệu đang phát hành.',
     });
   } catch (error: any) {
     if (error?.message === 'NOT_FOUND') return res.status(404).json({ success: false, data: null, message: 'Không tìm thấy tài liệu.' });
+    if (error?.message === 'DEPARTMENT_SCOPE_VIOLATION') {
+      return res.status(403).json({
+        success: false,
+        code: 'DEPARTMENT_SCOPE_VIOLATION',
+        data: null,
+        message: 'Bạn không có quyền thu hồi tài liệu thuộc phòng ban khác.',
+      });
+    }
     if (error?.message === 'NOT_PUBLISHED') return res.status(409).json({ success: false, data: null, message: 'Chỉ có thể thu hồi tài liệu đang ở trạng thái PUBLISHED.' });
     console.error('[Documents Error - POST /:id/withdraw]:', sanitizeForLog(String(error?.message || error)));
     return res.status(500).json({ success: false, data: null, message: 'Lỗi máy chủ.' });
   }
 });
 
-// POST /api/documents/:id/publish (tương thích ngược cho DRAFT -> PUBLISHED; PENDING_REVIEW bắt buộc documents.review + Maker-Checker)
-router.post('/:id/publish', requirePermissions('documents.publish'), async (req: Request, res: Response) => {
-  try {
-    const id = parsePositiveInt(req.params.id);
-    if (!id) return res.status(400).json({ success: false, data: null, message: 'ID tài liệu không hợp lệ.' });
-    const auditCtx = buildAuditContextFromRequest(req);
+// POST /api/documents/:id/publish — Bí danh tương thích ngược nhưng dùng CHÍNH XÁC quy tắc bảo mật của /approve (P0-01)
+router.post(
+  '/:id/publish',
+  requirePermissions('documents.review', 'documents.publish'),
+  async (req: Request, res: Response) => handleApproveAndPublishDocument(req, res, 'publish')
+);
 
-    const result = await prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM "BuildingDocument" WHERE id = ${id} FOR UPDATE`;
-      const existing = await tx.buildingDocument.findUnique({ where: { id } });
-      if (!existing) throw new Error('NOT_FOUND');
-      if (existing.status === DocumentStatus.ARCHIVED) throw new Error('ALREADY_ARCHIVED');
-      if (existing.status === DocumentStatus.WITHDRAWN) throw new Error('ALREADY_WITHDRAWN');
-      if (existing.status === DocumentStatus.REJECTED) throw new Error('ALREADY_REJECTED');
-      if (existing.status === DocumentStatus.PUBLISHED) {
-        return { doc: existing, autoAdjustedVersions: [] as Array<{ id: number; version: number; newEffectiveTo: string }> };
-      }
-
-      if (existing.status === DocumentStatus.PENDING_REVIEW) {
-        if (!hasRequestPermission(req.user, 'documents.review')) {
-          throw new Error('REVIEW_PERMISSION_REQUIRED');
-        }
-        if (isMakerCheckerViolation(existing, req.user!.id)) {
-          throw new Error('MAKER_CHECKER_VIOLATION');
-        }
-      }
-
-      return publishDocumentWithLockTx(tx, existing, req.user!.id, auditCtx, {
-        action: existing.status === DocumentStatus.PENDING_REVIEW ? 'DOCUMENT_APPROVED_AND_PUBLISHED' : 'DOCUMENT_PUBLISHED',
-        setReviewed: existing.status === DocumentStatus.PENDING_REVIEW,
-      });
-    });
-
-    return res.status(200).json({
-      success: true,
-      data: sanitizeDocumentForViewer(result.doc, false),
-      meta: { autoAdjustedVersions: result.autoAdjustedVersions },
-      message: 'Phát hành tài liệu thành công.',
-    });
-  } catch (error: any) {
-    if (error?.message === 'NOT_FOUND') return res.status(404).json({ success: false, data: null, message: 'Không tìm thấy tài liệu.' });
-    if (error?.message === 'ALREADY_ARCHIVED') return res.status(409).json({ success: false, data: null, message: 'Tài liệu đã được lưu trữ, không thể phát hành.' });
-    if (error?.message === 'ALREADY_WITHDRAWN') return res.status(409).json({ success: false, data: null, message: 'Tài liệu đã bị thu hồi, không thể phát hành lại. Vui lòng tạo phiên bản mới.' });
-    if (error?.message === 'ALREADY_REJECTED') return res.status(409).json({ success: false, data: null, message: 'Tài liệu đã bị từ chối. Vui lòng chỉnh sửa và gửi duyệt lại.' });
-    if (error?.message === 'REVIEW_PERMISSION_REQUIRED') return res.status(403).json({ success: false, data: null, message: 'Tài liệu đang chờ duyệt bắt buộc quyền documents.review.' });
-    if (error?.message === 'MAKER_CHECKER_VIOLATION') {
-      return res.status(403).json({
-        success: false,
-        code: 'MAKER_CHECKER_VIOLATION',
-        data: null,
-        message: 'Nguyên tắc Maker-Checker: Người tạo hoặc người gửi duyệt không được tự phê duyệt tài liệu của chính mình.',
-      });
-    }
-    if (error?.message === 'EFFECTIVE_WINDOW_OVERLAP') {
-      return res.status(409).json({
-        success: false,
-        data: null,
-        message: 'Cửa sổ hiệu lực UTC bị chồng lấn với phiên bản PUBLISHED khác của cùng documentCode.',
-      });
-    }
-    if (error?.message?.startsWith('PUBLISH_INVALID:')) {
-      return res.status(400).json({
-        success: false,
-        data: null,
-        message: error.message.replace('PUBLISH_INVALID: ', ''),
-      });
-    }
-    console.error('[Documents Error - POST /:id/publish]:', sanitizeForLog(String(error?.message || error)));
-    return res.status(500).json({ success: false, data: null, message: 'Lỗi máy chủ.' });
-  }
-});
-
-// POST /api/documents/:id/archive
+// POST /api/documents/:id/archive — CHỈ cho phép lưu trữ DRAFT, REJECTED, WITHDRAWN; CẤM gỡ PUBLISHED (P0-02)
 router.post('/:id/archive', requirePermissions('documents.manage'), async (req: Request, res: Response) => {
   try {
     const id = parsePositiveInt(req.params.id);
     if (!id) return res.status(400).json({ success: false, data: null, message: 'ID tài liệu không hợp lệ.' });
     const reason = typeof req.body?.reason === 'string' && req.body.reason.trim() ? req.body.reason.trim().slice(0, 500) : null;
+    const currentUser = req.user!;
     const auditCtx = buildAuditContextFromRequest(req);
 
     const updated = await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM "BuildingDocument" WHERE id = ${id} FOR UPDATE`;
       const existing = await tx.buildingDocument.findUnique({ where: { id } });
       if (!existing) throw new Error('NOT_FOUND');
+      if (!canUserManageDocumentInScope(existing, currentUser)) {
+        throw new Error('DEPARTMENT_SCOPE_VIOLATION');
+      }
       if (existing.status === DocumentStatus.ARCHIVED) return existing;
+      if (existing.status === DocumentStatus.PUBLISHED) {
+        throw new Error('USE_WITHDRAW_FOR_PUBLISHED');
+      }
+      if (existing.status === DocumentStatus.PENDING_REVIEW) {
+        throw new Error('CANNOT_ARCHIVE_PENDING_REVIEW');
+      }
 
       const saved = await tx.buildingDocument.update({
         where: { id },
         data: {
           status: DocumentStatus.ARCHIVED,
-          archivedById: req.user!.id,
+          archivedById: currentUser.id,
           archivedAt: new Date(),
           archiveReason: reason,
         },
@@ -1520,9 +1721,33 @@ router.post('/:id/archive', requirePermissions('documents.manage'), async (req: 
       return saved;
     });
 
-    return res.status(200).json({ success: true, data: sanitizeDocumentForViewer(updated, false), message: 'Lưu trữ tài liệu thành công.' });
+    return res.status(200).json({ success: true, data: sanitizeDocumentForViewer(updated, currentUser), message: 'Lưu trữ tài liệu thành công.' });
   } catch (error: any) {
     if (error?.message === 'NOT_FOUND') return res.status(404).json({ success: false, data: null, message: 'Không tìm thấy tài liệu.' });
+    if (error?.message === 'DEPARTMENT_SCOPE_VIOLATION') {
+      return res.status(403).json({
+        success: false,
+        code: 'DEPARTMENT_SCOPE_VIOLATION',
+        data: null,
+        message: 'Bạn không có quyền lưu trữ tài liệu thuộc phòng ban khác.',
+      });
+    }
+    if (error?.message === 'USE_WITHDRAW_FOR_PUBLISHED') {
+      return res.status(409).json({
+        success: false,
+        code: 'USE_WITHDRAW_FOR_PUBLISHED',
+        data: null,
+        message: 'Không thể lưu trữ trực tiếp tài liệu đang phát hành (PUBLISHED). Vui lòng dùng quy trình thu hồi (POST /api/documents/:id/withdraw) kèm quyền documents.withdraw và lý do bắt buộc.',
+      });
+    }
+    if (error?.message === 'CANNOT_ARCHIVE_PENDING_REVIEW') {
+      return res.status(409).json({
+        success: false,
+        code: 'CANNOT_ARCHIVE_PENDING_REVIEW',
+        data: null,
+        message: 'Không thể lưu trữ tài liệu đang chờ phê duyệt (PENDING_REVIEW).',
+      });
+    }
     console.error('[Documents Error - POST /:id/archive]:', sanitizeForLog(String(error?.message || error)));
     return res.status(500).json({ success: false, data: null, message: 'Lỗi máy chủ.' });
   }

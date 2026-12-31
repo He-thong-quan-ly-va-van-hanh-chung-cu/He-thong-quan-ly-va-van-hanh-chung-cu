@@ -5,7 +5,7 @@
 // NO embeddings, NO DocumentChunk, NO vector DB, NO LLM calls.
 // =========================================================================
 
-import { DocumentIngestionStatus } from '@prisma/client';
+import { DocumentIngestionStatus, DocumentStatus } from '@prisma/client';
 import prisma from '../../../database/prisma';
 import {
   DocumentIngestionOutcome,
@@ -234,7 +234,11 @@ export function buildDocumentValidationChecklist(doc: any): {
   if (!doc.effectiveFrom) missingMetadata.push('effectiveFrom');
 
   const warnings: string[] = [];
-  if (doc.ingestionStatus === DocumentIngestionStatus.NEEDS_MANUAL_REVIEW) {
+  if (doc.mediaAssetId && (!doc.ingestionStatus || doc.ingestionStatus === DocumentIngestionStatus.NOT_PROCESSED)) {
+    warnings.push(
+      'Tệp đính kèm chưa được trích xuất (NOT_PROCESSED). Bắt buộc chạy trích xuất xem trước trước khi gửi duyệt hoặc phát hành.'
+    );
+  } else if (doc.ingestionStatus === DocumentIngestionStatus.NEEDS_MANUAL_REVIEW) {
     warnings.push(
       doc.ingestionError || 'Nội dung cần rà soát thủ công hoặc bổ sung bản chép tay trước khi duyệt.'
     );
@@ -305,14 +309,20 @@ export async function extractDocumentPreviewAndPersist(
     throw new Error('DOCUMENT_NOT_FOUND');
   }
 
+  // P1-02: Chỉ cho phép chạy trích xuất xem trước trên bản DRAFT hoặc REJECTED
+  if (doc.status !== DocumentStatus.DRAFT && doc.status !== DocumentStatus.REJECTED) {
+    throw new Error('IMMUTABLE_DOCUMENT_EXTRACTION');
+  }
+
   let outcome: DocumentIngestionOutcome;
   let pageCount: number | null = null;
 
-  if (typeof doc.content === 'string' && doc.content.trim().length > 0) {
-    outcome = await ingestDocumentSource({ content: doc.content });
-  } else if (doc.mediaAsset && doc.mediaAsset.isConfirmed) {
+  // P1-01: Khi có tệp đính kèm, LUÔN ưu tiên xử lý tệp đính kèm (PDF/ảnh),
+  // KHÔNG cho phép trường `content` tự do bỏ qua bước trích xuất PDF/kiểm tra ảnh.
+  if (doc.mediaAsset && doc.mediaAsset.isConfirmed) {
     const fmt = String(doc.mediaAsset.format || '').toLowerCase();
-    if (fmt === 'pdf') {
+    const rType = String(doc.mediaAsset.resourceType || '').toLowerCase();
+    if (fmt === 'pdf' || rType === 'raw') {
       const fetcher = options.fetchPdfBytes ?? defaultFetchPdfFromSignedMedia;
       const fetched = await fetcher(doc.mediaAsset);
       if (!fetched.buffer) {
@@ -334,7 +344,7 @@ export async function extractDocumentPreviewAndPersist(
         });
         pageCount = outcome.pageCount ?? null;
       }
-    } else if (['jpg', 'jpeg', 'png', 'webp'].includes(fmt)) {
+    } else if (['jpg', 'jpeg', 'png', 'webp'].includes(fmt) || rType === 'image') {
       outcome = {
         status: DocumentIngestionStatus.NEEDS_MANUAL_REVIEW,
         extractedText: null,
@@ -355,21 +365,50 @@ export async function extractDocumentPreviewAndPersist(
         errorMessage: sanitizeIngestionError(`Định dạng tệp .${fmt || 'unknown'} không được hỗ trợ trích xuất tự động.`),
       };
     }
+  } else if (typeof doc.content === 'string' && doc.content.trim().length > 0) {
+    outcome = await ingestDocumentSource({ content: doc.content });
   } else {
     outcome = await ingestDocumentSource({ content: null, pdfBuffer: null });
   }
 
-  const saved = await db.buildingDocument.update({
-    where: { id: documentId },
-    data: {
-      extractedText: outcome.status === DocumentIngestionStatus.EXTRACTED ? outcome.extractedText : null,
-      extractedPageCount: pageCount,
-      extractedAt: outcome.status === DocumentIngestionStatus.EXTRACTED ? new Date() : null,
-      contentSha256: outcome.contentSha256 ?? doc.contentSha256 ?? null,
-      ingestionStatus: outcome.status as DocumentIngestionStatus,
-      ingestionError: outcome.status === DocumentIngestionStatus.EXTRACTED ? null : outcome.errorMessage ?? null,
-    },
-  });
+  // P1-02: Khóa dòng và kiểm tra lại trạng thái + nguồn trước khi ghi kết quả trích xuất
+  const persistTx = async (tx: any) => {
+    if (typeof tx.$queryRaw === 'function') {
+      await tx.$queryRaw`SELECT id FROM "BuildingDocument" WHERE id = ${documentId} FOR UPDATE`;
+    }
+    const current = await tx.buildingDocument.findUnique({
+      where: { id: documentId },
+      select: { id: true, status: true, mediaAssetId: true, content: true },
+    });
+    if (!current) {
+      throw new Error('DOCUMENT_NOT_FOUND');
+    }
+    if (current.status !== DocumentStatus.DRAFT && current.status !== DocumentStatus.REJECTED) {
+      throw new Error('IMMUTABLE_DOCUMENT_EXTRACTION');
+    }
+    if (current.mediaAssetId !== doc.mediaAssetId || current.content !== doc.content) {
+      throw new Error('IMMUTABLE_DOCUMENT_EXTRACTION');
+    }
+
+    return tx.buildingDocument.update({
+      where: { id: documentId },
+      data: {
+        extractedText: outcome.status === DocumentIngestionStatus.EXTRACTED ? outcome.extractedText : null,
+        extractedPageCount: pageCount,
+        extractedAt: outcome.status === DocumentIngestionStatus.EXTRACTED ? new Date() : null,
+        contentSha256: outcome.contentSha256 ?? doc.contentSha256 ?? null,
+        ingestionStatus: outcome.status as DocumentIngestionStatus,
+        ingestionError: outcome.status === DocumentIngestionStatus.EXTRACTED ? null : outcome.errorMessage ?? null,
+      },
+      include: {
+        mediaAsset: {
+          select: { id: true, resourceType: true, format: true },
+        },
+      },
+    });
+  };
+
+  const saved = typeof db.$transaction === 'function' ? await db.$transaction(persistTx) : await persistTx(db);
 
   const checklist = buildDocumentValidationChecklist(saved);
   return {

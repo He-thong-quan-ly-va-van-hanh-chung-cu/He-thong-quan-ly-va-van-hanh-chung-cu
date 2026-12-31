@@ -3,11 +3,16 @@
 // Run: npm run test:documents-wave1
 // =========================================================================
 
-import { DocumentCategory, DocumentIngestionStatus, DocumentStatus, DocumentVisibility, StaffDepartment } from '@prisma/client';
+import { DocumentCategory, DocumentIngestionStatus, DocumentStatus, DocumentVisibility, Role, StaffDepartment } from '@prisma/client';
 import {
   AI_INDEXING_HONEST_LABEL,
   buildAiIndexingStatus,
+  buildDocumentScopeWhere,
   buildResidentEffectiveDocumentWhere,
+  canUserManageDocumentInScope,
+  canUserReadDocument,
+  canUserReviewOrWithdrawInScope,
+  canUserSeeInternalGovernanceFields,
   classifyDocumentEffectiveState,
   computeAdjustedEffectiveTo,
   doEffectiveWindowsOverlap,
@@ -410,6 +415,140 @@ async function main() {
     aiIdx.state === 'NOT_IMPLEMENTED' && aiIdx.label === AI_INDEXING_HONEST_LABEL && aiIdx.eligibleForFutureWave2 === true,
     'KM-AI-1: buildAiIndexingStatus reports honest NOT_IMPLEMENTED state without faking embeddings'
   );
+
+  // 8. KM-ADMIN-02A Security Hardening: Department Scope & Mandatory Processing
+  console.log('\n8. KM-ADMIN-02A Department Scope & Source Readiness:');
+  const adminActor = { id: 1, role: Role.ADMIN, department: null };
+  const techActor = { id: 2, role: Role.STAFF, department: StaffDepartment.TECHNICAL };
+  const secActor = { id: 3, role: Role.STAFF, department: StaffDepartment.SECURITY };
+  const otherActor = { id: 4, role: Role.STAFF, department: StaffDepartment.OTHER };
+  const bqtActor = { id: 5, role: Role.BQT, department: null };
+  const resActor = { id: 6, role: Role.RESIDENT, department: null };
+
+  const secSop = {
+    category: DocumentCategory.INTERNAL_SOP,
+    visibility: DocumentVisibility.STAFF_ONLY,
+    status: DocumentStatus.PUBLISHED,
+    ownerDepartment: StaffDepartment.SECURITY,
+  };
+  const orphanInternal = {
+    category: DocumentCategory.INTERNAL_SOP,
+    visibility: DocumentVisibility.STAFF_ONLY,
+    status: DocumentStatus.DRAFT,
+    ownerDepartment: null,
+  };
+  const techPublishedPublic = {
+    category: DocumentCategory.UTILITY_GUIDE,
+    visibility: DocumentVisibility.RESIDENTS,
+    status: DocumentStatus.PUBLISHED,
+    ownerDepartment: StaffDepartment.TECHNICAL,
+    effectiveFrom: '2026-01-01T00:00:00Z',
+  };
+
+  assert(
+    canUserReadDocument(secSop, adminActor, nowRef) &&
+      canUserReadDocument(secSop, secActor, nowRef) &&
+      !canUserReadDocument(secSop, techActor, nowRef) &&
+      !canUserReadDocument(secSop, otherActor, nowRef) &&
+      !canUserReadDocument(secSop, bqtActor, nowRef) &&
+      !canUserReadDocument(secSop, resActor, nowRef),
+    'KM02A-POL-1: Cross-department INTERNAL_SOP read denied for foreign STAFF, OTHER, BQT and RESIDENT'
+  );
+  assert(
+    canUserReadDocument(orphanInternal, adminActor, nowRef) &&
+      !canUserReadDocument(orphanInternal, secActor, nowRef) &&
+      !canUserReadDocument(orphanInternal, techActor, nowRef),
+    'KM02A-POL-2: Internal document missing ownerDepartment fails closed for STAFF'
+  );
+  assert(
+    canUserReadDocument(techPublishedPublic, secActor, nowRef) &&
+      !canUserSeeInternalGovernanceFields(techPublishedPublic, secActor) &&
+      canUserSeeInternalGovernanceFields(techPublishedPublic, techActor) &&
+      canUserSeeInternalGovernanceFields(techPublishedPublic, adminActor) &&
+      !canUserManageDocumentInScope(techPublishedPublic, secActor) &&
+      canUserManageDocumentInScope(techPublishedPublic, techActor) &&
+      !canUserReviewOrWithdrawInScope(techPublishedPublic, secActor),
+    'KM02A-POL-3: Foreign STAFF can read public active doc without internal fields and cannot manage/review it'
+  );
+  const techScopeWhere = buildDocumentScopeWhere(techActor, nowRef);
+  const otherScopeWhere = buildDocumentScopeWhere(otherActor, nowRef);
+  assert(
+    Array.isArray(techScopeWhere.OR) &&
+      techScopeWhere.OR[0]?.ownerDepartment === StaffDepartment.TECHNICAL &&
+      !otherScopeWhere.OR,
+    'KM02A-POL-4: buildDocumentScopeWhere scopes maker STAFF to own department and OTHER to resident-public only'
+  );
+
+  const unprocessedPdf = validateDocumentForPublish({
+    title: 'PDF chưa trích xuất',
+    documentCode: 'DOC-UNPROC-001',
+    category: DocumentCategory.REGULATIONS,
+    visibility: DocumentVisibility.RESIDENTS,
+    sourceAuthority: 'Ban Quản Lý Tòa Nhà',
+    sourceReference: 'QĐ-11/2026',
+    mediaAssetId: 50,
+    mediaAsset: { resourceType: 'raw', format: 'pdf' },
+    content: 'Tóm tắt tự do không được thay thế trích xuất PDF.',
+    ingestionStatus: DocumentIngestionStatus.NOT_PROCESSED,
+  });
+  assert(!unprocessedPdf.isValid, 'KM02A-PUB-1: Rejects NOT_PROCESSED attached PDF even when free-form content exists');
+
+  const scannedPdfWithContentOnly = validateDocumentForPublish({
+    title: 'PDF scan thiếu bản chép tay',
+    documentCode: 'DOC-SCAN-003',
+    category: DocumentCategory.REGULATIONS,
+    visibility: DocumentVisibility.RESIDENTS,
+    sourceAuthority: 'Ban Quản Lý Tòa Nhà',
+    sourceReference: 'QĐ-12/2026',
+    mediaAssetId: 51,
+    mediaAsset: { resourceType: 'raw', format: 'pdf' },
+    content: 'Nội dung tự do không thay thế bản chép tay PDF scan.',
+    ingestionStatus: DocumentIngestionStatus.NEEDS_MANUAL_REVIEW,
+  });
+  assert(!scannedPdfWithContentOnly.isValid, 'KM02A-PUB-2: Rejects NEEDS_MANUAL_REVIEW PDF when only free-form content exists');
+
+  const imageNoTranscription = validateDocumentForPublish({
+    title: 'Ảnh thông báo chưa chép tay',
+    documentCode: 'DOC-IMG-001',
+    category: DocumentCategory.REGULATIONS,
+    visibility: DocumentVisibility.RESIDENTS,
+    sourceAuthority: 'Ban Quản Lý Tòa Nhà',
+    sourceReference: 'TB-01/2026',
+    mediaAssetId: 52,
+    mediaAsset: { resourceType: 'image', format: 'png' },
+    content: 'Không được coi ảnh là đã OCR.',
+    ingestionStatus: DocumentIngestionStatus.EXTRACTED,
+  });
+  const imageWithTranscription = validateDocumentForPublish({
+    title: 'Ảnh thông báo đã chép tay',
+    documentCode: 'DOC-IMG-002',
+    category: DocumentCategory.REGULATIONS,
+    visibility: DocumentVisibility.RESIDENTS,
+    sourceAuthority: 'Ban Quản Lý Tòa Nhà',
+    sourceReference: 'TB-02/2026',
+    mediaAssetId: 52,
+    mediaAsset: { resourceType: 'image', format: 'png' },
+    manualTranscriptionText: 'Nội dung thông báo đã được nhân viên chép tay và đối chiếu đầy đủ.',
+    ingestionStatus: DocumentIngestionStatus.NEEDS_MANUAL_REVIEW,
+  });
+  assert(
+    !imageNoTranscription.isValid && imageWithTranscription.isValid,
+    'KM02A-PUB-3: Image attachment requires manualTranscriptionText (no fake OCR)'
+  );
+
+  const failedPdf = validateDocumentForPublish({
+    title: 'PDF lỗi trích xuất',
+    documentCode: 'DOC-FAIL-001',
+    category: DocumentCategory.REGULATIONS,
+    visibility: DocumentVisibility.RESIDENTS,
+    sourceAuthority: 'Ban Quản Lý Tòa Nhà',
+    sourceReference: 'QĐ-13/2026',
+    mediaAssetId: 53,
+    mediaAsset: { resourceType: 'raw', format: 'pdf' },
+    manualTranscriptionText: 'Bản chép tay vẫn phải chờ tệp PDF hợp lệ.',
+    ingestionStatus: DocumentIngestionStatus.FAILED,
+  });
+  assert(!failedPdf.isValid, 'KM02A-PUB-4: Rejects FAILED extraction PDF');
 
   console.log(`\n📊 KẾT QUẢ DOCUMENTS WAVE 1 UNIT: ${passed} ĐẠT | ${failed} THẤT BẠI\n`);
   if (failed > 0) process.exit(1);

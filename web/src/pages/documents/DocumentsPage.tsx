@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import axiosClient from '../../api/axiosClient';
 import { API_ENDPOINTS } from '../../api/endpoints';
 import { useAuth } from '../../contexts/AuthContext';
@@ -24,7 +25,7 @@ interface BuildingDocRow {
   description?: string | null;
   content?: string | null;
   visibility: 'RESIDENTS' | 'STAFF_ONLY';
-  status: 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
+  status: 'DRAFT' | 'PENDING_REVIEW' | 'PUBLISHED' | 'REJECTED' | 'WITHDRAWN' | 'ARCHIVED';
   version: number;
   hasAttachment?: boolean;
   sourceAuthority?: string | null;
@@ -51,9 +52,12 @@ const CAT_LABELS: Record<string, string> = {
   OTHER: 'Khác',
 };
 
-const DOC_STATUS_BADGE: Record<string, { label: string; variant: 'warning' | 'success' | 'neutral' }> = {
-  DRAFT: { label: 'Bản nháp', variant: 'warning' },
+const DOC_STATUS_BADGE: Record<string, { label: string; variant: 'warning' | 'success' | 'danger' | 'neutral' }> = {
+  DRAFT: { label: 'Bản nháp', variant: 'neutral' },
+  PENDING_REVIEW: { label: 'Chờ phê duyệt', variant: 'warning' },
   PUBLISHED: { label: 'Đã phát hành', variant: 'success' },
+  REJECTED: { label: 'Từ chối', variant: 'danger' },
+  WITHDRAWN: { label: 'Đã thu hồi', variant: 'danger' },
   ARCHIVED: { label: 'Đã lưu trữ', variant: 'neutral' },
 };
 
@@ -96,9 +100,10 @@ const INITIAL_FORM = {
 };
 
 export const DocumentsPage: React.FC = () => {
+  const navigate = useNavigate();
   const { hasPermission } = useAuth();
   const canManage = hasPermission('documents.manage');
-  const canPublish = hasPermission('documents.publish');
+  const canReviewOrPublish = hasPermission('documents.review') || hasPermission('documents.publish') || hasPermission('documents.withdraw');
   const canUpload = hasPermission('media.upload_documents');
 
   const [items, setItems] = useState<BuildingDocRow[]>([]);
@@ -211,11 +216,10 @@ export const DocumentsPage: React.FC = () => {
     }
   };
 
-  const handleLifecycle = async (id: number, action: 'publish' | 'archive') => {
+  const handleArchive = async (id: number) => {
     try {
-      if (action === 'publish') await axiosClient.post(API_ENDPOINTS.DOCUMENTS.PUBLISH(id));
-      else await axiosClient.post(API_ENDPOINTS.DOCUMENTS.ARCHIVE(id), { reason: 'Lưu trữ tài liệu cũ' });
-      setNotice({ type: 'success', text: action === 'publish' ? 'Đã phát hành tài liệu.' : 'Đã lưu trữ tài liệu.' });
+      await axiosClient.post(API_ENDPOINTS.DOCUMENTS.ARCHIVE(id), { reason: 'Lưu trữ tài liệu không còn sử dụng' });
+      setNotice({ type: 'success', text: 'Đã lưu trữ tài liệu.' });
       await load(page);
     } catch (err: any) {
       setNotice({ type: 'error', text: err?.message || 'Thao tác thất bại.' });
@@ -297,7 +301,11 @@ export const DocumentsPage: React.FC = () => {
                       <td className="px-4 py-3 text-right">
                         <div className="flex flex-wrap justify-end gap-2">
                           {d.hasAttachment && <Button size="sm" variant="secondary" onClick={() => void handleDownload(d.id)}>Tải tệp</Button>}
-                          {canPublish && d.status === 'DRAFT' && <Button size="sm" variant="primary" onClick={() => void handleLifecycle(d.id, 'publish')}>Phát hành</Button>}
+                          {(canManage || canReviewOrPublish) && (d.status === 'DRAFT' || d.status === 'PENDING_REVIEW' || d.status === 'PUBLISHED') && (
+                            <Button size="sm" variant="primary" onClick={() => navigate('/admin/knowledge-base')}>
+                              {d.status === 'DRAFT' ? 'Gửi duyệt' : 'Xử lý duyệt'}
+                            </Button>
+                          )}
                           {canManage && d.status === 'PUBLISHED' && (
                             <Button
                               size="sm"
@@ -324,7 +332,9 @@ export const DocumentsPage: React.FC = () => {
                               Phiên bản mới
                             </Button>
                           )}
-                          {canManage && d.status !== 'ARCHIVED' && <Button size="sm" variant="danger" onClick={() => void handleLifecycle(d.id, 'archive')}>Lưu trữ</Button>}
+                          {canManage && (d.status === 'DRAFT' || d.status === 'REJECTED' || d.status === 'WITHDRAWN') && (
+                            <Button size="sm" variant="danger" onClick={() => void handleArchive(d.id)}>Lưu trữ</Button>
+                          )}
                         </div>
                       </td>
                     </tr>

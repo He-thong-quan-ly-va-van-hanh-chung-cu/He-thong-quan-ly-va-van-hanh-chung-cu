@@ -402,6 +402,27 @@ export function validateManualTranscriptionInput(
   return { isValid: true, sanitized: normalized };
 }
 
+export function isImageMediaAttachment(
+  mediaAsset?: { resourceType?: string | null; format?: string | null } | null
+): boolean {
+  if (!mediaAsset) return false;
+  if (String(mediaAsset.resourceType || '').toLowerCase() === 'image') return true;
+  const fmt = String(mediaAsset.format || '').toLowerCase();
+  return ['jpg', 'jpeg', 'png', 'webp'].includes(fmt);
+}
+
+/**
+ * Kiểm tra điều kiện gửi duyệt / phê duyệt / phát hành (KM-ADMIN-02A).
+ * Quy tắc nguồn văn bản chuẩn (canonical source-text readiness):
+ *   - Có tệp đính kèm ảnh: bắt buộc bản chép tay hợp lệ (không có OCR tự động).
+ *   - Có tệp đính kèm PDF/khác:
+ *       + NOT_PROCESSED -> CHẶN (phải chạy trích xuất xem trước).
+ *       + FAILED -> CHẶN.
+ *       + NEEDS_MANUAL_REVIEW -> bắt buộc bản chép tay hợp lệ (content tự do không thay thế PDF scan).
+ *       + EXTRACTED -> phải có extractedText không rỗng (hoặc bản chép tay hợp lệ).
+ *   - Không có tệp đính kèm (.md/.txt): không được FAILED, nếu NEEDS_MANUAL_REVIEW cần bản chép tay,
+ *     và phải có nội dung văn bản chuẩn không rỗng.
+ */
 export function validateDocumentForPublish(doc: {
   title?: string | null;
   documentCode?: string | null;
@@ -412,6 +433,7 @@ export function validateDocumentForPublish(doc: {
   extractedText?: string | null;
   manualTranscriptionText?: string | null;
   mediaAssetId?: number | null;
+  mediaAsset?: { resourceType?: string | null; format?: string | null } | null;
   sourceAuthority?: string | null;
   sourceReference?: string | null;
   effectiveFrom?: Date | string | null;
@@ -448,6 +470,7 @@ export function validateDocumentForPublish(doc: {
     ['title', doc.title],
     ['description', doc.description],
     ['content', doc.content],
+    ['extractedText', doc.extractedText],
     ['manualTranscriptionText', doc.manualTranscriptionText],
     ['sourceAuthority', doc.sourceAuthority],
     ['sourceReference', doc.sourceReference],
@@ -466,27 +489,58 @@ export function validateDocumentForPublish(doc: {
     }
   }
 
-  const hasContent = typeof doc.content === 'string' && normalizeDocumentText(doc.content).length > 0;
-  const hasTranscription =
-    typeof doc.manualTranscriptionText === 'string' &&
-    normalizeDocumentText(doc.manualTranscriptionText).length > 0;
-  const hasExtractedText =
-    typeof doc.extractedText === 'string' && normalizeDocumentText(doc.extractedText).length > 0;
-  const hasReadableText = hasContent || hasTranscription || hasExtractedText;
+  const normalizedContent = typeof doc.content === 'string' ? normalizeDocumentText(doc.content) : '';
+  const normalizedTranscription =
+    typeof doc.manualTranscriptionText === 'string'
+      ? normalizeDocumentText(doc.manualTranscriptionText)
+      : '';
+  const normalizedExtracted =
+    typeof doc.extractedText === 'string' ? normalizeDocumentText(doc.extractedText) : '';
 
-  if (!hasReadableText && !doc.mediaAssetId) {
-    errors.push('Tài liệu phải có nội dung văn bản, bản chép tay hoặc tệp đính kèm hợp lệ trước khi phát hành.');
-  }
+  const hasContent = normalizedContent.length > 0;
+  const hasValidTranscription = normalizedTranscription.length >= MIN_TRANSCRIPTION_LENGTH;
+  const hasExtractedText = normalizedExtracted.length > 0;
+  const status = doc.ingestionStatus ?? DocumentIngestionStatus.NOT_PROCESSED;
 
-  if (
-    !hasContent &&
-    !hasTranscription &&
-    (doc.ingestionStatus === DocumentIngestionStatus.NEEDS_MANUAL_REVIEW ||
-      doc.ingestionStatus === DocumentIngestionStatus.FAILED)
-  ) {
-    errors.push(
-      `Tệp đính kèm đang ở trạng thái ${doc.ingestionStatus}; cần rà soát hoặc bổ sung bản chép tay trước khi phát hành.`
-    );
+  if (doc.mediaAssetId) {
+    if (isImageMediaAttachment(doc.mediaAsset)) {
+      if (!hasValidTranscription) {
+        errors.push(
+          'Tài liệu hình ảnh không hỗ trợ OCR tự động; bắt buộc bổ sung bản chép tay hợp lệ (tối thiểu 10 ký tự) trước khi gửi duyệt hoặc phát hành.'
+        );
+      }
+    } else if (status === DocumentIngestionStatus.NOT_PROCESSED) {
+      errors.push(
+        'Tệp đính kèm đang ở trạng thái NOT_PROCESSED; bắt buộc chạy trích xuất xem trước trước khi gửi duyệt hoặc phát hành.'
+      );
+    } else if (status === DocumentIngestionStatus.FAILED) {
+      errors.push(
+        'Trích xuất tệp đính kèm thất bại (FAILED); vui lòng kiểm tra lại tệp gốc hoặc tải tệp PDF hợp lệ.'
+      );
+    } else if (status === DocumentIngestionStatus.NEEDS_MANUAL_REVIEW) {
+      if (!hasValidTranscription) {
+        errors.push(
+          'Tệp đính kèm đang ở trạng thái NEEDS_MANUAL_REVIEW; bắt buộc bổ sung bản chép tay hợp lệ (tối thiểu 10 ký tự) trước khi gửi duyệt hoặc phát hành.'
+        );
+      }
+    } else if (status === DocumentIngestionStatus.EXTRACTED) {
+      if (!hasExtractedText && !hasValidTranscription) {
+        errors.push(
+          'Tài liệu đã trích xuất nhưng thiếu văn bản nguồn chuẩn (extractedText hoặc bản chép tay hợp lệ).'
+        );
+      }
+    }
+  } else {
+    if (status === DocumentIngestionStatus.FAILED) {
+      errors.push('Trạng thái trích xuất đang là FAILED; không thể gửi duyệt hoặc phát hành.');
+    } else if (status === DocumentIngestionStatus.NEEDS_MANUAL_REVIEW && !hasValidTranscription) {
+      errors.push(
+        'Tài liệu đang ở trạng thái NEEDS_MANUAL_REVIEW; bắt buộc bổ sung bản chép tay hợp lệ (tối thiểu 10 ký tự).'
+      );
+    }
+    if (!hasContent && !hasExtractedText && !hasValidTranscription) {
+      errors.push('Tài liệu văn bản phải có nội dung nguồn không rỗng trước khi gửi duyệt hoặc phát hành.');
+    }
   }
 
   return { isValid: errors.length === 0, errors };

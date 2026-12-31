@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import axiosClient from '../../api/axiosClient';
 import { API_ENDPOINTS } from '../../api/endpoints';
+import { useAuth } from '../../contexts/AuthContext';
 import { ApiEnvelope } from '../../utils/auth';
 import { executeDirectSignedUpload } from '../../utils/mediaUpload';
 import {
@@ -29,6 +30,8 @@ export const KnowledgeUploadModal: React.FC<KnowledgeUploadModalProps> = ({
   canUploadMedia,
   onSaved,
 }) => {
+  const { activeUser } = useAuth();
+  const isStaffScoped = activeUser?.role === 'STAFF' && Boolean(activeUser.department);
   const [form, setForm] = useState<KmUploadFormState>(EMPTY_KM_FORM);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [fileHint, setFileHint] = useState('');
@@ -37,12 +40,15 @@ export const KnowledgeUploadModal: React.FC<KnowledgeUploadModalProps> = ({
 
   useEffect(() => {
     if (isOpen) {
-      setForm(initialForm);
+      setForm({
+        ...initialForm,
+        ...(isStaffScoped && activeUser?.department ? { ownerDepartment: activeUser.department } : {}),
+      });
       setSelectedFile(null);
       setFileHint('');
       setError('');
     }
-  }, [initialForm, isOpen]);
+  }, [activeUser?.department, initialForm, isOpen, isStaffScoped]);
 
   const isEditMode = Boolean(form.id);
   const isNewVersionMode = Boolean(form.previousVersionId && !form.id);
@@ -293,9 +299,10 @@ export const KnowledgeUploadModal: React.FC<KnowledgeUploadModalProps> = ({
             </label>
             <select
               id="km-doc-dept"
-              value={form.ownerDepartment}
+              value={isStaffScoped && activeUser?.department ? activeUser.department : form.ownerDepartment}
+              disabled={isStaffScoped}
               onChange={(e) => setForm({ ...form, ownerDepartment: e.target.value })}
-              className="w-full h-10 px-3 border border-slate-300 rounded-lg text-sm bg-white"
+              className="w-full h-10 px-3 border border-slate-300 rounded-lg text-sm bg-white disabled:bg-slate-100"
             >
               <option value="">-- Theo người tạo --</option>
               {Object.entries(KM_DEPARTMENT_LABELS).map(([k, v]) => (
@@ -304,6 +311,11 @@ export const KnowledgeUploadModal: React.FC<KnowledgeUploadModalProps> = ({
                 </option>
               ))}
             </select>
+            {isStaffScoped && (
+              <p className="text-[11px] text-slate-500 mt-1">
+                Khóa theo phòng ban phụ trách của bạn ({activeUser?.department}).
+              </p>
+            )}
           </div>
         </div>
 

@@ -306,6 +306,7 @@ export async function verifyDocumentMediaOwnership(options: {
   mediaAssetId: number;
   userId: number;
   allowExistingSharedByPermission?: boolean;
+  authorizedInheritedMediaAssetId?: number | null;
   targetVisibility?: DocumentVisibility;
   targetCategory?: DocumentCategory;
   excludeDocumentId?: number;
@@ -345,7 +346,15 @@ export async function verifyDocumentMediaOwnership(options: {
   if (asset.ticketId !== null || (asset.assetId !== null && asset.assetId !== undefined)) {
     return { isValid: false, error: 'Tệp này đang liên kết với thực thể khác, không thể gắn vào tài liệu tòa nhà.' };
   }
-  if (!options.allowExistingSharedByPermission && asset.uploaderId !== options.userId) {
+  const isAuthorizedLineageReuse = Boolean(
+    options.authorizedInheritedMediaAssetId &&
+      options.authorizedInheritedMediaAssetId === options.mediaAssetId
+  );
+  if (
+    !isAuthorizedLineageReuse &&
+    !options.allowExistingSharedByPermission &&
+    asset.uploaderId !== options.userId
+  ) {
     return { isValid: false, error: 'Bạn không được phép sử dụng tệp tài liệu do người dùng khác tải lên.' };
   }
 
