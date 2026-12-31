@@ -124,7 +124,7 @@ export function isMakerStaffDepartment(
  * Kiểm tra quyền đọc tài liệu theo Role + Department scope (KM-ADMIN-02A).
  * - RESIDENT: chỉ PUBLISHED + RESIDENTS + != INTERNAL_SOP + còn hiệu lực UTC.
  * - ADMIN: phạm vi toàn tòa (subject to route permissions).
- * - BQT: chỉ tài liệu PUBLISHED + RESIDENTS + != INTERNAL_SOP.
+ * - BQT (legacy): bị từ chối fail-closed (đã ngừng hoạt động theo ACTOR-3ACTOR-01).
  * - STAFF: tài liệu có ownerDepartment trùng phòng ban của mình HOẶC tài liệu công khai cư dân đang hiệu lực.
  *   Tài liệu STAFF_ONLY / INTERNAL_SOP / chưa phát hành thiếu ownerDepartment luôn fail-closed với STAFF.
  */

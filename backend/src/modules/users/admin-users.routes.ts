@@ -22,7 +22,7 @@ import {
 
 // =========================================================================
 // ROUTER 1: ADMIN USERS ROUTER (/api/admin/users)
-// Quản lý nhân sự Ban quản lý theo phòng ban, BQT & tài khoản hệ thống
+// Quản lý nhân sự Ban quản lý theo phòng ban & tài khoản hệ thống (mô hình 3 actor)
 // =========================================================================
 export const adminUsersRouter = Router();
 

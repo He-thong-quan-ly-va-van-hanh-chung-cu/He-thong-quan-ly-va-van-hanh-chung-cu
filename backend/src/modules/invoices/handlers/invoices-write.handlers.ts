@@ -292,7 +292,11 @@ export async function submitInvoiceForApprovalHandler(req: Request, res: Respons
 
       const next = await tx.invoice.update({
         where: { id: invoiceId },
-        data: { workflowStatus: InvoiceWorkflowStatus.PENDING_APPROVAL },
+        data: {
+          workflowStatus: InvoiceWorkflowStatus.PENDING_APPROVAL,
+          submittedById: req.user!.id,
+          submittedAt: new Date(),
+        },
         include: { room: true, lineItems: { orderBy: { id: 'asc' } } },
       });
 
@@ -304,7 +308,7 @@ export async function submitInvoiceForApprovalHandler(req: Request, res: Respons
           entityId: invoiceId,
           severity: AuditSeverity.INFO,
           beforeData: { workflowStatus: existing.workflowStatus },
-          afterData: { workflowStatus: next.workflowStatus },
+          afterData: { workflowStatus: next.workflowStatus, submittedById: next.submittedById },
         },
         tx
       );
@@ -352,6 +356,7 @@ export async function approveInvoiceHandler(req: Request, res: Response) {
       }
       await assertMakerChecker({
         createdById: existing.createdById,
+        submittedById: existing.submittedById ?? null,
         approverUser: req.user!,
         amount: new Prisma.Decimal(existing.totalAmount),
         thresholdKey: 'invoiceBqtAbove',

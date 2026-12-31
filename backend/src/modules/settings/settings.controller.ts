@@ -39,7 +39,7 @@ router.get('/public', requireAuth, async (req: Request, res: Response) => {
   }
 });
 
-// GET /api/settings/building — Xem đầy đủ cấu hình tòa nhà (ADMIN/BQT có settings.view)
+// GET /api/settings/building — Xem đầy đủ cấu hình tòa nhà (actor có settings.view)
 router.get('/', requirePermissions('settings.view'), async (_req: Request, res: Response) => {
   try {
     const config = await getOrCreateBuildingConfig();

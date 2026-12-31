@@ -255,6 +255,9 @@ router.post('/:id/submit', async (req: Request, res: Response) => {
 
     const auditCtx = buildAuditContextFromRequest(req);
     const updated = await prisma.$transaction(async (tx) => {
+      if (typeof (tx as any).$queryRaw === 'function') {
+        await tx.$queryRaw`SELECT id FROM "FeeTariff" WHERE id = ${id} FOR UPDATE`;
+      }
       const existing = await tx.feeTariff.findUnique({ where: { id } });
       if (!existing) throw new Error('NOT_FOUND: Không tìm thấy biểu phí.');
       if (existing.status !== FeeTariffStatus.DRAFT) {
@@ -262,7 +265,11 @@ router.post('/:id/submit', async (req: Request, res: Response) => {
       }
       const row = await tx.feeTariff.update({
         where: { id },
-        data: { status: FeeTariffStatus.PENDING_APPROVAL },
+        data: {
+          status: FeeTariffStatus.PENDING_APPROVAL,
+          submittedById: req.user!.id,
+          submittedAt: new Date(),
+        },
       });
       await writeAuditLog(
         {
@@ -272,7 +279,7 @@ router.post('/:id/submit', async (req: Request, res: Response) => {
           entityId: id,
           severity: AuditSeverity.INFO,
           beforeData: { status: existing.status },
-          afterData: { status: row.status },
+          afterData: { status: row.status, submittedById: row.submittedById },
         },
         tx
       );
@@ -297,6 +304,9 @@ router.post('/:id/approve', requirePermissions('tariffs.approve'), async (req: R
 
     const auditCtx = buildAuditContextFromRequest(req);
     const updated = await prisma.$transaction(async (tx) => {
+      if (typeof (tx as any).$queryRaw === 'function') {
+        await tx.$queryRaw`SELECT id FROM "FeeTariff" WHERE id = ${id} FOR UPDATE`;
+      }
       const existing = await tx.feeTariff.findUnique({ where: { id } });
       if (!existing) throw new Error('NOT_FOUND: Không tìm thấy biểu phí.');
       if (existing.status !== FeeTariffStatus.PENDING_APPROVAL) {
@@ -305,6 +315,7 @@ router.post('/:id/approve', requirePermissions('tariffs.approve'), async (req: R
 
       await assertMakerChecker({
         createdById: existing.createdById,
+        submittedById: existing.submittedById ?? null,
         approverUser: req.user!,
         entityLabel: `biểu phí #${id}`,
         dbClient: tx,
@@ -358,7 +369,14 @@ router.post('/:id/approve', requirePermissions('tariffs.approve'), async (req: R
   } catch (err: any) {
     const msg = String(err?.message || '');
     if (msg.startsWith('NOT_FOUND:')) return res.status(404).json({ success: false, data: null, message: msg.slice(10).trim() });
-    if (msg.startsWith('MAKER_CHECKER_VIOLATION:')) return res.status(403).json({ success: false, data: null, message: msg.slice(24).trim() });
+    if (msg.startsWith('MAKER_CHECKER_VIOLATION:')) {
+      return res.status(403).json({
+        success: false,
+        code: 'MAKER_CHECKER_VIOLATION',
+        data: null,
+        message: msg.slice(24).trim(),
+      });
+    }
     if (msg.startsWith('INVALID_STATE:')) return res.status(409).json({ success: false, data: null, message: msg.slice(14).trim() });
     if (msg.startsWith('TARIFF_OVERLAP:')) return res.status(409).json({ success: false, data: null, message: msg.slice(15).trim() });
     console.error('[Approve FeeTariff Error]:', sanitizeForLog(msg));

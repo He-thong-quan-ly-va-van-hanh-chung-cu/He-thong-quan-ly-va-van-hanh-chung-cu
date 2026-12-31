@@ -112,6 +112,7 @@ export async function approveBudget(input: ApproveBudgetInput) {
 
     await assertMakerChecker({
       createdById: existing.createdById,
+      submittedById: existing.submittedById ?? null,
       approverUser: user,
       entityLabel: `ngân sách #${id}`,
       dbClient: tx,

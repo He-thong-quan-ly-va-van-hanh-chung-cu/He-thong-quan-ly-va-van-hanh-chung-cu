@@ -31,6 +31,7 @@ import {
   validateFinanceCategory,
 } from './budget-scope.util';
 import {
+  assertMakerChecker,
   isValidPeriod,
   MAX_DECIMAL_12_2,
   parseStrictDecimal,
@@ -271,7 +272,11 @@ router.post('/:id/submit', requirePermissions('budgets.manage'), async (req: Req
 
       const row = await tx.budget.update({
         where: { id },
-        data: { status: BudgetStatus.PENDING_APPROVAL },
+        data: {
+          status: BudgetStatus.PENDING_APPROVAL,
+          submittedById: req.user!.id,
+          submittedAt: new Date(),
+        },
       });
       await writeAuditLog(
         {
@@ -281,7 +286,7 @@ router.post('/:id/submit', requirePermissions('budgets.manage'), async (req: Req
           entityId: id,
           severity: AuditSeverity.INFO,
           beforeData: { status: existing.status },
-          afterData: { status: row.status },
+          afterData: { status: row.status, submittedById: row.submittedById },
         },
         tx
       );
@@ -319,7 +324,14 @@ router.post('/:id/approve', requirePermissions('budgets.approve'), async (req: R
     const msg = String(err?.message || '');
     if (msg.startsWith('NOT_FOUND:')) return res.status(404).json({ success: false, data: null, message: msg.slice(10).trim() });
     if (msg.startsWith('BAD_INPUT:')) return res.status(400).json({ success: false, data: null, message: msg.slice(10).trim() });
-    if (msg.startsWith('MAKER_CHECKER_VIOLATION:')) return res.status(403).json({ success: false, data: null, message: msg.slice(24).trim() });
+    if (msg.startsWith('MAKER_CHECKER_VIOLATION:')) {
+      return res.status(403).json({
+        success: false,
+        code: 'MAKER_CHECKER_VIOLATION',
+        data: null,
+        message: msg.slice(24).trim(),
+      });
+    }
     if (msg.startsWith('BUDGET_OVERRIDE_FORBIDDEN:')) return res.status(403).json({ success: false, data: null, message: msg.slice(26).trim() });
     if (msg.startsWith('INVALID_STATE:')) return res.status(409).json({ success: false, data: null, message: msg.slice(14).trim() });
     if (msg.startsWith('BUDGET_EXCEEDED:')) return res.status(409).json({ success: false, data: null, message: msg.slice(16).trim() });
@@ -350,6 +362,14 @@ router.post('/:id/reject', requirePermissions('budgets.approve'), async (req: Re
         throw new Error(`INVALID_STATE: Chỉ ngân sách PENDING_APPROVAL mới được từ chối (Hiện tại: ${existing.status}).`);
       }
 
+      await assertMakerChecker({
+        createdById: existing.createdById,
+        submittedById: existing.submittedById ?? null,
+        approverUser: req.user!,
+        entityLabel: `ngân sách #${id}`,
+        dbClient: tx,
+      });
+
       const row = await tx.budget.update({
         where: { id },
         data: { status: BudgetStatus.REJECTED, rejectionReason: rejectionReason.slice(0, 500) },
@@ -363,7 +383,7 @@ router.post('/:id/reject', requirePermissions('budgets.approve'), async (req: Re
           severity: AuditSeverity.WARNING,
           reason: rejectionReason,
           beforeData: { status: existing.status },
-          afterData: { status: row.status },
+          afterData: { status: row.status, rejectedById: req.user!.id },
         },
         tx
       );
@@ -374,6 +394,14 @@ router.post('/:id/reject', requirePermissions('budgets.approve'), async (req: Re
   } catch (err: any) {
     const msg = String(err?.message || '');
     if (msg.startsWith('NOT_FOUND:')) return res.status(404).json({ success: false, data: null, message: msg.slice(10).trim() });
+    if (msg.startsWith('MAKER_CHECKER_VIOLATION:')) {
+      return res.status(403).json({
+        success: false,
+        code: 'MAKER_CHECKER_VIOLATION',
+        data: null,
+        message: msg.slice(24).trim(),
+      });
+    }
     if (msg.startsWith('INVALID_STATE:')) return res.status(409).json({ success: false, data: null, message: msg.slice(14).trim() });
     console.error('[Reject Budget Error]:', sanitizeForLog(msg));
     return res.status(500).json({ success: false, data: null, message: 'Lỗi máy chủ khi từ chối ngân sách.' });

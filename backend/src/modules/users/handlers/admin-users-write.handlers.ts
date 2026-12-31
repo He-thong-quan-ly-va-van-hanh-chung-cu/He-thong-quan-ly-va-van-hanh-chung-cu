@@ -29,7 +29,7 @@ const ASSIGNABLE_DEPARTMENTS: StaffDepartment[] = [
 
 /**
  * POST /api/admin/users
- * Admin tạo tài khoản nhân viên cá nhân (STAFF + phòng ban) hoặc tài khoản BQT độc lập
+ * Admin tạo tài khoản nhân viên cá nhân (STAFF + phòng ban)
  */
 export async function createStaffUserHandler(req: Request, res: Response) {
   try {

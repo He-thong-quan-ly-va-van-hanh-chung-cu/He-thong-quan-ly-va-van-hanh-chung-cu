@@ -18,6 +18,7 @@ import {
 import { sanitizeForLog } from '../../common/middleware/error-handler';
 import { parsePaginationParams, parsePositiveInt } from '../../common/utils/validation';
 import { buildAuditContextFromRequest, writeAuditLog } from '../audit/audit.service';
+import { assertMakerChecker } from '../finance/finance.policy';
 import { dispatchContractExpiryReminders, evaluateContractExpiry } from './contracts.reminders.service';
 import {
   VALID_CONTRACT_STATUSES,
@@ -319,11 +320,16 @@ router.post('/:id/submit', requirePermissions('contracts.create'), async (req: R
       if (existing.status !== ContractStatus.DRAFT) throw new Error('INVALID_STATE');
       const saved = await tx.contract.update({
         where: { id },
-        data: { status: ContractStatus.PENDING_APPROVAL, rejectionReason: null },
+        data: {
+          status: ContractStatus.PENDING_APPROVAL,
+          submittedById: req.user!.id,
+          submittedAt: new Date(),
+          rejectionReason: null,
+        },
         include: CONTRACT_INCLUDE,
       });
       await writeAuditLog(
-        { ...auditCtx, action: 'CONTRACT_SUBMITTED', entityType: 'Contract', entityId: id, severity: AuditSeverity.INFO, beforeData: { status: existing.status }, afterData: { status: saved.status } },
+        { ...auditCtx, action: 'CONTRACT_SUBMITTED', entityType: 'Contract', entityId: id, severity: AuditSeverity.INFO, beforeData: { status: existing.status }, afterData: { status: saved.status, submittedById: saved.submittedById } },
         tx
       );
       return saved;
@@ -349,7 +355,13 @@ router.post('/:id/approve', requirePermissions('contracts.approve'), async (req:
       const existing = await tx.contract.findUnique({ where: { id } });
       if (!existing) throw new Error('NOT_FOUND');
       if (existing.status !== ContractStatus.PENDING_APPROVAL) throw new Error('INVALID_STATE');
-      if (existing.createdById === req.user!.id) throw new Error('SELF_APPROVAL_FORBIDDEN');
+      await assertMakerChecker({
+        createdById: existing.createdById,
+        submittedById: existing.submittedById ?? null,
+        approverUser: req.user!,
+        entityLabel: `hợp đồng #${id}`,
+        dbClient: tx,
+      });
 
       const saved = await tx.contract.update({
         where: { id },
@@ -371,7 +383,9 @@ router.post('/:id/approve', requirePermissions('contracts.approve'), async (req:
   } catch (error: any) {
     if (error?.message === 'NOT_FOUND') return res.status(404).json({ success: false, data: null, message: 'Không tìm thấy hợp đồng.' });
     if (error?.message === 'INVALID_STATE') return res.status(409).json({ success: false, data: null, message: 'Chỉ hợp đồng PENDING_APPROVAL mới được duyệt.' });
-    if (error?.message === 'SELF_APPROVAL_FORBIDDEN') return res.status(403).json({ success: false, data: null, message: 'Vi phạm Maker-Checker: Người lập hợp đồng không được tự phê duyệt.' });
+    if (error?.message?.startsWith('MAKER_CHECKER_VIOLATION:')) {
+      return res.status(403).json({ success: false, code: 'MAKER_CHECKER_VIOLATION', data: null, message: error.message.slice(24).trim() });
+    }
     console.error('[Contracts Error - POST /:id/approve]:', sanitizeForLog(String(error?.message || error)));
     return res.status(500).json({ success: false, data: null, message: 'Lỗi máy chủ.' });
   }
@@ -393,15 +407,26 @@ router.post('/:id/reject', requirePermissions('contracts.approve'), async (req: 
       const existing = await tx.contract.findUnique({ where: { id } });
       if (!existing) throw new Error('NOT_FOUND');
       if (existing.status !== ContractStatus.PENDING_APPROVAL) throw new Error('INVALID_STATE');
-      if (existing.createdById === req.user!.id) throw new Error('SELF_APPROVAL_FORBIDDEN');
+      await assertMakerChecker({
+        createdById: existing.createdById,
+        submittedById: existing.submittedById ?? null,
+        approverUser: req.user!,
+        entityLabel: `hợp đồng #${id}`,
+        dbClient: tx,
+      });
 
       const saved = await tx.contract.update({
         where: { id },
-        data: { status: ContractStatus.DRAFT, rejectionReason: reason },
+        data: {
+          status: ContractStatus.DRAFT,
+          submittedById: null,
+          submittedAt: null,
+          rejectionReason: reason,
+        },
         include: CONTRACT_INCLUDE,
       });
       await writeAuditLog(
-        { ...auditCtx, action: 'CONTRACT_REJECTED', entityType: 'Contract', entityId: id, severity: AuditSeverity.WARNING, beforeData: { status: existing.status }, afterData: { status: saved.status }, reason },
+        { ...auditCtx, action: 'CONTRACT_REJECTED', entityType: 'Contract', entityId: id, severity: AuditSeverity.WARNING, beforeData: { status: existing.status, submittedById: existing.submittedById ?? null }, afterData: { status: saved.status, submittedById: null }, reason },
         tx
       );
       return saved;
@@ -410,7 +435,9 @@ router.post('/:id/reject', requirePermissions('contracts.approve'), async (req: 
   } catch (error: any) {
     if (error?.message === 'NOT_FOUND') return res.status(404).json({ success: false, data: null, message: 'Không tìm thấy hợp đồng.' });
     if (error?.message === 'INVALID_STATE') return res.status(409).json({ success: false, data: null, message: 'Chỉ hợp đồng PENDING_APPROVAL mới được từ chối.' });
-    if (error?.message === 'SELF_APPROVAL_FORBIDDEN') return res.status(403).json({ success: false, data: null, message: 'Người tạo không được tự xử lý phê duyệt.' });
+    if (error?.message?.startsWith('MAKER_CHECKER_VIOLATION:')) {
+      return res.status(403).json({ success: false, code: 'MAKER_CHECKER_VIOLATION', data: null, message: error.message.slice(24).trim() });
+    }
     console.error('[Contracts Error - POST /:id/reject]:', sanitizeForLog(String(error?.message || error)));
     return res.status(500).json({ success: false, data: null, message: 'Lỗi máy chủ.' });
   }

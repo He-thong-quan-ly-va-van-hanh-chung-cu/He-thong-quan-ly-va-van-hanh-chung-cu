@@ -4,19 +4,11 @@
 // =========================================================================
 
 import { Router, Request, Response } from 'express';
-import { AuditSeverity, Role } from '@prisma/client';
+import { AuditSeverity } from '@prisma/client';
 import prisma from '../../database/prisma';
 import { extractUser, requirePermissions } from '../../common/middleware/auth';
 import { sanitizeForLog } from '../../common/middleware/error-handler';
 import { parsePaginationParams, parsePositiveInt } from '../../common/utils/validation';
-
-function redactReasonForBqt(reason: string | null | undefined): string | null {
-  if (typeof reason !== 'string' || !reason.trim()) return null;
-  return reason
-    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[EMAIL_MASKED]')
-    .replace(/(?:\+?84|0)(?:[\s.-]?\d){8,10}/g, '[PHONE_MASKED]')
-    .slice(0, 200);
-}
 
 const router = Router();
 
@@ -83,7 +75,6 @@ router.get('/', requirePermissions('audit_logs.view'), async (req: Request, res:
       }
     }
 
-    const isBqtCaller = req.user?.role === Role.BQT;
     if (typeof req.query.search === 'string' && req.query.search.trim()) {
       const q = req.query.search.trim();
       where.OR = [
@@ -91,9 +82,7 @@ router.get('/', requirePermissions('audit_logs.view'), async (req: Request, res:
         { entityType: { contains: q, mode: 'insensitive' } },
         { entityId: { contains: q, mode: 'insensitive' } },
         { reason: { contains: q, mode: 'insensitive' } },
-        ...(!isBqtCaller
-          ? [{ actorUser: { is: { username: { contains: q, mode: 'insensitive' as const } } } }]
-          : []),
+        { actorUser: { is: { username: { contains: q, mode: 'insensitive' as const } } } },
         { actorUser: { is: { fullName: { contains: q, mode: 'insensitive' } } } },
       ];
     }
@@ -135,38 +124,9 @@ router.get('/', requirePermissions('audit_logs.view'), async (req: Request, res:
       }),
     ]);
 
-    const safeLogs = isBqtCaller
-      ? logs.map((row) => ({
-          id: row.id,
-          actorUserId: row.actorUserId,
-          actorRole: row.actorRole,
-          actorDepartment: row.actorDepartment,
-          action: row.action,
-          entityType: row.entityType,
-          entityId: row.entityId,
-          severity: row.severity,
-          beforeData: null,
-          afterData: null,
-          reason: redactReasonForBqt(row.reason),
-          requestId: null,
-          ipAddress: null,
-          userAgent: null,
-          createdAt: row.createdAt,
-          piiMasked: true,
-          actorUser: row.actorUser
-            ? {
-                id: row.actorUser.id,
-                fullName: row.actorUser.fullName,
-                role: row.actorUser.role,
-                department: row.actorUser.department,
-              }
-            : null,
-        }))
-      : logs;
-
     return res.status(200).json({
       success: true,
-      data: safeLogs,
+      data: logs,
       message: 'Lấy nhật ký kiểm toán thành công.',
       pagination: {
         page,

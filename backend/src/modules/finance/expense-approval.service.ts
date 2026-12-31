@@ -613,7 +613,7 @@ export async function payExpenseVoucher(
 
 export async function voidExpenseVoucher(
   id: number,
-  _user: NonNullable<Express.Request['user']>,
+  user: NonNullable<Express.Request['user']>,
   reason: string,
   auditCtx: Record<string, any>,
   prisma: any = defaultPrisma,
@@ -675,6 +675,31 @@ export async function voidExpenseVoucher(
 
     if (!VOIDABLE_EXPENSE_STATUSES.has(existing.status)) {
       throw new Error(`INVALID_STATE: Không thể hủy phiếu chi ở trạng thái ${existing.status}.`);
+    }
+
+    // AUD-F06: Voiding over-threshold pending vouchers requires independent `finance.approve` authority
+    const serverThreshold = await resolveServerExpenseApprovalThreshold(tx);
+    const isOverThresholdPending =
+      existing.status === ExpenseVoucherStatus.PENDING_ADMIN_APPROVAL ||
+      existing.status === ExpenseVoucherStatus.PENDING_BQT_APPROVAL ||
+      (existing.status === ExpenseVoucherStatus.PENDING_APPROVAL &&
+        serverThreshold !== null &&
+        new Prisma.Decimal(existing.amount).gt(serverThreshold));
+    if (isOverThresholdPending) {
+      if (!hasRequestPermission(user, 'finance.approve')) {
+        throw new Error(
+          `THRESHOLD_APPROVAL_REQUIRED: Phiếu chi ${existing.voucherNumber} vượt ngưỡng đang chờ phê duyệt yêu cầu ADMIN độc lập có quyền [finance.approve] để hủy.`
+        );
+      }
+      await assertMakerChecker({
+        createdById: existing.createdById,
+        submittedById: existing.submittedById ?? null,
+        approverUser: user,
+        amount: new Prisma.Decimal(existing.amount),
+        thresholdKey: 'expenseAdminMax',
+        entityLabel: `phiếu chi ${existing.voucherNumber}`,
+        dbClient: tx,
+      });
     }
 
     const row = await tx.expenseVoucher.update({
