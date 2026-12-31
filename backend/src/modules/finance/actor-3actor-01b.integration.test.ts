@@ -229,8 +229,8 @@ FROM "Permission" p
 WHERE p."key" IN ('finance.approve', 'expenses.approve', 'budgets.approve')
 ON CONFLICT ("role", "permissionId") DO NOTHING;
 
-INSERT INTO "UserPermissionOverride" ("userId", "permissionId", "effect", "reason", "grantedById")
-SELECT b."id", p."id", 'GRANT'::"PermissionOverrideEffect", 'Legacy BQT test override', a."id"
+INSERT INTO "UserPermissionOverride" ("userId", "permissionId", "effect", "reason", "grantedById", "updatedAt")
+SELECT b."id", p."id", 'GRANT'::"PermissionOverrideEffect", 'Legacy BQT test override', a."id", NOW()
 FROM "User" b, "User" a, "Permission" p
 WHERE b."username" = 'legacy_bqt' AND a."username" = 'legacy_admin' AND p."key" = 'reports.financial.view';
 
@@ -238,8 +238,8 @@ INSERT INTO "AuditLog" ("actorUserId", "actorRole", "action", "entityType", "ent
 SELECT b."id", 'BQT'::"Role", 'AUTH_LOGOUT', 'UserSession', 'legacy-hist-1', 'INFO'::"AuditSeverity", 'Pre-migration BQT history', NOW()
 FROM "User" b WHERE b."username" = 'legacy_bqt';
 
-INSERT INTO "Vendor" ("vendorCode", "name", "serviceType", "status", "createdById", "updatedAt")
-SELECT 'VEND-MIG-1', 'Legacy Elevator Co', 'ELEVATOR', 'ACTIVE'::"VendorStatus", a."id", NOW()
+INSERT INTO "Vendor" ("vendorCode", "legalName", "serviceCategories", "status", "createdById", "updatedAt")
+SELECT 'VEND-MIG-1', 'Legacy Elevator Co', ARRAY['ELEVATOR']::text[], 'ACTIVE'::"VendorStatus", a."id", NOW()
 FROM "User" a WHERE a."username" = 'legacy_acct';
 
 INSERT INTO "Contract" ("contractNumber", "vendorId", "name", "contractType", "startDate", "endDate", "contractValue", "status", "createdById", "updatedAt")
