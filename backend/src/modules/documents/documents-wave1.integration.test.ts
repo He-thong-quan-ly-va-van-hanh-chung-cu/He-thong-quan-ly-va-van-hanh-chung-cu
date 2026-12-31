@@ -1179,6 +1179,7 @@ export async function runDocumentsWave1IntegrationTests(
           DocumentStatus.WITHDRAWN,
           DocumentStatus.ARCHIVED,
         ]) {
+          const nowTs = new Date();
           const d = await prisma.buildingDocument.create({
             data: {
               title: `Security ${immutStatus} ${RUN}`,
@@ -1191,6 +1192,24 @@ export async function runDocumentsWave1IntegrationTests(
               sourceReference: `IM-${immutStatus.slice(0, 3)}-${CODE_TAG}`,
               content: `# IMMUT_${immutStatus}_${CODE_TAG}\nTrạng thái bất biến.`,
               createdById: security.user.id,
+              ...(immutStatus === DocumentStatus.PENDING_REVIEW
+                ? { submittedById: security.user.id, submittedAt: nowTs }
+                : {}),
+              ...(immutStatus === DocumentStatus.PUBLISHED
+                ? { publishedById: admin.user.id, publishedAt: nowTs }
+                : {}),
+              ...(immutStatus === DocumentStatus.WITHDRAWN
+                ? {
+                    publishedById: admin.user.id,
+                    publishedAt: nowTs,
+                    withdrawnById: admin.user.id,
+                    withdrawnAt: nowTs,
+                    withdrawalReason: 'Đã thu hồi kiểm thử trạng thái bất biến.',
+                  }
+                : {}),
+              ...(immutStatus === DocumentStatus.ARCHIVED
+                ? { archivedById: security.user.id, archivedAt: nowTs }
+                : {}),
             },
           });
           tracker.trackBuildingDocument(d.id);
