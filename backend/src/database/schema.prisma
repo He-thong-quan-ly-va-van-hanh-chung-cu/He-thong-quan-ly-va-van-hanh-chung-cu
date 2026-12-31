@@ -636,10 +636,12 @@ model User {
 
   // Quan hệ Tài chính / Biểu phí / Chỉ số / Chi phí / Ngân sách / Kỳ kế toán (Prompt 4/10)
   createdInvoices         Invoice[]            @relation("CreatedInvoices")
+  submittedInvoices       Invoice[]            @relation("SubmittedInvoices")
   approvedInvoices        Invoice[]            @relation("ApprovedInvoices")
   voidedInvoices          Invoice[]            @relation("VoidedInvoices")
   recordedPayments        Payment[]            @relation("RecordedPayments")
   createdTariffs          FeeTariff[]          @relation("CreatedFeeTariffs")
+  submittedTariffs        FeeTariff[]          @relation("SubmittedFeeTariffs")
   approvedTariffs         FeeTariff[]          @relation("ApprovedFeeTariffs")
   recordedUtilityReadings UtilityReading[]     @relation("RecordedUtilityReadings")
   approvedUtilityReadings UtilityReading[]     @relation("ApprovedUtilityReadings")
@@ -652,6 +654,7 @@ model User {
   approvedExpenses        ExpenseVoucher[]     @relation("ApprovedExpenseVouchers")
   paidExpenses            ExpenseVoucher[]     @relation("PaidExpenseVouchers")
   createdBudgets          Budget[]             @relation("CreatedBudgets")
+  submittedBudgets        Budget[]             @relation("SubmittedBudgets")
   approvedBudgets         Budget[]             @relation("ApprovedBudgets")
   lockedPeriods           AccountingPeriod[]   @relation("LockedAccountingPeriods")
   unlockedPeriods         AccountingPeriod[]   @relation("UnlockedAccountingPeriods")
@@ -687,6 +690,7 @@ model User {
   updatedInventoryItems     InventoryItem[]             @relation("UpdatedInventoryItems")
   performedStockTx          StockTransaction[]          @relation("PerformedStockTransactions")
   createdContracts          Contract[]                  @relation("CreatedContracts")
+  submittedContracts        Contract[]                  @relation("SubmittedContracts")
   approvedContracts         Contract[]                  @relation("ApprovedContracts")
   terminatedContracts       Contract[]                  @relation("TerminatedContracts")
 
@@ -800,16 +804,19 @@ model Invoice {
   dueDate         DateTime? // Hạn nộp tiền
   status          InvoiceStatus         @default(UNPAID)
 
-  createdById  Int?
-  createdBy    User?     @relation("CreatedInvoices", fields: [createdById], references: [id], onDelete: SetNull)
-  approvedById Int?
-  approvedBy   User?     @relation("ApprovedInvoices", fields: [approvedById], references: [id], onDelete: SetNull)
-  approvedAt   DateTime?
-  issuedAt     DateTime?
-  voidedById   Int?
-  voidedBy     User?     @relation("VoidedInvoices", fields: [voidedById], references: [id], onDelete: SetNull)
-  voidedAt     DateTime?
-  voidReason   String?
+  createdById   Int?
+  createdBy     User?     @relation("CreatedInvoices", fields: [createdById], references: [id], onDelete: SetNull)
+  submittedById Int?
+  submittedBy   User?     @relation("SubmittedInvoices", fields: [submittedById], references: [id], onDelete: SetNull)
+  submittedAt   DateTime?
+  approvedById  Int?
+  approvedBy    User?     @relation("ApprovedInvoices", fields: [approvedById], references: [id], onDelete: SetNull)
+  approvedAt    DateTime?
+  issuedAt      DateTime?
+  voidedById    Int?
+  voidedBy      User?     @relation("VoidedInvoices", fields: [voidedById], references: [id], onDelete: SetNull)
+  voidedAt      DateTime?
+  voidReason    String?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -823,6 +830,7 @@ model Invoice {
   @@index([invoiceKind, workflowStatus])
   @@index([roomId, month])
   @@index([workflowStatus, issuedAt, id])
+  @@index([submittedById])
 }
 
 // ==========================================
@@ -1373,6 +1381,9 @@ model FeeTariff {
   note          String?
   createdById   Int
   createdBy     User                @relation("CreatedFeeTariffs", fields: [createdById], references: [id], onDelete: Restrict)
+  submittedById Int?
+  submittedBy   User?               @relation("SubmittedFeeTariffs", fields: [submittedById], references: [id], onDelete: SetNull)
+  submittedAt   DateTime?
   approvedById  Int?
   approvedBy    User?               @relation("ApprovedFeeTariffs", fields: [approvedById], references: [id], onDelete: SetNull)
   approvedAt    DateTime?
@@ -1383,6 +1394,7 @@ model FeeTariff {
 
   @@index([category, rateBasis, status])
   @@index([isActive, effectiveFrom, effectiveTo])
+  @@index([submittedById])
 }
 
 // ==========================================
@@ -1547,6 +1559,9 @@ model Budget {
   status          BudgetStatus @default(DRAFT)
   createdById     Int
   createdBy       User         @relation("CreatedBudgets", fields: [createdById], references: [id], onDelete: Restrict)
+  submittedById   Int?
+  submittedBy     User?        @relation("SubmittedBudgets", fields: [submittedById], references: [id], onDelete: SetNull)
+  submittedAt     DateTime?
   approvedById    Int?
   approvedBy      User?        @relation("ApprovedBudgets", fields: [approvedById], references: [id], onDelete: SetNull)
   approvedAt      DateTime?
@@ -1555,6 +1570,7 @@ model Budget {
 
   @@unique([fiscalYear, period, category])
   @@index([fiscalYear, status])
+  @@index([submittedById])
 }
 
 // ==========================================
@@ -1966,6 +1982,9 @@ model Contract {
   nextContracts      Contract[]     @relation("ContractVersions")
   createdById        Int
   createdBy          User           @relation("CreatedContracts", fields: [createdById], references: [id], onDelete: Restrict)
+  submittedById      Int?
+  submittedBy        User?          @relation("SubmittedContracts", fields: [submittedById], references: [id], onDelete: SetNull)
+  submittedAt        DateTime?
   approvedById       Int?
   approvedBy         User?          @relation("ApprovedContracts", fields: [approvedById], references: [id], onDelete: SetNull)
   approvedAt         DateTime?
@@ -1984,6 +2003,7 @@ model Contract {
   @@index([vendorId, status])
   @@index([status, endDate])
   @@index([previousContractId])
+  @@index([submittedById])
 }
 
 // ==========================================
