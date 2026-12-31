@@ -188,7 +188,7 @@ export const KnowledgeBaseAdminPage: React.FC = () => {
         <div className="text-sm text-amber-900">
           <strong>{AI_INDEXING_HONEST_STATUS}</strong>
           <div className="text-xs text-amber-800 mt-0.5">
-            Phát hành tài liệu tại đây chỉ cập nhật nguồn chính thức <code>BuildingDocument</code> cho cổng cư dân/nhân viên. Chưa tạo chunk, embedding hay vector index.
+            Phát hành tài liệu cập nhật nguồn chính thức <code>BuildingDocument</code>. Chỉ mục chunk/vector (RAG Wave 2) chỉ chạy khi bật <code>RAG_INDEXING_ENABLED=true</code> và luôn hiển thị trạng thái thực tế theo từng tài liệu.
           </div>
         </div>
         <Badge variant="warning">Không giả lập chỉ mục AI</Badge>

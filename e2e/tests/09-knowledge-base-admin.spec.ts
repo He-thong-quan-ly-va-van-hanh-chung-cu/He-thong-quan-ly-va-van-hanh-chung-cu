@@ -120,7 +120,7 @@ test.describe('E2E-09: KM-ADMIN-02A Security Hardening & Department-Scoped Docum
     const adminPage = await adminCtx.newPage();
     try {
       await hydrateUiSession(adminPage, request, 'e2e_admin', '/admin/knowledge-base');
-      await expect(adminPage.locator('body')).toContainText('AI indexing: Not implemented yet (RAG Wave 2 pending)');
+      await expect(adminPage.locator('body')).toContainText('Chưa lập chỉ mục (RAG Wave 2 mặc định TẮT hoặc tài liệu chưa đủ điều kiện)');
       await adminPage.getByRole('button', { name: /Hàng đợi phê duyệt/ }).click();
       const row = adminPage.locator('tr', { hasText: opsCode });
       await expect(row).toBeVisible();
