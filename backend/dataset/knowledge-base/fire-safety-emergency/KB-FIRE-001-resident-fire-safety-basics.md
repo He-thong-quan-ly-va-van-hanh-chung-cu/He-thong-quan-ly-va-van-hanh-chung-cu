@@ -5,7 +5,7 @@ docId: "KB-FIRE-001"
 title: "Kiến thức và trách nhiệm PCCC chung dành cho cư dân nhà chung cư"
 category: "fire-safety-emergency"
 buildingDocumentCategory: "FIRE_SAFETY"
-version: 2
+version: 3
 effectiveFrom: null
 effectiveTo: null
 legalCutoffDate: "2026-12-31"
@@ -13,17 +13,18 @@ visibility: "RESIDENTS"
 status: "DRAFT"
 reviewStatus: "PENDING_REVIEW"
 sourceAuthority: "Quốc hội; Chính phủ; Bộ Xây dựng"
-sourceReference: "58/VBHN-VPQH (SRC-VBHN-VPQH-58-2026); 240/2026/VBHN-LQ-VPQH (SRC-PCCC-LAW-240-2026); 105/2025/NĐ-CP (SRC-DECREE-PCCC-105-2025); 92/2026/VBHN-TT-BXD (SRC-PCCC-QCVN06-92-2026); HD-QC06-2024-BXD (SRC-PCCC-TECH-GUIDE-MOC); 31/2026/TT-BXD (SRC-CIRCULAR-QCVN04-31-2026); 95/2026/VBHN-TT-BXD (SRC-VBHN-QCVN04-95-2026); 79/VBHN-VPQH (SRC-HOUSING-LAW-79-2026); 17/VBHN-BXD (SRC-VBHN-BXD-17-2026)"
+sourceReference: "58/VBHN-VPQH (SRC-VBHN-VPQH-58-2026); 240/2026/VBHN-LQ-VPQH (SRC-PCCC-LAW-240-2026); 105/2025/NĐ-CP (SRC-DECREE-PCCC-105-2025); 92/2026/VBHN-TT-BXD (SRC-PCCC-QCVN06-92-2026); 31/2026/TT-BXD (SRC-CIRCULAR-QCVN04-31-2026); 95/2026/VBHN-TT-BXD (SRC-VBHN-QCVN04-95-2026); 79/VBHN-VPQH (SRC-HOUSING-LAW-79-2026); 17/VBHN-BXD (SRC-VBHN-BXD-17-2026); review-only scan reference: HD-QC06-2024-BXD (SRC-PCCC-TECH-GUIDE-MOC)"
 sourceIds:
   - "SRC-VBHN-VPQH-58-2026"
   - "SRC-PCCC-LAW-240-2026"
   - "SRC-DECREE-PCCC-105-2025"
   - "SRC-PCCC-QCVN06-92-2026"
-  - "SRC-PCCC-TECH-GUIDE-MOC"
   - "SRC-CIRCULAR-QCVN04-31-2026"
   - "SRC-VBHN-QCVN04-95-2026"
   - "SRC-HOUSING-LAW-79-2026"
   - "SRC-VBHN-BXD-17-2026"
+reviewOnlyReferenceSourceIds:
+  - "SRC-PCCC-TECH-GUIDE-MOC"
 excludedSourceIds:
   - "SRC-LAW-PCCC-42-2026"
   - "SRC-LAW-HOUSING-56-2026"
@@ -65,11 +66,12 @@ sections:
 | Phiên bản | Ngày cập nhật | Tóm tắt thay đổi | Trạng thái |
 | :---: | :---: | :--- | :---: |
 | `v1` | `2026-12-30` | Biên soạn nháp đầu tiên dựa trên `58/VBHN-VPQH`, `105/2025/NĐ-CP`, `31/2026/TT-BXD`, `95/2026/VBHN-TT-BXD` và `27/2023/QH15`. | `DRAFT` |
-| `v2` | `2026-12-31` | Bổ sung **`SRC-PCCC-LAW-240-2026` (`240/2026/VBHN-LQ-VPQH`)** kèm cảnh báo phân đoạn thời gian (loại trừ 18 chú thích `42/2026/QH16` hiệu lực `2027-03-01` và giữ nguyên cảnh báo **`114`** không bị bãi bỏ); bổ sung **`SRC-PCCC-QCVN06-92-2026` (`QCVN 06:2022/BXD` Phần 3)** và **`SRC-PCCC-TECH-GUIDE-MOC` (`HD-QC06-2024-BXD`)** tách bạch 4 tầng (Luật / QCVN / Hướng dẫn bổ trợ / Giáo dục chung); nâng Luật Nhà ở sang **`79/VBHN-VPQH`**; thêm `reviewStatus: PENDING_REVIEW`, Ranh giới tri thức 6 nhóm và Bảng truy vết nguồn. | `DRAFT` / `PENDING_REVIEW` |
+| `v2` | `2026-12-31` | Bổ sung **`SRC-PCCC-LAW-240-2026` (`240/2026/VBHN-LQ-VPQH`)** kèm cảnh báo phân đoạn thời gian (loại trừ 18 chú thích `42/2026/QH16` hiệu lực `2027-03-01` và giữ nguyên cảnh báo **`114`** không bị bãi bỏ); bổ sung **`SRC-PCCC-QCVN06-92-2026` (`QCVN 06:2022/BXD` Phần 3)** và **`SRC-PCCC-TECH-GUIDE-MOC` (`HD-QC06-2024-BXD`)** tách bạch 4 tầng; nâng Luật Nhà ở sang **`79/VBHN-VPQH`**; thêm `reviewStatus: PENDING_REVIEW`, Ranh giới tri thức 6 nhóm và Bảng truy vết nguồn. | `DRAFT` / `PENDING_REVIEW` |
+| `v3` | `2026-12-31` | Rà soát chất lượng an toàn PCCC (`PUBLIC-KB-02A`): **chuyển `SRC-PCCC-TECH-GUIDE-MOC` (`SCAN_ONLY`, `issuedAt: null`) từ `sourceIds` sang `reviewOnlyReferenceSourceIds`** (không dùng làm bằng chứng nội dung chính); bổ sung **`58/VBHN-VPQH` Điều 14 khoản 10–11** (cấm cản trở lối thoát nạn/xe chữa cháy); tách **5 tầng rõ rệt**; chuẩn hóa hướng dẫn thoát nạn (cảnh báo giới hạn của **khăn ẩm** không phải mặt nạ phòng độc, **không** chỉ dẫn vô điều kiện đi vào cầu thang nhiễm khói đặc, bổ sung xử lý khi lối thoát nạn bị chặn). | `DRAFT` / `PENDING_REVIEW` |
 
 ## 1. Mục đích, phạm vi, phân đoạn thời gian và nguồn tham chiếu
 
-Tài liệu phân tách rạch ròi **4 tầng tri thức PCCC** để tránh nhầm lẫn giữa quy định pháp luật bắt buộc, quy chuẩn kỹ thuật xây dựng, tài liệu hướng dẫn bổ trợ và khuyến nghị sinh hoạt an toàn (đối chiếu [source-register.json](../sources/source-register.json)).
+Tài liệu phân tách rạch ròi **5 tầng tri thức PCCC** để tránh nhầm lẫn giữa quy định pháp luật bắt buộc, quy chuẩn kỹ thuật xây dựng, tài liệu hướng dẫn bổ trợ (`SCAN_ONLY`), giáo dục an toàn chung và chỉ dẫn riêng của tòa nhà (đối chiếu [source-register.json](../sources/source-register.json)).
 
 > **CẢNH BÁO PHÂN ĐOẠN THỜI GIAN (`240/2026/VBHN-LQ-VPQH` vs `42/2026/QH16`):**
 > Văn bản hợp nhất `240/2026/VBHN-LQ-VPQH` (`SRC-PCCC-LAW-240-2026`, lập `2026-12-23`) đã chèn **18 chú thích sửa đổi/bãi bỏ** của Luật số `42/2026/QH16` (`SRC-LAW-PCCC-42-2026`, **có hiệu lực từ `2027-03-01`** — gồm Điều 2.19, 4.3, 6.2, 8.5, 11.2.a, 14.5, 18, 22.2.c, 22.3, 41.5, 41.10, 44, Chương VIII fn.25, 55.2, 55.4, 55.5, 55.6.b, 55.7).
@@ -100,7 +102,7 @@ Tài liệu phân tách rạch ròi **4 tầng tri thức PCCC** để tránh nh
 
 ### 2.2. Báo cháy `114`, hành vi bị cấm và tham gia chữa cháy
 - **Báo cháy, báo tình huống CNCH:** Khi phát hiện cháy hoặc tình huống CNCH, báo ngay cho lực lượng PCCC & CNCH, Công an hoặc UBND cấp xã gần nhất. **Số điện thoại báo cháy, CNCH thống nhất trong cả nước là `114`** *(`SRC-VBHN-VPQH-58-2026`, Điều 6 khoản 1–2; hiệu lực hiện hành tại `2026-12-31`)*.
-- **Các hành vi bị nghiêm cấm tiêu biểu** *(`SRC-VBHN-VPQH-58-2026`, Điều 14 khoản 1, 2, 6, 7, 8 — loại trừ khoản 5 tương lai; `SRC-HOUSING-LAW-79-2026`, Điều 3 khoản 8 điểm đ)*: cố ý gây cháy nổ; cản trở lực lượng làm nhiệm vụ; báo cháy/CNCH giả; sản xuất, tàng trữ, sử dụng trái phép chất nguy hiểm cháy nổ; chuyển đổi/bổ sung công năng không bảo đảm an toàn PCCC.
+- **Các hành vi bị nghiêm cấm tiêu biểu** *(`SRC-VBHN-VPQH-58-2026`, Điều 14 khoản 1, 2, 6, 7, 8, **10, 11** — loại trừ khoản 5 tương lai; `SRC-HOUSING-LAW-79-2026`, Điều 3 khoản 8 điểm đ)*: cố ý gây cháy nổ; cản trở lực lượng làm nhiệm vụ; báo cháy/CNCH giả; sản xuất, tàng trữ, sử dụng trái phép chất nguy hiểm cháy nổ; chuyển đổi/bổ sung công năng không bảo đảm an toàn PCCC; **hủy hoại/che khuất phương tiện và biển chỉ dẫn PCCC, cản trở lối thoát nạn hoặc làm mất tác dụng ngăn cháy lan (khoản 10); lấn chiếm, bố trí vật cản cản trở xe chữa cháy cơ giới (khoản 11)**.
 - **Tham gia chữa cháy:** Người phát hiện cháy và người gần nơi cháy có trách nhiệm tham gia chữa cháy **trong điều kiện, khả năng cho phép** *(`SRC-VBHN-VPQH-58-2026`, Điều 25 khoản 1)*.
 
 ### 2.3. An toàn điện sinh hoạt và sạc xe điện
@@ -116,20 +118,24 @@ Trích dẫn khái quát ở mức **kiến thức nhận diện an toàn** từ
 
 > **Lưu ý:** QCVN 06 là quy chuẩn kỹ thuật thiết kế và xây dựng công trình; **không** thay thế hồ sơ thiết kế thẩm duyệt hay phương án PCCC cụ thể của tòa nhà (`REQUIRES_PCCC_EXPERT_REVIEW`).
 
-## 4. Tầng 3 — Tài liệu hướng dẫn kỹ thuật bổ trợ (không bắt buộc)
+## 4. Tầng 3 — Tài liệu hướng dẫn kỹ thuật bổ trợ (`SCAN_ONLY` — chỉ tham khảo kiểm duyệt)
 
-- **`SRC-PCCC-TECH-GUIDE-MOC` (`HD-QC06-2024-BXD`, Bộ Xây dựng):** Là tài liệu hướng dẫn kỹ thuật bổ trợ về giải pháp cấp thiết tăng cường thoát nạn, ngăn chặn cháy lan và trang bị phương tiện PCCC đối với nhà nhiều tầng, nhiều căn hộ.
-- **Giới hạn sử dụng:** Bản gốc là **PDF ảnh scan 35 trang (0 ký tự text layer), chưa xác minh ngày phát hành chi tiết (`issuedAt: null`)**. Do đó tài liệu này **CHỈ** được ghi nhận ở mức tham chiếu bổ trợ cho chuyên gia PCCC kiểm duyệt — **không** trích dẫn thông số chi tiết chưa OCR và **không** được coi là quy định pháp luật bắt buộc thay thế Luật, QCVN hay phương án PCCC của tòa nhà.
+- **`SRC-PCCC-TECH-GUIDE-MOC` (`HD-QC06-2024-BXD`, Bộ Xây dựng):** Đã được chuyển ra khỏi danh sách nguồn nội dung chính (`sourceIds`) sang **`reviewOnlyReferenceSourceIds`**.
+- **Giới hạn bắt buộc:** Tệp gốc là **PDF ảnh scan 35 trang (0 ký tự text layer), chưa được OCR xác minh và `issuedAt: null`**. Tài liệu **KHÔNG** được dùng làm bằng chứng nội dung chính cho câu trả lời cư dân và **KHÔNG** thay thế Luật, QCVN hay phương án PCCC cơ sở đã phê duyệt. Lưu giữ duy nhất phục vụ chuyên gia PCCC kiểm duyệt khi có bản đọc được *(ghi nhận hạn chế schema `source-register.json` v1.1.0 chưa có enum riêng tách `reviewOnlyReference` nên tách ở frontmatter KB draft mà không tự thêm enum mới)*.
 
-## 5. Tầng 4 — Kiến thức an toàn và khuyến nghị ứng phó khẩn cấp chung cho cư dân
+## 5. Tầng 4 — Kiến thức giáo dục an toàn chung cho cư dân (`GIÁO_DỤC_CHUNG`)
 
-*(Phần này là **`GIÁO_DỤC_CHUNG`** / khuyến nghị thực hành an toàn — không phải điều khoản luật mới và không thay thế huấn luyện PCCC cơ sở.)*
-- **Nhận biết báo cháy & giữ bình tĩnh:** Khi nghe chuông báo cháy hoặc thấy khói/mùi khét bất thường, ngừng công việc đang làm, thông báo nhanh cho người xung quanh và tuân thủ chỉ dẫn của lực lượng PCCC/nhân viên an ninh tòa nhà.
-- **Sơ tán cơ bản:** Ưu tiên di chuyển bằng **cầu thang bộ thoát nạn** (không dùng thang máy thông thường). Nếu có khói, cúi thấp người men theo tường và dùng khăn ẩm che mũi miệng; kiểm tra độ nóng của tay nắm/cánh cửa trước khi mở để tránh ngạt khói hoặc lửa tạt.
-- **An toàn thiết bị điện & sạc pin tại căn hộ:** Không cắm quá tải nhiều thiết bị công suất lớn chung một ổ kéo dài; rút phích cắm thiết bị sinh nhiệt khi rời nhà; không sạc pin xe điện/thiết bị gần lối ra cửa chính hoặc vật dễ cháy; tắt bếp và khóa van ga (nếu dùng) khi nấu xong.
-- **Khi nào gọi dịch vụ khẩn cấp:** Gọi ngay **`114`** khi phát hiện cháy, khói nghi cháy lớn, người mắc kẹt hoặc tình huống cứu nạn, cứu hộ thực tế. Nêu rõ địa chỉ, tầng/khu vực xảy ra sự cố, dấu hiệu cháy và có người mắc kẹt hay không.
+*(Phần này là **kiến thức giáo dục an toàn chung & thực hành khuyến nghị** — không phải quy định luật mới, **chưa** thay thế huấn luyện PCCC cơ sở và vẫn mang cờ **`REQUIRES_PCCC_EXPERT_REVIEW`**.)*
 
-## 6. Ranh giới tri thức (6 nhóm tách bạch), mô hình phần mềm và dữ liệu tòa nhà còn thiếu
+- **Nhận biết báo cháy & giữ bình tĩnh:** Khi nghe chuông báo cháy hoặc thấy khói/mùi khét bất thường, ngừng công việc đang làm, thông báo nhanh cho người xung quanh và ưu tiên tuân thủ chỉ dẫn của lực lượng chức năng cùng phương án PCCC đã được phê duyệt của tòa nhà.
+- **Dùng cầu thang bộ thay cho thang máy thông thường:** Tuyệt đối **không dùng thang máy hoặc thang cuốn thông thường** để thoát nạn khi có cháy *(`QCVN 06:2022/BXD`, `3.3.3`)*. **Lưu ý an toàn quan trọng:** **Không** có chỉ dẫn vô điều kiện buộc cư dân phải đi vào buồng thang đã nhiễm khói dày đặc hoặc nhiệt độ cao; việc thoát nạn hay trú ẩn tại chỗ phải căn cứ điều kiện khói/nhiệt thực tế, phương án PCCC tòa nhà và hướng dẫn của lực lượng cứu hộ.
+- **Kiểm tra cửa trước khi mở:** Dùng mu bàn tay kiểm tra nhẹ độ nóng của bề mặt cửa/tay nắm; nếu cửa nóng hoặc thấy khói luồn qua khe cửa, **không mở cửa**.
+- **Di chuyển trong khói loãng & giới hạn bắt buộc của khăn ẩm:** Nếu lối thoát nạn còn an toàn và buộc phải đi qua khu vực có khói loãng, cúi thấp người gần sàn để tránh vùng khói nóng phía trên. **CẢNH BÁO:** Khăn ẩm chỉ giúp giảm hít một phần bụi/muội khói kích thước lớn trong thời gian rất ngắn — **KHÔNG phải mặt nạ phòng độc / thiết bị lọc khí (`respirator`)** và **KHÔNG bảo đảm ngăn khí độc (như CO, HCN) hay tình trạng thiếu oxy**.
+- **Khi lối thoát nạn bị chặn bởi lửa hoặc khói dày đặc:** Tuyệt đối **không cố chạy xuyên qua lửa hoặc khói đặc**. Lùi vào phòng an toàn hơn cách xa đám cháy, đóng chặt cửa, chèn kín khe cửa bằng vải ẩm/băng dính (nếu có) để hạn chế khói xâm nhập, di chuyển ra gần cửa sổ/ban công nơi dễ quan sát *(tuyệt đối không nhảy từ tầng cao)*, phát tín hiệu cầu cứu, gọi ngay **`114`** báo rõ địa chỉ, tầng, số căn hộ, số người mắc kẹt và làm theo hướng dẫn của lực lượng cứu nạn.
+- **An toàn thiết bị điện & sạc pin tại căn hộ:** Không cắm quá tải nhiều thiết bị công suất lớn chung một ổ kéo dài; ngắt nguồn thiết bị sinh nhiệt khi rời nhà; không sạc pin xe điện/thiết bị ở lối thoát ra cửa chính hoặc gần vật dễ cháy; tắt bếp và khóa van ga (nếu dùng) khi nấu xong.
+- **Khi nào & cách gọi `114`:** Gọi ngay **`114`** khi phát hiện cháy, khói nghi cháy lớn, người mắc kẹt hoặc tình huống cứu nạn, cứu hộ thực tế. *(Nhắc lại: sửa đổi lời văn tại `42/2026/QH16` fn.4 có hiệu lực từ `2027-03-01` **không** khẳng định `114` bị bãi bỏ.)*
+
+## 6. Tầng 5 — Chỉ dẫn riêng của tòa nhà (`MISSING_BUILDING_SOURCE`), mô hình phần mềm và ranh giới tri thức (6 nhóm)
 
 | Nhóm tri thức | Phạm vi áp dụng trong tài liệu này |
 | :--- | :--- |
@@ -148,9 +154,9 @@ Trích dẫn khái quát ở mức **kiến thức nhận diện an toàn** từ
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | S1 (Mục 1) | `TRỰC_TIẾP_PHÁP_LUẬT` | `SRC-VBHN-VPQH-58-2026`; `SRC-PCCC-LAW-240-2026` | Phân đoạn thời gian 18 chú thích `42/2026/QH16` | Hiện hành theo `58/VBHN-VPQH` (`42/2026/QH16` loại trừ đến `2027-03-01`) | `REQUIRES_PCCC_EXPERT_REVIEW` |
 | S2.1 (Mục 2.1) | `TRỰC_TIẾP_PHÁP_LUẬT` | `SRC-VBHN-VPQH-58-2026`; `SRC-DECREE-PCCC-105-2025`; `SRC-HOUSING-LAW-79-2026`; `SRC-VBHN-BXD-17-2026` | `58/VBHN-VPQH`: Điều 5, 8 (1, 2, 3, 6, 7, 8), 10, 20 (4), 23 (1), 37–38; `105/2025/NĐ-CP`: Phụ lục I Mục 1, Phụ lục II Mục 1, Điều 3, 15–16, 20, 27; `79/VBHN-VPQH`: Điều 11 (1.b); `17/VBHN-BXD`: Điều 7 (1.a), 43 (3) | Đang có hiệu lực *(loại trừ `8.5` tương lai; bảng `.doc` của `105/2025` chờ convert Wave 2)* | `REQUIRES_PCCC_EXPERT_REVIEW` |
-| S2.2 (Mục 2.2) | `TRỰC_TIẾP_PHÁP_LUẬT` | `SRC-VBHN-VPQH-58-2026`; `SRC-HOUSING-LAW-79-2026` | `58/VBHN-VPQH`: Điều 6 (1–2, số `114`), Điều 14 (1, 2, 6, 7, 8), Điều 25 (1); `79/VBHN-VPQH`: Điều 3 (8.đ) | Đang có hiệu lực *(`114` không bị bãi bỏ; loại trừ `14.5` tương lai)* | Không bịa số khẩn cấp khác |
+| S2.2 (Mục 2.2) | `TRỰC_TIẾP_PHÁP_LUẬT` | `SRC-VBHN-VPQH-58-2026`; `SRC-HOUSING-LAW-79-2026` | `58/VBHN-VPQH`: Điều 6 (1–2, số `114`), Điều 14 (1, 2, 6, 7, 8, **10, 11**), Điều 25 (1); `79/VBHN-VPQH`: Điều 3 (8.đ) | Đang có hiệu lực *(`114` không bị bãi bỏ; loại trừ `14.5` tương lai)* | Bổ sung cấm cản trở lối thoát nạn/xe chữa cháy |
 | S2.3 (Mục 2.3) | `TRỰC_TIẾP_PHÁP_LUẬT` | `SRC-VBHN-VPQH-58-2026`; `SRC-CIRCULAR-QCVN04-31-2026`; `SRC-VBHN-QCVN04-95-2026` | `58/VBHN-VPQH`: Điều 20 (1.a), Điều 24 (1.a, c, d); `31/2026/TT-BXD`: Điều 2 khoản 2 & điểm 3.3 | Đang có hiệu lực *(`31/2026/TT-BXD`: `2026-12-15`, lộ trình đến `2027-06-15`)* | Rà soát thực tế bãi xe tòa nhà |
 | S3 (Mục 3) | `HƯỚNG_DẪN_KỸ_THUẬT_CHÍNH_THỨC` | `SRC-PCCC-QCVN06-92-2026` (`92/2026/VBHN-TT-BXD`, `QCVN 06:2022/BXD`) | Phần 3: `3.1.2`, `3.1.8`, `3.1.9`, `3.3.1`, `3.3.3`, `3.4.5` | Hiện hành *(quy chuẩn thiết kế/xây dựng)* | Không thay thế phương án PCCC cơ sở |
-| S4 (Mục 4) | `HƯỚNG_DẪN_KỸ_THUẬT_CHÍNH_THỨC` | `SRC-PCCC-TECH-GUIDE-MOC` (`HD-QC06-2024-BXD`) | Tham khảo khái quát (ảnh scan 35 trang chưa OCR) | `SUPPLEMENTARY_GUIDANCE` *(không bắt buộc, `issuedAt: null`)* | `REQUIRES_PCCC_EXPERT_REVIEW` |
-| S5 (Mục 5) | `GIÁO_DỤC_CHUNG` | Không áp dụng (kiến thức an toàn & sơ tán cơ bản cho cư dân) | — | Khuyến nghị giáo dục chung | Không bịa sơ đồ/điểm tập kết tòa nhà |
+| S4 (Mục 4) | `HƯỚNG_DẪN_KỸ_THUẬT_CHÍNH_THỨC` | `SRC-PCCC-TECH-GUIDE-MOC` (`HD-QC06-2024-BXD`) — **`reviewOnlyReferenceSourceIds`** | Không trích dẫn chi tiết (ảnh scan 35 trang chưa OCR) | `SUPPLEMENTARY_GUIDANCE` (`SCAN_ONLY`, `issuedAt: null`) | **Không** dùng làm bằng chứng nội dung chính (`REQUIRES_PCCC_EXPERT_REVIEW`) |
+| S5 (Mục 5) | `GIÁO_DỤC_CHUNG` | Không áp dụng (kiến thức an toàn & xử lý tình huống cơ bản) | — | Khuyến nghị giáo dục chung | Có cảnh báo giới hạn khăn ẩm, cấm đi vào khói đặc & hướng dẫn khi lối thoát bị chặn |
 | S6-App (Lưu ý Web Portal) | `HƯỚNG_DẪN_ỨNG_DỤNG` | Mã nguồn sản phẩm (commit `f47e163`) | `/resident/emergency` & mô hình 3 actor `ADMIN`/`STAFF`/`RESIDENT` | Hiện hành trên phần mềm | `FIRE_ALARM` không tự gọi `114` |

@@ -5,7 +5,7 @@ docId: "KB-APP-001"
 title: "Hướng dẫn sử dụng Resident Web Portal"
 category: "app-guide"
 buildingDocumentCategory: "RESIDENT_INFO"
-version: 2
+version: 3
 effectiveFrom: null
 effectiveTo: null
 legalCutoffDate: "2026-12-31"
@@ -13,7 +13,7 @@ visibility: "RESIDENTS"
 status: "DRAFT"
 reviewStatus: "PENDING_REVIEW"
 sourceAuthority: "Hệ thống Quản lý và Vận hành Chung cư (Product Codebase)"
-sourceReference: "Verified codebase at commit f47e163e5a118229bb80b8c334f136f944382782 (web/src/pages/resident-portal/, web/src/routes/AppRoutes.tsx, web/src/constants/menu.ts, web/src/api/endpoints.ts, backend/src/modules/)"
+sourceReference: "Verified codebase at commit 301173aeae51d7a20cca970caec74e33652d1b5a (0 app code changes vs f47e163 in web/ and backend/src/)"
 sourceIds: []
 excludedSourceIds:
   - "SRC-LAW-HOUSING-56-2026"
@@ -48,7 +48,7 @@ sections:
 ---
 
 > **CẢNH BÁO BẢN NHÁP (`status: DRAFT`, `reviewStatus: PENDING_REVIEW`, `doNotIndex: true`):**
-> Tài liệu này là **hướng dẫn sử dụng ứng dụng**, được đối chiếu trực tiếp với mã nguồn thực tế tại commit **`f47e163e5a118229bb80b8c334f136f944382782`** (ngày **`2026-12-31`**). Tài liệu **KHÔNG** phải văn bản pháp luật, **CHƯA được phê duyệt** và **KHÔNG được đưa vào resident retrieval**. Cần cập nhật lại mỗi khi tuyến đường, quyền truy cập, giới hạn validation hoặc luồng API của Resident Web Portal thay đổi.
+> Tài liệu này là **hướng dẫn sử dụng ứng dụng**, được đối chiếu trực tiếp với mã nguồn thực tế tại commit **`301173aeae51d7a20cca970caec74e33652d1b5a`** (xác minh `git diff f47e163..301173a -- web/ backend/src/` = **0 thay đổi mã nguồn ứng dụng**, ngày **`2026-12-31`**). Tài liệu **KHÔNG** phải văn bản pháp luật, **CHƯA được phê duyệt** và **KHÔNG được đưa vào resident retrieval**. Cần cập nhật lại mỗi khi tuyến đường, quyền truy cập, giới hạn validation hoặc luồng API của Resident Web Portal thay đổi.
 
 ## Lịch sử phiên bản (Revision History)
 
@@ -56,6 +56,7 @@ sections:
 | :---: | :---: | :--- | :---: |
 | `v1` | `2026-12-30` | Biên soạn từ commit `6953abc...` và cập nhật bước đầu theo `be07125...`. | `DRAFT` |
 | `v2` | `2026-12-31` | Đồng bộ hoàn toàn theo baseline **`f47e163e5a118229bb80b8c334f136f944382782`** (sau `KM-ADMIN-02B` và `ACTOR-3ACTOR-01B`): xác nhận **mô hình 3 actor hoạt động (`ADMIN`, `STAFF`, `RESIDENT` — `BQT` đã ngừng hoạt động)**; bổ sung trang `/account` và `/notifications`; tách bạch rõ với tri thức pháp luật (`sourceIds: []`); thêm `reviewStatus: PENDING_REVIEW`, Ranh giới tri thức 6 nhóm và Bảng truy vết nguồn đầy đủ. | `DRAFT` / `PENDING_REVIEW` |
+| `v3` | `2026-12-31` | Xác minh đối chiếu tại commit **`301173aeae51d7a20cca970caec74e33652d1b5a`** (`PUBLIC-KB-02A`, xác nhận `0` thay đổi ứng dụng trong `web/` và `backend/src/` từ `f47e163`); bổ sung ràng buộc mật khẩu mới (`6–100` ký tự, tối đa `72` byte UTF-8) và endpoint danh sách phiên `GET /api/auth/sessions` tại `/account`. | `DRAFT` / `PENDING_REVIEW` |
 
 ## 1. Phạm vi tài liệu, mô hình 3 actor và điều kiện truy cập
 
@@ -67,7 +68,7 @@ sections:
 
 - **Đăng nhập (`/login`):** Nhập tài khoản/email/SĐT và mật khẩu (`POST /api/auth/login`). Nút `DEMO` chỉ phục vụ môi trường phát triển/kiểm thử; bản production khóa tính năng này.
 - **Tự đăng ký tài khoản cư dân (`/login`):** Gửi biểu mẫu qua `POST /api/auth/register`. Tài khoản mới tạo ở trạng thái **`isApproved: false`** (từ chối nếu căn hộ đã lưu trữ hoặc đang `MAINTENANCE`). Khi chưa được `ADMIN`/`STAFF` phê duyệt, đăng nhập trả về **`403 Forbidden`**; các màn hình theo căn hộ cũng yêu cầu đã được gán `roomId`.
-- **Tài khoản & Bảo mật (`/account` và `ResidentSettingsModal.tsx`):** Xem/cập nhật hồ sơ cá nhân (`GET/PUT /api/auth/me`), đổi mật khẩu (`PUT /api/auth/change-password`), quản lý phiên đăng nhập và đăng xuất (`POST /api/auth/logout`).
+- **Tài khoản & Bảo mật (`/account` và `ResidentSettingsModal.tsx`):** Xem/cập nhật hồ sơ cá nhân (`GET/PUT /api/auth/me`), đổi mật khẩu (`PUT /api/auth/change-password`; **mật khẩu mới `6–100` ký tự, tối đa `72` byte UTF-8**), xem danh sách phiên đăng nhập đang hoạt động tại `/account` (`GET /api/auth/sessions`) và đăng xuất (`POST /api/auth/logout`).
 - **Bảng tin & Trung tâm thông báo (`/resident/notifications` và `/notifications`):** Xem thông báo mới, đánh dấu đã đọc từng mục (`PATCH /api/notifications/:id/read`) hoặc đọc tất cả (`POST /api/notifications/read-all`). Trạng thái đã đọc được lưu bền vững trên PostgreSQL và đồng bộ realtime giữa nhiều trình duyệt.
 
 ## 3. Tổng quan và thông tin căn hộ
@@ -129,8 +130,8 @@ Màn hình **Hỗ trợ sửa chữa & sự cố (`/resident/tickets`)** gồm �
 
 | Mục / Đoạn | Phân loại nguồn | `Source ID` / Tham chiếu mã nguồn | Tệp / Tuyến / Endpoint đã xác minh | Trạng thái tại `2026-12-31` | Ghi chú kiểm duyệt |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| S1 (Mục 1) | `HƯỚNG_DẪN_ỨNG_DỤNG` | Mã nguồn commit `f47e163` *(không dùng `SRC-*` pháp luật)* | `web/src/routes/AppRoutes.tsx`, `web/src/constants/menu.ts` | Hiện hành trên phần mềm | Xác nhận 3 actor (`ADMIN`/`STAFF`/`RESIDENT`) |
-| S2 (Mục 2) | `HƯỚNG_DẪN_ỨNG_DỤNG` | Mã nguồn commit `f47e163` | `/login`, `/account`, `/notifications`, `/resident/notifications`, `ResidentSettingsModal.tsx` | Hiện hành trên phần mềm | `PORTAL_OWNER_REVIEW_REQUIRED` |
+| S1 (Mục 1) | `HƯỚNG_DẪN_ỨNG_DỤNG` | Mã nguồn commit `301173a` *(0 diff vs `f47e163`; không dùng `SRC-*` pháp luật)* | `web/src/routes/AppRoutes.tsx`, `web/src/constants/menu.ts` | Hiện hành trên phần mềm | Xác nhận 3 actor (`ADMIN`/`STAFF`/`RESIDENT`) |
+| S2 (Mục 2) | `HƯỚNG_DẪN_ỨNG_DỤNG` | Mã nguồn commit `301173a` | `/login`, `/account` (`GET /api/auth/sessions`), `/notifications`, `/resident/notifications`, `ResidentSettingsModal.tsx` | Hiện hành trên phần mềm | Mật khẩu `6–100` ký tự, max `72` byte UTF-8 |
 | S3 (Mục 3) | `HƯỚNG_DẪN_ỨNG_DỤNG` | Mã nguồn commit `f47e163` | `ResidentDashboardPage.tsx`, `ResidentApartmentPage.tsx` | Hiện hành trên phần mềm | Khóa phạm vi theo `roomId` |
 | S4 (Mục 4) | `HƯỚNG_DẪN_ỨNG_DỤNG` | Mã nguồn commit `f47e163` | `ResidentInvoicesPage.tsx`, `ResidentMetersPage.tsx`, `meters.controller.ts` | Hiện hành trên phần mềm | VietQR fail-closed `HTTP 503`; yêu cầu `meters.view` |
 | S5 (Mục 5) | `HƯỚNG_DẪN_ỨNG_DỤNG` | Mã nguồn commit `f47e163` | `ResidentTicketsPage.tsx`, `CreateTicketTab.tsx`, `TicketRatingTab.tsx`, `TicketTimelineTab.tsx`, `TicketQuotesHistoryPanel.tsx` | Hiện hành trên phần mềm | Đã cập nhật luồng `Yêu cầu sửa lại` (`reworkReason` + thông báo bền vững) |

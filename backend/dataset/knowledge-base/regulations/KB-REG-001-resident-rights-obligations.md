@@ -5,7 +5,7 @@ docId: "KB-REG-001"
 title: "Quyền và nghĩa vụ người sử dụng nhà chung cư"
 category: "regulations"
 buildingDocumentCategory: "REGULATIONS"
-version: 2
+version: 3
 effectiveFrom: null
 effectiveTo: null
 legalCutoffDate: "2026-12-31"
@@ -56,6 +56,7 @@ sections:
 | :---: | :---: | :--- | :---: |
 | `v1` | `2026-12-30` | Biên soạn nháp đầu tiên dựa trên `27/2023/QH15` (`SRC-LAW-HOUSING-27-2023`) và `17/VBHN-BXD` (`SRC-VBHN-BXD-17-2026`). | `DRAFT` |
 | `v2` | `2026-12-31` | Chuyển nguồn Luật Nhà ở ưu tiên sang **`79/VBHN-VPQH` (`SRC-HOUSING-LAW-79-2026`, Công báo số 204 ngày 10/04/2026 — hợp nhất đủ 7 luật sửa đổi)**; bổ sung tham chiếu `21/VBHN-BXD` (`SRC-VBHN-BXD-21-2026`); thêm `reviewStatus: PENDING_REVIEW`, lưu ý mô hình 3 actor phần mềm so với BQT pháp lý, Ranh giới tri thức 6 nhóm và Bảng truy vết nguồn đầy đủ. | `DRAFT` / `PENDING_REVIEW` |
+| `v3` | `2026-12-31` | Rà soát đối chiếu nguyên văn (`PUBLIC-KB-02A`): **sửa dẫn chiếu quyền người sử dụng không phải chủ sở hữu từ `Điều 10 khoản 2` → `Điều 10 khoản 3`** (vì khoản 2 áp dụng cho chủ sở hữu nước ngoài); bổ sung `Điều 11 khoản 2–3`, `Điều 11 khoản 1 điểm d, đ, g` (`79/VBHN-VPQH`) và lưu ý bảo hiểm cháy nổ bắt buộc tại `17/VBHN-BXD` Quy chế `Điều 41 khoản 1 điểm i` (không thuộc danh sách dẫn chiếu `Điều 42 khoản 4`). | `DRAFT` / `PENDING_REVIEW` |
 
 ## 1. Mục đích, phạm vi và căn cứ pháp lý
 
@@ -76,7 +77,7 @@ Tài liệu tóm lược bằng ngôn ngữ dễ hiểu các quyền, nghĩa v�
 
 Pháp luật phân biệt rõ **chủ sở hữu** (người có quyền sở hữu hợp pháp căn hộ) và **người sử dụng không phải chủ sở hữu** (người thuê, thuê mua, mượn, ở nhờ). Không gộp chung hai chủ thể thành một nhóm "cư dân" duy nhất.
 
-- **Quyền cơ bản về sở hữu và sử dụng:** Chủ sở hữu có quyền bất khả xâm phạm đối với nhà ở hợp pháp; sử dụng nhà ở đúng mục đích để ở (hoặc mục đích khác pháp luật không cấm); được cấp Giấy chứng nhận theo quy định; thực hiện các giao dịch hợp pháp; và được sử dụng chung công trình tiện ích, phần sở hữu chung trong khu nhà chung cư *(`SRC-HOUSING-LAW-79-2026`, `79/VBHN-VPQH`, Điều 10 khoản 1 điểm a–đ; hiệu lực gốc `2024-08-01`)*. Người sử dụng nhà ở thực hiện quyền theo hợp đồng và phạm vi được chủ sở hữu cho phép, không có quyền định đoạt sở hữu như chủ sở hữu *(`SRC-HOUSING-LAW-79-2026`, `79/VBHN-VPQH`, Điều 10 khoản 2)*.
+- **Quyền cơ bản về sở hữu và sử dụng:** Chủ sở hữu là tổ chức, cá nhân trong nước hoặc người Việt Nam định cư ở nước ngoài có quyền bất khả xâm phạm đối với nhà ở hợp pháp; sử dụng nhà ở đúng mục đích để ở (hoặc mục đích khác pháp luật không cấm); được cấp Giấy chứng nhận theo quy định; thực hiện các giao dịch hợp pháp; và được sử dụng chung công trình tiện ích, phần sở hữu chung trong khu nhà chung cư *(`SRC-HOUSING-LAW-79-2026`, `79/VBHN-VPQH`, Điều 10 khoản 1 điểm a–đ; hiệu lực gốc `2024-08-01`; chủ sở hữu là tổ chức, cá nhân nước ngoài thực hiện quyền theo Điều 10 khoản 2 dẫn chiếu Điều 20)*. **Người sử dụng nhà ở không phải là chủ sở hữu** được thực hiện quyền trong việc quản lý, sử dụng nhà ở **theo thỏa thuận với chủ sở hữu nhà ở** *(`SRC-HOUSING-LAW-79-2026`, `79/VBHN-VPQH`, **Điều 10 khoản 3**)*.
 - **Sử dụng phần sở hữu riêng và chung theo mô hình tòa nhà:**
   - *Nhà chung cư có nhiều chủ sở hữu:* chủ sở hữu được quyền sở hữu, sử dụng phần sở hữu riêng và sử dụng phần sở hữu chung theo pháp luật và Quy chế *(`SRC-VBHN-BXD-17-2026`, `17/VBHN-BXD`, Quy chế Điều 41 khoản 1 điểm a)*.
   - *Nhà chung cư có một chủ sở hữu:* chủ sở hữu thực hiện quyền sử dụng nhà chung cư và các quyền, trách nhiệm tương ứng tại các điểm b, c, d, e và k khoản 1 Điều 41 *(`SRC-VBHN-BXD-17-2026`, `17/VBHN-BXD`, Quy chế Điều 41 khoản 2)*.
@@ -88,7 +89,10 @@ Pháp luật phân biệt rõ **chủ sở hữu** (người có quyền sở h�
 ## 3. Nghĩa vụ và các hành vi bị nghiêm cấm
 
 - **Tuân thủ nội quy, công năng và quyết định hợp pháp:** Chủ sở hữu và người sử dụng phải sử dụng căn hộ đúng công năng, mục đích thiết kế; chấp hành nội quy quản lý, sử dụng nhà chung cư, Quy chế, quyết định hợp pháp của Hội nghị nhà chung cư (kể cả khi không tham dự) và quyết định của cơ quan nhà nước có thẩm quyền *(`SRC-HOUSING-LAW-79-2026`, `79/VBHN-VPQH`, Điều 11 khoản 1 điểm a–b; `SRC-VBHN-BXD-17-2026`, `17/VBHN-BXD`, Quy chế Điều 4 khoản 1, khoản 3 & Điều 41 khoản 1 điểm d)*.
-- **An toàn, vệ sinh và bảo trì phần sở hữu riêng:** Thực hiện phòng cháy, chữa cháy, bảo đảm vệ sinh môi trường, trật tự an toàn xã hội; bảo trì phần sở hữu riêng và bồi thường nếu việc bảo trì hoặc không bảo trì gây thiệt hại cho chủ sở hữu khác *(`SRC-HOUSING-LAW-79-2026`, `79/VBHN-VPQH`, Điều 11 khoản 1 điểm b; `SRC-VBHN-BXD-17-2026`, `17/VBHN-BXD`, Quy chế Điều 41 khoản 1 điểm a)*.
+- **An toàn, vệ sinh, bảo trì, bảo hiểm cháy nổ và nghĩa vụ người sử dụng:**
+  - Chủ sở hữu phải thực hiện phòng cháy, chữa cháy, bảo đảm vệ sinh môi trường, trật tự an toàn xã hội; không gây thiệt hại khi bảo trì, cải tạo; tạo điều kiện cho bên liên quan kiểm tra, bảo trì phần sở hữu chung *(`SRC-HOUSING-LAW-79-2026`, `79/VBHN-VPQH`, Điều 11 khoản 1 điểm b, d, g; chủ sở hữu nước ngoài/nhà tài sản công theo Điều 11 khoản 2)*.
+  - Trong nhà chung cư có nhiều chủ sở hữu, chủ sở hữu phải bảo trì phần sở hữu riêng, bồi thường nếu việc bảo trì hoặc không bảo trì gây thiệt hại, và mua bảo hiểm cháy, nổ bắt buộc đối với phần sở hữu riêng/đóng góp mua cho phần sở hữu chung theo pháp luật PCCC và kinh doanh bảo hiểm *(`SRC-HOUSING-LAW-79-2026`, `79/VBHN-VPQH`, Điều 11 khoản 1 điểm đ; `SRC-VBHN-BXD-17-2026`, `17/VBHN-BXD`, Quy chế Điều 41 khoản 1 điểm a, i — lưu ý điểm a và điểm i **không** nằm trong danh sách dẫn chiếu áp dụng mặc định cho người sử dụng không phải chủ sở hữu tại Điều 42 khoản 4)*.
+  - **Người sử dụng không phải là chủ sở hữu** thực hiện nghĩa vụ trong việc quản lý, sử dụng nhà ở theo **thỏa thuận với chủ sở hữu**, quy định của Luật Nhà ở và pháp luật có liên quan *(`SRC-HOUSING-LAW-79-2026`, `79/VBHN-VPQH`, **Điều 11 khoản 3**)*.
 - **Các hành vi bị nghiêm cấm trong quản lý, sử dụng nhà chung cư** *(`SRC-HOUSING-LAW-79-2026`, `79/VBHN-VPQH`, Điều 3 khoản 1, 2, 4, 5 và khoản 8 điểm a–e)*:
   - Xâm phạm quyền sở hữu; cản trở việc thực hiện quyền, nghĩa vụ hợp pháp về nhà ở.
   - Chiếm dụng diện tích trái pháp luật; lấn chiếm không gian và phần sở hữu chung hoặc của chủ sở hữu khác; cải tạo, cơi nới, phá dỡ nhà ở đang thuê/thuê mua/mượn/ở nhờ khi chưa được chủ sở hữu đồng ý.
@@ -141,8 +145,8 @@ Pháp luật phân biệt rõ **chủ sở hữu** (người có quyền sở h�
 | Mục / Đoạn | Phân loại nguồn | `Source ID` & Văn bản | Điều / Khoản / Điểm | Trạng thái hiệu lực tại `2026-12-31` | Ghi chú kiểm duyệt |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | S1 (Mục 1) | `TRỰC_TIẾP_PHÁP_LUẬT` | `SRC-HOUSING-LAW-79-2026` (`79/VBHN-VPQH`); `SRC-VBHN-BXD-17-2026` (`17/VBHN-BXD`); `SRC-VBHN-BXD-21-2026` (`21/VBHN-BXD`) | Phạm vi hợp nhất & hiệu lực từng văn bản gốc | Hiện hành *(VBHN không tự tạo ngày hiệu lực chung; `79/VBHN-VPQH` hết hiệu lực `2027-06-30`)* | `LEGAL_REVIEW_REQUIRED` |
-| S2 (Mục 2) | `TRỰC_TIẾP_PHÁP_LUẬT` | `SRC-HOUSING-LAW-79-2026` (`79/VBHN-VPQH`); `SRC-VBHN-BXD-17-2026` (`17/VBHN-BXD`) | `79/VBHN-VPQH`: Điều 10 khoản 1–2, Điều 145; `17/VBHN-BXD` Quy chế: Điều 41 khoản 1–2, Điều 42 khoản 3 | Đang có hiệu lực *(gốc `2024-08-01`)* | Phân tách rõ chủ sở hữu và người thuê |
-| S3 (Mục 3) | `TRỰC_TIẾP_PHÁP_LUẬT` | `SRC-HOUSING-LAW-79-2026` (`79/VBHN-VPQH`); `SRC-VBHN-BXD-17-2026` (`17/VBHN-BXD`) | `79/VBHN-VPQH`: Điều 3 khoản 1, 2, 4, 5, 8 (a–e), Điều 11 khoản 1 (a–b); `17/VBHN-BXD` Quy chế: Điều 4 khoản 1 & 3, Điều 41 khoản 1 (a, d) | Đang có hiệu lực *(cập nhật cụm từ quy hoạch theo `47/2024/QH15` trong `79/VBHN-VPQH`)* | `LEGAL_REVIEW_REQUIRED` |
+| S2 (Mục 2) | `TRỰC_TIẾP_PHÁP_LUẬT` | `SRC-HOUSING-LAW-79-2026` (`79/VBHN-VPQH`); `SRC-VBHN-BXD-17-2026` (`17/VBHN-BXD`) | `79/VBHN-VPQH`: Điều 10 khoản 1 (a–đ), khoản 2 (chủ sở hữu nước ngoài), **khoản 3 (người sử dụng)**, Điều 145; `17/VBHN-BXD` Quy chế: Điều 41 khoản 1–2, Điều 42 khoản 3 | Đang có hiệu lực *(gốc `2024-08-01`)* | Đã sửa dẫn chiếu khoản 2 → khoản 3 (`PUBLIC-KB-02A`) |
+| S3 (Mục 3) | `TRỰC_TIẾP_PHÁP_LUẬT` | `SRC-HOUSING-LAW-79-2026` (`79/VBHN-VPQH`); `SRC-VBHN-BXD-17-2026` (`17/VBHN-BXD`) | `79/VBHN-VPQH`: Điều 3 khoản 1, 2, 4, 5, 8 (a–e), Điều 11 khoản 1 (a, b, d, đ, g), khoản 2–3; `17/VBHN-BXD` Quy chế: Điều 4 khoản 1 & 3, Điều 41 khoản 1 (a, d, i), Điều 42 khoản 4 | Đang có hiệu lực *(cập nhật cụm từ quy hoạch theo `47/2024/QH15` trong `79/VBHN-VPQH`)* | Tách rõ nghĩa vụ bảo hiểm cháy nổ chủ sở hữu (điểm i) vs người sử dụng |
 | S4.1 (Mục 4.1) | `TRỰC_TIẾP_PHÁP_LUẬT` | `SRC-HOUSING-LAW-79-2026` (`79/VBHN-VPQH`); `SRC-VBHN-BXD-17-2026` (`17/VBHN-BXD`) | `79/VBHN-VPQH`: Điều 151 khoản 2–4; `17/VBHN-BXD` Quy chế: Điều 30 khoản 1–3 | Đang có hiệu lực | Không nêu đơn giá riêng tòa nhà |
 | S4.2 (Mục 4.2) | `TRỰC_TIẾP_PHÁP_LUẬT` | `SRC-HOUSING-LAW-79-2026` (`79/VBHN-VPQH`) | Điều 152 khoản 1–4; Điều 155 khoản 3 | Đang có hiệu lực | Không áp 2% mặc định cho người thuê |
 | S4.3 (Mục 4.3) | `TRỰC_TIẾP_PHÁP_LUẬT` | `SRC-VBHN-BXD-17-2026` (`17/VBHN-BXD`) | Quy chế Điều 42 khoản 2, khoản 4; dẫn chiếu Điều 41 khoản 1 (b–h, k) | Đang có hiệu lực | `LEGAL_REVIEW_REQUIRED` |

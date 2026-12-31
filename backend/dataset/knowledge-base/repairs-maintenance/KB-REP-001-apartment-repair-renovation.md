@@ -5,7 +5,7 @@ docId: "KB-REP-001"
 title: "Sửa chữa và cải tạo căn hộ nhà chung cư"
 category: "repairs-maintenance"
 buildingDocumentCategory: "RESIDENT_INFO"
-version: 2
+version: 3
 effectiveFrom: null
 effectiveTo: null
 legalCutoffDate: "2026-12-31"
@@ -55,6 +55,7 @@ sections:
 | :---: | :---: | :--- | :---: |
 | `v1` | `2026-12-30` | Biên soạn nháp đầu tiên dựa trên `27/2023/QH15`, `17/VBHN-BXD` và `58/VBHN-VPQH`. | `DRAFT` |
 | `v2` | `2026-12-31` | Chuyển nguồn Luật Nhà ở ưu tiên sang **`79/VBHN-VPQH` (`SRC-HOUSING-LAW-79-2026`)**; bổ sung tham chiếu **`240/2026/VBHN-LQ-VPQH` (`SRC-PCCC-LAW-240-2026`, chỉ dùng quy định hiện hành trước `2027-03-01`)** cùng Điều 19 (phòng cháy khi thi công); bổ sung trách nhiệm **nhà thầu/đơn vị bảo trì** theo `17/VBHN-BXD` Quy chế Điều 31 khoản 6, Điều 32 khoản 2–3, Điều 35 khoản 2 & 4; thêm `reviewStatus: PENDING_REVIEW`, Ranh giới tri thức 6 nhóm và Bảng truy vết nguồn đầy đủ. | `DRAFT` / `PENDING_REVIEW` |
+| `v3` | `2026-12-31` | Rà soát phạm vi nhà thầu (`PUBLIC-KB-02A`): tách bạch rõ **4 tình huống pháp lý** (bảo trì phần sở hữu chung vs sửa chữa phần sở hữu riêng vs cải tạo tác động kết cấu/xin phép vs công việc ảnh hưởng hệ thống chung/chủ sở hữu khác); làm rõ **`17/VBHN-BXD` Quy chế Điều 35** CHỈ điều chỉnh hợp đồng bảo trì phần sở hữu chung và **`58/VBHN-VPQH` Điều 19** CHỈ áp dụng khi là công trình xây dựng trong quá trình thi công; bổ sung quy định tạm ngừng cấp điện/nước phần sở hữu riêng gây ảnh hưởng hộ khác tại `Điều 32 khoản 2`. | `DRAFT` / `PENDING_REVIEW` |
 
 ## 1. Mục đích, phạm vi và căn cứ pháp lý
 
@@ -86,17 +87,26 @@ Tài liệu nêu các nguyên tắc pháp luật chung về sửa chữa, bảo 
 - **Lưu ý về giờ thi công gây tiếng ồn:** Pháp luật cấm gây tiếng ồn, độ rung quá mức quy định *(`79/VBHN-VPQH`, Điều 3 khoản 8 điểm b)*, **nhưng khung giờ thi công cụ thể trong ngày** (ví dụ sáng/chiều hay ngày cuối tuần) thuộc **Nội quy riêng của từng tòa nhà** (`MISSING_BUILDING_SOURCE`) — tài liệu này **không tự đặt khung giờ thi công**.
 - **Trường hợp cần đối chiếu Luật Xây dựng (`LEGAL_REVIEW_REQUIRED`):** Thủ tục cấp phép xây dựng hoặc miễn giấy phép xây dựng khi cải tạo bên trong căn hộ do pháp luật về xây dựng điều chỉnh; do bộ văn bản Luật Xây dựng chưa có trong `backend/dataset/knowledge-base/sources/raw/`, tài liệu **không suy đoán** hồ sơ hoặc điều khoản cấp phép xây dựng.
 
-## 4. Trách nhiệm nhà thầu, an toàn thi công, PCCC và bồi thường
+## 4. Phân biệt 4 tình huống nhà thầu, an toàn thi công, PCCC và bồi thường
 
-- **Điều kiện năng lực của nhà thầu / đơn vị thi công (quy định bắt buộc):**
-  - Chủ sở hữu, Ban quản trị **chỉ được thuê cá nhân, đơn vị có đủ điều kiện, năng lực tương ứng với công việc cần bảo trì** theo quy định *(`SRC-VBHN-BXD-17-2026`, `17/VBHN-BXD`, Quy chế Điều 31 khoản 6)*.
-  - Việc bảo trì phần xây dựng và hệ thống thiết bị của nhà chung cư phải do đơn vị có năng lực theo pháp luật về xây dựng và chuyên ngành tương ứng thực hiện *(`SRC-VBHN-BXD-17-2026`, `17/VBHN-BXD`, Quy chế Điều 32 khoản 3)*.
-  - Đơn vị thực hiện bảo trì phải tuân thủ quy trình bảo trì, **bảo đảm an toàn cho chủ sở hữu và người sử dụng trong quá trình thi công**, thực hiện đúng tiến độ/hợp đồng và tổ chức nghiệm thu, có đầy đủ hóa đơn, chứng từ *(`SRC-VBHN-BXD-17-2026`, `17/VBHN-BXD`, Quy chế Điều 35 khoản 2 & 4)*.
-- **An toàn công năng và bồi thường thiệt hại:** Việc bảo trì/sửa chữa phần sở hữu riêng không được ảnh hưởng phần sở hữu riêng của căn hộ khác hoặc hệ thống chung; chủ sở hữu phải **bồi thường nếu việc bảo trì hoặc không bảo trì gây thiệt hại** *(`SRC-VBHN-BXD-17-2026`, `17/VBHN-BXD`, Quy chế Điều 4 khoản 1, Điều 8, Điều 31 khoản 2, Điều 41 khoản 1 điểm a)*. Đơn vị quản lý vận hành có trách nhiệm **hướng dẫn việc lắp đặt thiết bị trong phần sở hữu riêng** *(`17/VBHN-BXD`, Quy chế Điều 43 khoản 3)*.
-- **An toàn PCCC và điện khi thi công / cải tạo** *(`SRC-VBHN-VPQH-58-2026`, `58/VBHN-VPQH` và phần hiện hành trước `2027-03-01` của `SRC-PCCC-LAW-240-2026`, `240/2026/VBHN-LQ-VPQH`)*:
-  - Nghiêm cấm chuyển đổi hoặc bổ sung công năng hạng mục/công trình mà không bảo đảm an toàn PCCC *(Điều 14 khoản 8)*.
-  - Bảo đảm yêu cầu phòng cháy đối với công trình trong quá trình thi công *(Điều 19)*.
-  - Khi lắp đặt, sửa chữa, thay thế dây dẫn điện và thiết bị điện phải tuân thủ an toàn điện và phòng ngừa nguy cơ cháy, nổ *(Điều 24 khoản 1 điểm c)*.
+Không gộp chung quy định hợp đồng bảo trì phần sở hữu chung cho mọi việc sửa chữa nhỏ trong căn hộ riêng. Cần phân biệt đúng **4 tình huống pháp lý**:
+
+### 4.1. Bảo trì phần sở hữu chung của nhà chung cư
+- **Chủ thể ký hợp đồng & điều kiện năng lực:** Ban quản trị, chủ sở hữu khu chức năng kinh doanh dịch vụ (hoặc người đại diện quản lý khi không có BQT) lựa chọn và ký kết hợp đồng bảo trì với đơn vị quản lý vận hành (nếu có năng lực) hoặc đơn vị khác có đủ năng lực theo pháp luật xây dựng và chuyên ngành tương ứng *(`SRC-VBHN-BXD-17-2026`, `17/VBHN-BXD`, Quy chế Điều 31 khoản 3–7, Điều 32 khoản 1 & 3–6, Điều 35 khoản 1 & 3)*.
+- **Trách nhiệm thực hiện & nghiệm thu:** Đơn vị bảo trì phải tuân thủ quy trình/kế hoạch bảo trì, **bảo đảm an toàn cho chủ sở hữu và người sử dụng trong quá trình bảo trì**, đúng tiến độ hợp đồng và tổ chức nghiệm thu, thanh quyết toán đầy đủ hóa đơn, chứng từ *(`17/VBHN-BXD`, Quy chế Điều 35 khoản 2 & 4)*.
+- **Giới hạn phạm vi quan trọng:** **Điều 35 chỉ điều chỉnh việc ký kết và thực hiện hợp đồng bảo trì phần sở hữu chung**, **KHÔNG** tự động áp dụng cho mọi hợp đồng sửa chữa nhỏ bên trong căn hộ thuộc sở hữu riêng của cư dân.
+
+### 4.2. Sửa chữa, bảo trì thông thường phần sở hữu riêng trong căn hộ
+- **Chủ thể lựa chọn nhà thầu:** Chủ sở hữu tự chịu trách nhiệm bảo trì phần sở hữu riêng. Khi thuê cá nhân hoặc đơn vị thực hiện bảo trì, chỉ được thuê cá nhân, đơn vị có đủ điều kiện, năng lực tương ứng với công việc cần bảo trì theo quy định *(`SRC-VBHN-BXD-17-2026`, `17/VBHN-BXD`, Quy chế Điều 31 khoản 1–2 & **khoản 6**, Điều 32 khoản 2, Điều 41 khoản 1 điểm a; `SRC-HOUSING-LAW-79-2026`, `79/VBHN-VPQH`, Điều 11 khoản 1 điểm d)*.
+- **An toàn điện sinh hoạt & bồi thường:** Phải bảo đảm an toàn điện khi lắp đặt, sửa chữa, thay thế dây dẫn/thiết bị điện *(`SRC-VBHN-VPQH-58-2026`, `58/VBHN-VPQH`, Điều 24 khoản 1 điểm c)*; không được ảnh hưởng phần sở hữu riêng hộ khác hoặc hệ thống chung và phải **bồi thường nếu việc bảo trì hoặc không bảo trì gây thiệt hại** *(`17/VBHN-BXD`, Quy chế Điều 8 khoản 2, Điều 41 khoản 1 điểm a)*.
+
+### 4.3. Cải tạo tác động kết cấu chịu lực, chia tách căn hộ, đổi công năng hoặc cần cơ quan có thẩm quyền cho phép
+- **Giới hạn pháp lý bắt buộc:** Nghiêm cấm thay đổi/làm hư hại kết cấu chịu lực, chia tách căn hộ, chuyển đổi công năng hoặc sơn/trang trí mặt ngoài trái thiết kế khi chưa được cơ quan có thẩm quyền cho phép; người thuê/mượn/ở nhờ không được cải tạo, cơi nới, phá dỡ khi chưa được chủ sở hữu đồng ý *(`SRC-HOUSING-LAW-79-2026`, `79/VBHN-VPQH`, Điều 3 khoản 4, 5, 8 điểm b–d)*. Cấm chuyển đổi/bổ sung công năng không bảo đảm an toàn PCCC *(`SRC-VBHN-VPQH-58-2026`, Điều 14 khoản 8)*.
+- **An toàn cháy khi là công trình xây dựng đang thi công:** Nếu quy mô công việc thuộc phạm vi **công trình xây dựng trong quá trình thi công**, chủ đầu tư/chủ sở hữu công trình/đơn vị thi công phải duy trì nội quy PCCC, biển cấm/báo/chỉ dẫn, trang bị phương tiện PCCC phù hợp và phân công người phụ trách *(`SRC-VBHN-VPQH-58-2026`, **Điều 19 khoản 1–2**)*. *(Không áp đặt cứng yêu cầu cấp công trường xây dựng lên mọi thao tác bảo trì nhỏ trong căn hộ; đối chiếu thêm Luật Xây dựng — đang thiếu trong kho nguồn `sources/raw/`, giữ cờ `LEGAL_REVIEW_REQUIRED`.)*
+
+### 4.4. Công việc ảnh hưởng hệ thống kỹ thuật chung, an toàn hoặc chủ sở hữu khác
+- **Hư hỏng phần sở hữu riêng ảnh hưởng hộ khác:** Chủ sở hữu có trách nhiệm sửa chữa; nếu không thực hiện sửa chữa, đơn vị quản lý vận hành hoặc người được giao quản lý nhà chung cư **được tạm ngừng hoặc đề nghị đơn vị cung cấp dịch vụ tạm ngừng cung cấp điện, nước sinh hoạt đối với phần sở hữu riêng này** *(`SRC-VBHN-BXD-17-2026`, `17/VBHN-BXD`, Quy chế **Điều 32 khoản 2**, Điều 41 khoản 1 điểm g)*.
+- **Hư hỏng phần sở hữu chung nằm trong căn hộ & hướng dẫn lắp đặt:** Chủ sở hữu có trách nhiệm tạo điều kiện, hỗ trợ đơn vị quản lý vận hành và đơn vị thi công sửa chữa *(`17/VBHN-BXD`, Quy chế Điều 32 khoản 2; `79/VBHN-VPQH`, Điều 11 khoản 1 điểm g)* và khôi phục nguyên trạng/bồi thường nếu gây hư hỏng *(`17/VBHN-BXD`, Quy chế Điều 41 khoản 1 điểm h)*. Đơn vị quản lý vận hành hướng dẫn việc lắp đặt thiết bị trong phần sở hữu riêng *(`17/VBHN-BXD`, Quy chế Điều 43 khoản 3)*.
 
 ## 5. Ranh giới tri thức (6 nhóm tách bạch): luật bắt buộc, khuyến nghị và nội quy tòa nhà
 
@@ -118,6 +128,8 @@ Tài liệu nêu các nguyên tắc pháp luật chung về sửa chữa, bảo 
 | S1 (Mục 1) | `TRỰC_TIẾP_PHÁP_LUẬT` | `SRC-HOUSING-LAW-79-2026`; `SRC-VBHN-BXD-17-2026`; `SRC-VBHN-VPQH-58-2026`; `SRC-PCCC-LAW-240-2026` | Phạm vi hợp nhất & phân đoạn thời gian PCCC | Hiện hành *(loại trừ `56/2026/QH16` và 18 chú thích `42/2026/QH16`)* | `LEGAL_REVIEW_REQUIRED` |
 | S2 (Mục 2) | `TRỰC_TIẾP_PHÁP_LUẬT` | `SRC-HOUSING-LAW-79-2026` (`79/VBHN-VPQH`); `SRC-VBHN-BXD-17-2026` (`17/VBHN-BXD`) | `79/VBHN-VPQH`: Điều 129–130, 142 (1, 2.b); `17/VBHN-BXD` Quy chế: Điều 31 (1), 32 (2), 41 (1.a, g, h) | Đang có hiệu lực | Rõ ranh giới riêng/chung |
 | S3 (Mục 3) | `TRỰC_TIẾP_PHÁP_LUẬT` | `SRC-HOUSING-LAW-79-2026` (`79/VBHN-VPQH`) | Điều 3 khoản 4, 5, 8 (b–d); Điều 10–11 | Đang có hiệu lực | Không tự đặt giờ thi công; chờ đối chiếu Luật Xây dựng |
-| S4-NT (Mục 4, Nhà thầu) | `TRỰC_TIẾP_PHÁP_LUẬT` | `SRC-VBHN-BXD-17-2026` (`17/VBHN-BXD`) | Quy chế Điều 31 (6), Điều 32 (3), Điều 35 (2, 4), Điều 4 (1), Điều 8, Điều 31 (2), Điều 41 (1.a), Điều 43 (3) | Đang có hiệu lực | Trách nhiệm năng lực, an toàn & nghiệm thu của đơn vị bảo trì |
-| S4-PCCC (Mục 4, PCCC/điện) | `TRỰC_TIẾP_PHÁP_LUẬT` | `SRC-VBHN-VPQH-58-2026` (`58/VBHN-VPQH`); `SRC-PCCC-LAW-240-2026` *(phần hiện hành)* | Điều 14 khoản 8; Điều 19; Điều 24 khoản 1 điểm c | Đang có hiệu lực *(không chịu tác động bởi chú thích `42/2026/QH16`)* | `LEGAL_REVIEW_REQUIRED` |
+| S4.1 (Bảo trì chung) | `TRỰC_TIẾP_PHÁP_LUẬT` | `SRC-VBHN-BXD-17-2026` (`17/VBHN-BXD`) | Quy chế Điều 31 (3–7), Điều 32 (1, 3–6), **Điều 35 (1–4)** | Đang có hiệu lực | **Chỉ** áp dụng phần sở hữu chung |
+| S4.2 (Bảo trì riêng) | `TRỰC_TIẾP_PHÁP_LUẬT` | `SRC-HOUSING-LAW-79-2026`; `SRC-VBHN-BXD-17-2026`; `SRC-VBHN-VPQH-58-2026` | `79/VBHN-VPQH`: Điều 11 (1.d); `17/VBHN-BXD` Quy chế: Điều 8 (2), 31 (1–2, **6**), 41 (1.a); `58/VBHN-VPQH`: Điều 24 (1.c) | Đang có hiệu lực | Không áp đặt cứng Điều 35 cho sửa nhỏ căn hộ |
+| S4.3 (Kết cấu/thi công) | `TRỰC_TIẾP_PHÁP_LUẬT` | `SRC-HOUSING-LAW-79-2026`; `SRC-VBHN-VPQH-58-2026`; `SRC-PCCC-LAW-240-2026` *(phần hiện hành)* | `79/VBHN-VPQH`: Điều 3 (4, 5, 8.b–d); `58/VBHN-VPQH`: Điều 14 (8), **Điều 19 (1–2)** | Đang có hiệu lực *(Điều 19 chỉ cho công trình đang thi công)* | Thiếu Luật Xây dựng (`LEGAL_REVIEW_REQUIRED`) |
+| S4.4 (Ảnh hưởng chung) | `TRỰC_TIẾP_PHÁP_LUẬT` | `SRC-HOUSING-LAW-79-2026`; `SRC-VBHN-BXD-17-2026` | `79/VBHN-VPQH`: Điều 11 (1.d, g); `17/VBHN-BXD` Quy chế: Điều 31 (2), **32 (2)**, 41 (1.g–h), 43 (3) | Đang có hiệu lực | Gồm quyền tạm ngừng điện/nước phần riêng gây hại |
 | S5 (Mục 5) | `GIÁO_DỤC_CHUNG` | Không áp dụng (tách bạch khuyến nghị, ranh giới 6 nhóm và `MISSING_BUILDING_SOURCE`) | — | Thông tin phân loại & khuyến nghị | Loại trừ `56/2026/QH16`, `42/2026/QH16`, `91/2025/QH15` |

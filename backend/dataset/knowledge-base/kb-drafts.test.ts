@@ -1,5 +1,7 @@
 // =========================================================================
-// AUTOMATED VALIDATOR FOR PUBLIC-KB-02 KNOWLEDGE BASE DRAFTS (v2)
+// AUTOMATED STRUCTURAL, METADATA & GUARDRAIL VALIDATOR FOR KB DRAFTS (v3)
+// NOTE: These checks verify metadata, citation IDs, exclusions, and safety
+// guardrails — they are NOT a semantic legal correctness validator.
 // Executed both standalone and as part of `source-register.test.ts` in CI.
 // =========================================================================
 
@@ -9,13 +11,16 @@ import path from 'node:path';
 const KB_ROOT = __dirname;
 const REGISTER_PATH = path.join(KB_ROOT, 'sources', 'source-register.json');
 const MANIFEST_PATH = path.join(KB_ROOT, 'manifest.json');
-const REPORT_PATH = path.join(KB_ROOT, 'PUBLIC_KB_02_CORPUS_REPORT.md');
+const REPORT_02_PATH = path.join(KB_ROOT, 'PUBLIC_KB_02_CORPUS_REPORT.md');
+const REPORT_02A_PATH = path.join(KB_ROOT, 'PUBLIC_KB_02A_QUALITY_REVIEW.md');
 
 interface DraftSpec {
   docId: string;
   relPath: string;
   mustIncludeSourceIds: string[];
+  requiredReviewFlags: string[];
   exactSourceIds?: string[];
+  expectedReviewOnlyIds?: string[];
 }
 
 const DRAFT_SPECS: DraftSpec[] = [
@@ -23,11 +28,13 @@ const DRAFT_SPECS: DraftSpec[] = [
     docId: 'KB-REG-001',
     relPath: 'regulations/KB-REG-001-resident-rights-obligations.md',
     mustIncludeSourceIds: ['SRC-HOUSING-LAW-79-2026', 'SRC-VBHN-BXD-17-2026', 'SRC-VBHN-BXD-21-2026'],
+    requiredReviewFlags: ['LEGAL_REVIEW_REQUIRED', 'MISSING_BUILDING_INTERNAL_RULES'],
   },
   {
     docId: 'KB-REG-002',
     relPath: 'regulations/KB-REG-002-common-area-and-maintenance.md',
     mustIncludeSourceIds: ['SRC-HOUSING-LAW-79-2026', 'SRC-VBHN-BXD-17-2026', 'SRC-VBHN-BXD-21-2026'],
+    requiredReviewFlags: ['LEGAL_REVIEW_REQUIRED', 'MISSING_BUILDING_RECORDS'],
   },
   {
     docId: 'KB-REP-001',
@@ -38,6 +45,7 @@ const DRAFT_SPECS: DraftSpec[] = [
       'SRC-VBHN-VPQH-58-2026',
       'SRC-PCCC-LAW-240-2026',
     ],
+    requiredReviewFlags: ['LEGAL_REVIEW_REQUIRED', 'MISSING_BUILDING_RENOVATION_PROCEDURE'],
   },
   {
     docId: 'KB-FIRE-001',
@@ -47,15 +55,17 @@ const DRAFT_SPECS: DraftSpec[] = [
       'SRC-VBHN-VPQH-58-2026',
       'SRC-DECREE-PCCC-105-2025',
       'SRC-PCCC-QCVN06-92-2026',
-      'SRC-PCCC-TECH-GUIDE-MOC',
       'SRC-CIRCULAR-QCVN04-31-2026',
       'SRC-VBHN-QCVN04-95-2026',
     ],
+    requiredReviewFlags: ['REQUIRES_PCCC_EXPERT_REVIEW', 'LEGAL_REVIEW_REQUIRED', 'MISSING_BUILDING_FIRE_PLAN'],
+    expectedReviewOnlyIds: ['SRC-PCCC-TECH-GUIDE-MOC'],
   },
   {
     docId: 'KB-APP-001',
     relPath: 'app-guide/KB-APP-001-resident-portal-guide.md',
     mustIncludeSourceIds: [],
+    requiredReviewFlags: ['PORTAL_OWNER_REVIEW_REQUIRED'],
     exactSourceIds: [],
   },
 ];
@@ -138,13 +148,27 @@ export function runKbDraftsValidation(): { passed: number; failed: number } {
   };
 
   console.log('\n======================================================');
-  console.log('🧪 PUBLIC-KB-02 KNOWLEDGE BASE DRAFTS VALIDATION (v2)');
+  console.log('🧪 PUBLIC-KB-02A KNOWLEDGE BASE DRAFTS VALIDATION (v3)');
+  console.log('   (structural/metadata/guardrail checks, NOT semantic legal proof)');
   console.log('======================================================\n');
 
   const reg = JSON.parse(fs.readFileSync(REGISTER_PATH, 'utf8'));
   const man = JSON.parse(fs.readFileSync(MANIFEST_PATH, 'utf8'));
-  const regIdsList: string[] = (reg.sources || []).map((s: any) => s.sourceId);
+  const regSources: any[] = reg.sources || [];
+  const regIdsList: string[] = regSources.map((s) => s.sourceId);
   const regIds = new Set<string>(regIdsList);
+
+  // Determine SCAN_ONLY zero-text sources with NO alternate Word representation
+  const scanOnlyNoAltIds = new Set<string>(
+    regSources
+      .filter((s) => {
+        const files: any[] = s.files || [];
+        const allZeroText = files.length > 0 && files.every((f) => f.pagesWithText === 0);
+        const hasAlt = Array.isArray(s.alternateRepresentations) && s.alternateRepresentations.length > 0;
+        return allZeroText && !hasAlt;
+      })
+      .map((s) => s.sourceId)
+  );
 
   const parsedDrafts: Array<{ spec: DraftSpec; fm: Record<string, any>; body: string; raw: string }> = [];
 
@@ -168,14 +192,14 @@ export function runKbDraftsValidation(): { passed: number; failed: number } {
   }
   assert(kb01Ok && parsedDrafts.length === 5, 'KB-01: All 5 KB draft files exist with valid YAML frontmatter and non-empty body');
 
-  // KB-02: Unique docId, version === 2, legalCutoffDate === 2026-12-31
+  // KB-02: Unique docId, version === 3, legalCutoffDate === 2026-12-31
   const docIds = parsedDrafts.map((d) => d.fm.docId);
   const kb02Ok =
     docIds.length === new Set(docIds).size &&
     parsedDrafts.every(
-      (d) => d.fm.docId === d.spec.docId && d.fm.version === 2 && d.fm.legalCutoffDate === '2026-12-31'
+      (d) => d.fm.docId === d.spec.docId && d.fm.version === 3 && d.fm.legalCutoffDate === '2026-12-31'
     );
-  assert(kb02Ok, 'KB-02: Unique docIds preserved, version=2, and legalCutoffDate=2026-12-31 across all 5 drafts');
+  assert(kb02Ok, 'KB-02: Unique docIds preserved, version=3, and legalCutoffDate=2026-12-31 across all 5 drafts');
 
   // KB-03: Draft/review/doNotIndex guardrails
   const kb03Ok = parsedDrafts.every(
@@ -192,11 +216,15 @@ export function runKbDraftsValidation(): { passed: number; failed: number } {
     'KB-03: Every draft enforces status=DRAFT, reviewStatus=PENDING_REVIEW, doNotIndex=true, visibility=RESIDENTS, approvedBy=null, lastReviewedAt=null'
   );
 
-  // KB-04: All SRC-* references exist in source-register.json and no duplicate sourceIds in register
+  // KB-04: All SRC-* references (sourceIds, excludedSourceIds, reviewOnlyReferenceSourceIds, body) exist in register
   let kb04Ok = regIdsList.length === regIds.size;
   const srcRefPattern = /SRC-[A-Z0-9-]+/g;
   for (const d of parsedDrafts) {
-    const fmIds = [...(d.fm.sourceIds || []), ...(d.fm.excludedSourceIds || [])];
+    const fmIds = [
+      ...(d.fm.sourceIds || []),
+      ...(d.fm.excludedSourceIds || []),
+      ...(d.fm.reviewOnlyReferenceSourceIds || []),
+    ];
     const bodyMatches = d.body.match(srcRefPattern) || [];
     for (const id of [...fmIds, ...bodyMatches]) {
       if (!regIds.has(id)) {
@@ -207,7 +235,7 @@ export function runKbDraftsValidation(): { passed: number; failed: number } {
   }
   assert(kb04Ok, 'KB-04: Every referenced SRC-* ID exists in source-register.json and register has unique sourceIds');
 
-  // KB-05: Authoritative source hierarchy per draft
+  // KB-05: Authoritative source hierarchy per draft (SCAN_ONLY NOT in active sourceIds)
   let kb05Ok = true;
   for (const d of parsedDrafts) {
     const activeIds: string[] = Array.isArray(d.fm.sourceIds) ? d.fm.sourceIds : [];
@@ -224,7 +252,7 @@ export function runKbDraftsValidation(): { passed: number; failed: number } {
   }
   assert(
     kb05Ok,
-    'KB-05: Housing drafts use SRC-HOUSING-LAW-79-2026, KB-FIRE-001 includes 240/58/105/QCVN06/HD-QC06/QCVN04, KB-APP-001 keeps sourceIds=[]'
+    'KB-05: Housing drafts use SRC-HOUSING-LAW-79-2026, KB-FIRE-001 includes 240/58/105/QCVN06/QCVN04, KB-APP-001 keeps sourceIds=[]'
   );
 
   // KB-06: Excluded future/internal sources, 114 preservation, no [PLACEHOLDER], no third-party brands
@@ -276,15 +304,72 @@ export function runKbDraftsValidation(): { passed: number; failed: number } {
     'KB-07: Every draft includes Revision History, 6-way Knowledge Boundary, and Source Traceability Table with valid classification tags'
   );
 
-  // KB-08: manifest.json untouched (0 approved) & consolidated report exists with all 5 docIds
-  const reportExists = fs.existsSync(REPORT_PATH);
-  const reportText = reportExists ? fs.readFileSync(REPORT_PATH, 'utf8') : '';
-  const allDocsInReport = DRAFT_SPECS.every((s) => reportText.includes(s.docId));
+  // KB-08: manifest.json untouched (0 approved) & both reports exist covering all 5 docIds
+  const report02Text = fs.existsSync(REPORT_02_PATH) ? fs.readFileSync(REPORT_02_PATH, 'utf8') : '';
+  const report02AText = fs.existsSync(REPORT_02A_PATH) ? fs.readFileSync(REPORT_02A_PATH, 'utf8') : '';
   const manifestClean =
     man.approvedDocumentCount === 0 && Array.isArray(man.documents) && man.documents.length === 0;
   assert(
-    manifestClean && reportExists && allDocsInReport,
-    'KB-08: manifest.json remains 0 approved documents and PUBLIC_KB_02_CORPUS_REPORT.md exists covering all 5 docIds'
+    manifestClean &&
+      DRAFT_SPECS.every((s) => report02Text.includes(s.docId)) &&
+      DRAFT_SPECS.every((s) => report02AText.includes(s.docId)),
+    'KB-08: manifest.json remains 0 approved documents and PUBLIC_KB_02 & PUBLIC_KB_02A reports cover all 5 docIds'
+  );
+
+  // KB-09: Required human-review flags & SCAN_ONLY zero-text source restriction
+  let kb09Ok = true;
+  for (const d of parsedDrafts) {
+    const flags: string[] = Array.isArray(d.fm.reviewFlags) ? d.fm.reviewFlags : [];
+    for (const reqFlag of d.spec.requiredReviewFlags) {
+      if (!flags.includes(reqFlag)) {
+        kb09Ok = false;
+        console.error(`    Missing reviewFlag ${reqFlag} in ${d.spec.docId}`);
+      }
+    }
+    const activeIds: string[] = Array.isArray(d.fm.sourceIds) ? d.fm.sourceIds : [];
+    for (const id of activeIds) {
+      if (scanOnlyNoAltIds.has(id)) {
+        kb09Ok = false;
+        console.error(`    SCAN_ONLY zero-text source ${id} must NOT be in active sourceIds of ${d.spec.docId}`);
+      }
+    }
+    if (d.spec.expectedReviewOnlyIds) {
+      const reviewOnlyIds: string[] = Array.isArray(d.fm.reviewOnlyReferenceSourceIds)
+        ? d.fm.reviewOnlyReferenceSourceIds
+        : [];
+      for (const ro of d.spec.expectedReviewOnlyIds) {
+        if (!reviewOnlyIds.includes(ro)) {
+          kb09Ok = false;
+          console.error(`    Expected ${ro} in reviewOnlyReferenceSourceIds of ${d.spec.docId}`);
+        }
+      }
+    }
+  }
+  assert(
+    kb09Ok,
+    'KB-09: Required human-review flags retained and SCAN_ONLY zero-text sources barred from active sourceIds'
+  );
+
+  // KB-10: Software 3-actor model & critical PCCC safety guardrails
+  const appDraft = parsedDrafts.find((d) => d.spec.docId === 'KB-APP-001');
+  const fireDraft = parsedDrafts.find((d) => d.spec.docId === 'KB-FIRE-001');
+  const reg1Draft = parsedDrafts.find((d) => d.spec.docId === 'KB-REG-001');
+  const kb10Ok = Boolean(
+    appDraft &&
+      appDraft.body.includes('ADMIN') &&
+      appDraft.body.includes('STAFF') &&
+      appDraft.body.includes('RESIDENT') &&
+      /KHÔNG tự động gọi `114`/.test(appDraft.body) &&
+      fireDraft &&
+      /respirator|mặt nạ phòng độc/i.test(fireDraft.body) &&
+      /bị chặn/.test(fireDraft.body) &&
+      /KHÔNG tự động gọi `114`/.test(fireDraft.body) &&
+      reg1Draft &&
+      reg1Draft.body.includes('Điều 10 khoản 3')
+  );
+  assert(
+    kb10Ok,
+    'KB-10: 3-actor model verified, FIRE_ALARM disclaimer present, wet-cloth/blocked-escape guardrails & Điều 10 khoản 3 verified'
   );
 
   console.log(`\n📊 KB DRAFTS VALIDATION: ${passed} ĐẠT | ${failed} THẤT BẠI\n`);
