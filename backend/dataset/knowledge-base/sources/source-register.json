@@ -1,21 +1,21 @@
 {
   "schemaVersion": "1.1.0",
-  "updatedAt": "2026-12-30T19:55:42Z",
-  "asOfDate": "2026-12-30",
+  "updatedAt": "2026-12-31T09:24:39Z",
+  "asOfDate": "2026-12-31",
   "corpusStatus": "INCOMPLETE_MISSING_BUILDING_SOURCES",
   "approvedSourceCount": 0,
   "summary": {
-    "checkedOfficialUrls": 15,
-    "downloadedSourceCount": 10,
-    "downloadedFileCount": 18,
-    "totalDownloadedBytes": 66800865,
-    "verifiedOriginCount": 10,
-    "pendingReviewCount": 10,
+    "checkedOfficialUrls": 25,
+    "downloadedSourceCount": 16,
+    "downloadedFileCount": 24,
+    "totalDownloadedBytes": 83978034,
+    "verifiedOriginCount": 16,
+    "pendingReviewCount": 16,
     "amendingLawReferenceCount": 7,
     "unavailableOrExcludedCount": 1,
-    "confirmedScannedPdfFiles": 4,
+    "confirmedScannedPdfFiles": 7,
     "wordAlternativeFiles": 4,
-    "exceedsWave1Max100PagesFiles": 2
+    "exceedsWave1Max100PagesFiles": 4
   },
   "governancePolicy": {
     "defaultReviewStatus": "PENDING_REVIEW",
@@ -110,7 +110,8 @@
       "sha256": "cdb36f595323efb77e3fc51d341fbbfe97dab8963606dd83c3688e992c839c40",
       "supersedes": [
         "SRC-LAW-HOUSING-27-2023",
-        "Nghị quyết số 201/2025/QH15 (ngày 29/05/2025)"
+        "Nghị quyết số 201/2025/QH15 (ngày 29/05/2025)",
+        "SRC-HOUSING-LAW-132-2025"
       ],
       "amends": [],
       "amendedBy": [],
@@ -145,7 +146,12 @@
         }
       ],
       "applicabilityNotes": "NOT_YET_IN_FORCE tại ngày 30/12/2026. Ban hành 21/11/2026, có hiệu lực từ 01/07/2027 (Điều 128.1). TUYỆT ĐỐI KHÔNG dùng để khẳng định quy định đang có hiệu lực vào ngày 30/12/2026.",
-      "reviewStatus": "PENDING_REVIEW"
+      "reviewStatus": "PENDING_REVIEW",
+      "doNotIndex": true,
+      "intendedAudience": "INTERNAL_GOVERNANCE",
+      "intendedScope": "GENERAL_VIETNAM_FUTURE_EFFECTIVE",
+      "rightsAssessment": "STATUTORY_EXEMPT_DIEU_15_LUAT_SHTT — Luật Nhà ở mới ban hành 21/11/2026, FUTURE_EFFECTIVE (hiệu lực 01/07/2027). TUYỆT ĐỐI KHÔNG dùng để trả lời như luật hiện hành trước 01/07/2027.",
+      "intakeBatch": "PUBLIC-KB-01"
     },
     {
       "sourceId": "SRC-LAW-AMEND-43-2024",
@@ -264,7 +270,16 @@
       ],
       "alternateRepresentations": [],
       "applicabilityNotes": "Áp dụng toàn quốc. Ngày lập VBHN (24/03/2026) KHÔNG phải ngày hiệu lực chung của mọi điều khoản — xem consolidatedInstruments[]. Cần rà soát thêm các Thông tư sửa đổi sau 24/03/2026 (nếu có).",
-      "reviewStatus": "PENDING_REVIEW"
+      "reviewStatus": "PENDING_REVIEW",
+      "secondaryOfficialUrls": [
+        "https://vanban.chinhphu.vn/?docid=217338&pageid=27160",
+        "https://moc.gov.vn/vn/Pages/chitiettin.aspx?IDNews=92870"
+      ],
+      "doNotIndex": true,
+      "intendedAudience": "RESIDENTS",
+      "intendedScope": "GENERAL_VIETNAM",
+      "rightsAssessment": "STATUTORY_EXEMPT_DIEU_15_LUAT_SHTT — Văn bản quy phạm pháp luật hợp nhất (gồm Quy chế quản lý, sử dụng nhà chung cư) do Bộ Xây dựng ban hành; lưu ý dẫn chiếu Ban quản trị (BQT) là quy định pháp luật quốc gia, không phải actor tài khoản trong phần mềm.",
+      "intakeBatch": "PUBLIC-KB-01"
     },
     {
       "sourceId": "SRC-VBHN-BXD-21-2026",
@@ -330,7 +345,15 @@
       ],
       "alternateRepresentations": [],
       "applicabilityNotes": "Áp dụng toàn quốc. Ngày lập VBHN (30/03/2026) KHÔNG phải ngày hiệu lực chung — xem consolidatedInstruments[].",
-      "reviewStatus": "PENDING_REVIEW"
+      "reviewStatus": "PENDING_REVIEW",
+      "secondaryOfficialUrls": [
+        "https://moc.gov.vn/Images/FileVanBan/BXD_21-VBHN-BXD_30032026%281%29.pdf"
+      ],
+      "doNotIndex": true,
+      "intendedAudience": "RESIDENTS",
+      "intendedScope": "GENERAL_VIETNAM",
+      "rightsAssessment": "STATUTORY_EXEMPT_DIEU_15_LUAT_SHTT — Văn bản quy phạm pháp luật hợp nhất do Bộ Xây dựng ban hành; không thuộc đối tượng bảo hộ quyền tác giả theo khoản 2 Điều 15 Luật SHTT. Bản mirror moc.gov.vn khớp tuyệt đối SHA-256 (5966f9e675e0aacb3324dcf02e6c6016a9c9e917bebad4ed943840bc92d18252) với tệp đã lưu từ datafiles.chinhphu.vn (không lưu trùng).",
+      "intakeBatch": "PUBLIC-KB-01"
     },
     {
       "sourceId": "SRC-VBHN-VPQH-58-2026",
@@ -425,7 +448,8 @@
       "sha256": "f3cedc6d3a545b84f2bbdafaa611b5b95e8326eaec705526a7a29292b64684c7",
       "supersedes": [],
       "amends": [
-        "SRC-VBHN-VPQH-58-2026"
+        "SRC-VBHN-VPQH-58-2026",
+        "55/2024/QH15"
       ],
       "amendedBy": [],
       "transitionalRules": "Các quy định sửa đổi, bổ sung Luật PCCC & CNCH (55/2024/QH15, hợp nhất tại 58/VBHN-VPQH) có hiệu lực từ 01/03/2027; bản PDF ký số không có lớp văn bản (9/9 trang 0 ký tự) nên cần đối chiếu toàn văn pháp lý/OCR hoặc bản Word chính thức trước mốc 01/03/2027.",
@@ -446,7 +470,13 @@
       ],
       "alternateRepresentations": [],
       "applicabilityNotes": "NOT_YET_IN_FORCE tại ngày 30/12/2026. Ban hành 20/11/2026, có hiệu lực từ 01/03/2027. TUYỆT ĐỐI KHÔNG dùng để khẳng định quy định PCCC & CNCH đang có hiệu lực vào ngày 30/12/2026.",
-      "reviewStatus": "PENDING_REVIEW"
+      "reviewStatus": "PENDING_REVIEW",
+      "doNotIndex": true,
+      "consolidatedInto": "SRC-PCCC-LAW-240-2026",
+      "intendedAudience": "INTERNAL_GOVERNANCE",
+      "intendedScope": "GENERAL_VIETNAM_FUTURE_EFFECTIVE",
+      "rightsAssessment": "STATUTORY_EXEMPT_DIEU_15_LUAT_SHTT — Luật sửa đổi ban hành 20/11/2026, FUTURE_EFFECTIVE (hiệu lực 01/03/2027). TUYỆT ĐỐI KHÔNG dùng để trả lời như luật hiện hành trước 01/03/2027.",
+      "intakeBatch": "PUBLIC-KB-01"
     },
     {
       "sourceId": "SRC-DECREE-PCCC-105-2025",
@@ -513,7 +543,12 @@
         }
       ],
       "applicabilityNotes": "Áp dụng toàn quốc (hiệu lực 01/07/2025 theo trang gốc). Không thay thế phương án PCCC riêng của tòa nhà.",
-      "reviewStatus": "PENDING_REVIEW"
+      "reviewStatus": "PENDING_REVIEW",
+      "doNotIndex": true,
+      "intendedAudience": "RESIDENTS",
+      "intendedScope": "GENERAL_VIETNAM",
+      "rightsAssessment": "STATUTORY_EXEMPT_DIEU_15_LUAT_SHTT — Nghị định do Chính phủ ban hành; PDF gốc là ảnh scan 181 trang (0 ký tự), sử dụng 2 tệp .doc Công báo chính thức khi trích xuất ở Wave 2.",
+      "intakeBatch": "PUBLIC-KB-01"
     },
     {
       "sourceId": "SRC-CIRCULAR-QCVN04-31-2026",
@@ -622,6 +657,360 @@
       "alternateRepresentations": [],
       "applicabilityNotes": "Áp dụng toàn quốc. Ngày lập VBHN (30/09/2026) KHÔNG phải ngày hiệu lực chung — 03/2021/TT-BXD hiệu lực 05/07/2021, phần Sửa đổi 01:2026 (TT 31/2026/TT-BXD) hiệu lực 15/12/2026. Đọc kèm SRC-CIRCULAR-QCVN04-31-2026.",
       "reviewStatus": "PENDING_REVIEW"
+    },
+    {
+      "sourceId": "SRC-HOUSING-LAW-132-2025",
+      "title": "Văn bản hợp nhất số 132/VBHN-VPQH: Luật Nhà ở",
+      "documentNumber": "132/VBHN-VPQH",
+      "issuingAuthority": "Văn phòng Quốc hội",
+      "issuedAt": "2025-08-29",
+      "consolidatedAt": "2025-08-29",
+      "effectiveFrom": null,
+      "effectiveTo": "2027-06-30",
+      "legalStatus": "REVIEW_REQUIRED",
+      "jurisdiction": "NATIONAL",
+      "category": "regulations",
+      "officialSourceUrl": "https://vanban.chinhphu.vn/?docid=215257&pageid=27160",
+      "downloadedAt": "2026-12-31T09:24:39Z",
+      "localFilePath": "backend/dataset/knowledge-base/sources/raw/132-vbhn-vpqh.pdf",
+      "sha256": "728fc0be8ec112b5e4b3481221f0375beba71bedcf74499cdf777092b8a0f6df",
+      "supersedes": [],
+      "supersededBy": [
+        "SRC-LAW-HOUSING-56-2026"
+      ],
+      "amends": [],
+      "amendedBy": [
+        "113/2025/QH15",
+        "142/2025/QH15"
+      ],
+      "consolidatedInstruments": [
+        {
+          "documentNumber": "27/2023/QH15",
+          "role": "BASE",
+          "issuedAt": "2023-11-27",
+          "effectiveFrom": "2024-08-01"
+        },
+        {
+          "documentNumber": "43/2024/QH15",
+          "role": "AMENDING",
+          "issuedAt": "2024-06-29",
+          "effectiveFrom": "2024-08-01"
+        },
+        {
+          "documentNumber": "47/2024/QH15",
+          "role": "AMENDING",
+          "issuedAt": "2024-11-26",
+          "effectiveFrom": "2025-07-01"
+        },
+        {
+          "documentNumber": "84/2025/QH15",
+          "role": "AMENDING",
+          "issuedAt": "2025-06-25",
+          "effectiveFrom": "2025-07-01"
+        },
+        {
+          "documentNumber": "90/2025/QH15",
+          "role": "AMENDING",
+          "issuedAt": "2025-06-25",
+          "effectiveFrom": "2025-07-01"
+        },
+        {
+          "documentNumber": "93/2025/QH15",
+          "role": "AMENDING",
+          "issuedAt": "2025-06-27",
+          "effectiveFrom": "2025-10-01"
+        }
+      ],
+      "transitionalRules": "Ngày lập VBHN (29/08/2025) không phải ngày hiệu lực chung. Chưa bao gồm 113/2025/QH15 (10/12/2025) và 142/2025/QH15 (11/12/2025); xem amendingLawReferences[]. Bị thay thế từ 01/07/2027 bởi Luật Nhà ở 56/2026/QH16 (SRC-LAW-HOUSING-56-2026) trừ chuyển tiếp Điều 129.",
+      "files": [
+        {
+          "part": 1,
+          "fileName": "132-vbhn-vpqh.pdf",
+          "localFilePath": "backend/dataset/knowledge-base/sources/raw/132-vbhn-vpqh.pdf",
+          "downloadUrl": "https://datafiles.chinhphu.vn/cpp/files/vbpq/2025/9/132-vbhn-vpqh.pdf",
+          "bytes": 1832333,
+          "sha256": "728fc0be8ec112b5e4b3481221f0375beba71bedcf74499cdf777092b8a0f6df",
+          "pageCount": 139,
+          "pagesWithText": 139,
+          "totalNonWsChars": 262194,
+          "fullInspection": "TEXT_EXTRACTABLE_ALL_PAGES_VERIFIED",
+          "notes": "139/139 trang có text layer tiếng Việt Unicode; vượt ngưỡng MAX_PDF_PAGES=100 mặc định của Wave 1 nên cần phân đoạn khi xử lý ở Wave 2."
+        }
+      ],
+      "alternateRepresentations": [],
+      "applicabilityNotes": "Văn bản hợp nhất Luật Nhà ở hiện hành (đến 29/08/2025, cần đọc kèm 113/2025/QH15 và 142/2025/QH15). Quy định về Ban quản trị nhà chung cư (BQT) trong luật là nghĩa vụ/cơ chế pháp lý quốc gia, không phải actor tài khoản trong phần mềm.",
+      "intendedAudience": "RESIDENTS",
+      "intendedScope": "GENERAL_VIETNAM",
+      "rightsAssessment": "STATUTORY_EXEMPT_DIEU_15_LUAT_SHTT — Văn bản hợp nhất Luật do Văn phòng Quốc hội ban hành (không thuộc đối tượng bảo hộ quyền tác giả theo khoản 2 Điều 15 Luật SHTT).",
+      "doNotIndex": true,
+      "reviewStatus": "PENDING_REVIEW",
+      "intakeBatch": "PUBLIC-KB-01"
+    },
+    {
+      "sourceId": "SRC-HOUSING-DECREE-54-2026",
+      "title": "Nghị định số 54/2026/NĐ-CP sửa đổi, bổ sung một số điều của các Nghị định trong lĩnh vực nhà ở, kinh doanh bất động sản",
+      "documentNumber": "54/2026/NĐ-CP",
+      "issuingAuthority": "Chính phủ",
+      "issuedAt": "2026-02-09",
+      "consolidatedAt": null,
+      "effectiveFrom": "2026-02-09",
+      "effectiveTo": null,
+      "legalStatus": "IN_FORCE",
+      "jurisdiction": "NATIONAL",
+      "category": "regulations",
+      "officialSourceUrl": "https://vanban.chinhphu.vn/?docid=216924&orggroupid=2&pageid=27160",
+      "secondaryOfficialUrls": [
+        "https://xaydungchinhsach.chinhphu.vn/nghi-dinh-so-54-2026-nd-cp-quy-dinh-moi-ve-mua-ban-thue-mua-cho-thue-gia-nha-o-xa-hoi-119260220165054643.htm"
+      ],
+      "downloadedAt": "2026-12-31T09:24:39Z",
+      "localFilePath": "backend/dataset/knowledge-base/sources/raw/54-2026-nd-cp.signed.pdf",
+      "sha256": "e4890cf0d33c8bab894a6ffd19ea286cfe9fef977f3e33087e206184b2b30221",
+      "supersedes": [],
+      "amends": [
+        "95/2024/NĐ-CP"
+      ],
+      "amendedBy": [],
+      "consolidatedInto": "SRC-VBHN-BXD-21-2026",
+      "transitionalRules": "Đã được hợp nhất vào Văn bản hợp nhất số 21/VBHN-BXD (SRC-VBHN-BXD-21-2026). Ưu tiên trích xuất từ 21/VBHN-BXD cho truy xuất tổng hợp vì tệp PDF ký số 54/2026/NĐ-CP là ảnh scan 22/22 trang (0 ký tự).",
+      "files": [
+        {
+          "part": 1,
+          "fileName": "54-2026-nd-cp.signed.pdf",
+          "localFilePath": "backend/dataset/knowledge-base/sources/raw/54-2026-nd-cp.signed.pdf",
+          "downloadUrl": "https://datafiles.chinhphu.vn/cpp/files/vbpq/2026/02/54-ndcp.signed.pdf",
+          "bytes": 1045065,
+          "sha256": "e4890cf0d33c8bab894a6ffd19ea286cfe9fef977f3e33087e206184b2b30221",
+          "pageCount": 22,
+          "pagesWithText": 0,
+          "totalNonWsChars": 0,
+          "fullInspection": "CONFIRMED_SCANNED_IMAGE_PDF_ZERO_TEXT",
+          "notes": "PDF gốc ký số 22/22 trang không có text layer (0 ký tự). Không sử dụng OCR trong đợt intake này; giữ làm nguồn lineage và dùng SRC-VBHN-BXD-21-2026 (106/106 trang có text layer) để đối chiếu nội dung."
+        }
+      ],
+      "alternateRepresentations": [],
+      "applicabilityNotes": "Áp dụng toàn quốc từ 09/02/2026. Là nguồn theo dõi lịch sử sửa đổi Nghị định 95/2024/NĐ-CP; không thay thế bản hợp nhất SRC-VBHN-BXD-21-2026.",
+      "intendedAudience": "REFERENCE_ONLY",
+      "intendedScope": "GENERAL_VIETNAM",
+      "rightsAssessment": "STATUTORY_EXEMPT_DIEU_15_LUAT_SHTT — Nghị định do Chính phủ ban hành (không thuộc đối tượng bảo hộ quyền tác giả theo khoản 2 Điều 15 Luật SHTT).",
+      "doNotIndex": true,
+      "reviewStatus": "PENDING_REVIEW",
+      "intakeBatch": "PUBLIC-KB-01"
+    },
+    {
+      "sourceId": "SRC-PCCC-LAW-240-2026",
+      "title": "Văn bản hợp nhất số 240/2026/VBHN-LQ-VPQH: Luật Phòng cháy, chữa cháy và cứu nạn, cứu hộ",
+      "documentNumber": "240/2026/VBHN-LQ-VPQH",
+      "issuingAuthority": "Văn phòng Quốc hội",
+      "issuedAt": "2026-12-23",
+      "consolidatedAt": "2026-12-23",
+      "effectiveFrom": null,
+      "effectiveTo": null,
+      "legalStatus": "REVIEW_REQUIRED",
+      "jurisdiction": "NATIONAL",
+      "category": "fire-safety-emergency",
+      "officialSourceUrl": "https://vanban.chinhphu.vn/?docid=220997&orggroupid=1&pageid=27160",
+      "downloadedAt": "2026-12-31T09:24:39Z",
+      "localFilePath": "backend/dataset/knowledge-base/sources/raw/240-2026-vbhn-lq-vpqh.signed.pdf",
+      "sha256": "291010927ae67a89a0076aeed50700e93291239b7f30d8aef469daf215a14009",
+      "supersedes": [],
+      "amends": [],
+      "amendedBy": [],
+      "consolidatedInstruments": [
+        {
+          "documentNumber": "55/2024/QH15",
+          "role": "BASE",
+          "issuedAt": "2024-11-29",
+          "effectiveFrom": "2025-07-01"
+        },
+        {
+          "documentNumber": "118/2025/QH15",
+          "role": "AMENDING",
+          "issuedAt": "2025-12-10",
+          "effectiveFrom": "2026-07-01"
+        },
+        {
+          "documentNumber": "135/2025/QH15",
+          "role": "AMENDING",
+          "issuedAt": "2025-12-10",
+          "effectiveFrom": "2026-07-01"
+        },
+        {
+          "documentNumber": "42/2026/QH16",
+          "role": "AMENDING_FUTURE_EFFECTIVE",
+          "issuedAt": "2026-11-20",
+          "effectiveFrom": "2027-03-01"
+        }
+      ],
+      "transitionalRules": "CẢNH BÁO HIỆU LỰC HỖN HỢP: 240/2026/VBHN-LQ-VPQH đã hợp nhất cả phần sửa đổi của Luật 42/2026/QH16 (SRC-LAW-PCCC-42-2026), NHƯNG Luật 42/2026/QH16 CHƯA có hiệu lực cho tới 01/03/2027. Bắt buộc tách phân đoạn trước/sau 01/03/2027 trước khi biên soạn hoặc phê duyệt cho cư dân. Đối với hiệu lực tại 31/12/2026, đối chiếu song song SRC-VBHN-VPQH-58-2026.",
+      "files": [
+        {
+          "part": 1,
+          "fileName": "240-2026-vbhn-lq-vpqh.signed.pdf",
+          "localFilePath": "backend/dataset/knowledge-base/sources/raw/240-2026-vbhn-lq-vpqh.signed.pdf",
+          "downloadUrl": "https://datafiles.chinhphu.vn/cpp/files/vbpq/2026/12/240-vbhn-vpqh.signed.pdf",
+          "bytes": 1085934,
+          "sha256": "291010927ae67a89a0076aeed50700e93291239b7f30d8aef469daf215a14009",
+          "pageCount": 41,
+          "pagesWithText": 41,
+          "totalNonWsChars": 76435,
+          "fullInspection": "TEXT_EXTRACTABLE_ALL_PAGES_VERIFIED",
+          "notes": "41/41 trang có text layer tiếng Việt Unicode rõ ràng; chứa cả phần sửa đổi tương lai của Luật 42/2026/QH16 (hiệu lực 01/03/2027)."
+        }
+      ],
+      "alternateRepresentations": [],
+      "applicabilityNotes": "Văn bản hợp nhất Luật PCCC & CNCH mới nhất (23/12/2026). KHÔNG thay thế phương án PCCC cơ sở hay sơ đồ thoát hiểm riêng của tòa nhà. Không được dùng điều khoản do 42/2026/QH16 sửa đổi như luật hiện hành trước 01/03/2027.",
+      "intendedAudience": "RESIDENTS",
+      "intendedScope": "GENERAL_VIETNAM_MIXED_EFFECTIVE_DATES",
+      "rightsAssessment": "STATUTORY_EXEMPT_DIEU_15_LUAT_SHTT — Văn bản hợp nhất Luật do Văn phòng Quốc hội ban hành (không thuộc đối tượng bảo hộ quyền tác giả theo khoản 2 Điều 15 Luật SHTT).",
+      "doNotIndex": true,
+      "reviewStatus": "PENDING_REVIEW",
+      "intakeBatch": "PUBLIC-KB-01"
+    },
+    {
+      "sourceId": "SRC-PCCC-QCVN06-92-2026",
+      "title": "Văn bản hợp nhất số 92/2026/VBHN-TT-BXD: Thông tư ban hành QCVN 06:2022/BXD Quy chuẩn kỹ thuật quốc gia về An toàn cháy cho nhà và công trình",
+      "documentNumber": "92/2026/VBHN-TT-BXD",
+      "issuingAuthority": "Bộ Xây dựng",
+      "issuedAt": "2026-09-28",
+      "consolidatedAt": "2026-09-28",
+      "effectiveFrom": null,
+      "effectiveTo": null,
+      "legalStatus": "REVIEW_REQUIRED",
+      "jurisdiction": "NATIONAL",
+      "category": "fire-safety-emergency",
+      "officialSourceUrl": "https://moc.gov.vn/vn/Pages/chitiettin.aspx?ChuyenmucID=1196&IDNews=97494",
+      "downloadedAt": "2026-12-31T09:24:39Z",
+      "localFilePath": "backend/dataset/knowledge-base/sources/raw/BXD_92-2026-VBHN-TT-BXD_28092026.pdf",
+      "sha256": "254c783b0626140904d4c0737ffe03505d0e0457105f31da9cbc0c10207a1294",
+      "supersedes": [],
+      "amends": [],
+      "amendedBy": [],
+      "consolidatedInstruments": [
+        {
+          "documentNumber": "06/2022/TT-BXD",
+          "role": "BASE",
+          "issuedAt": "2022-11-30",
+          "effectiveFrom": "2023-01-16"
+        },
+        {
+          "documentNumber": "09/2023/TT-BXD",
+          "role": "AMENDING",
+          "issuedAt": "2023-10-16",
+          "effectiveFrom": "2023-12-01"
+        }
+      ],
+      "transitionalRules": "Ngày lập VBHN (28/09/2026) không phải ngày hiệu lực chung. QCVN 06:2022/BXD là quy chuẩn kỹ thuật thiết kế/xây dựng; bắt buộc rà soát chuyên môn PCCC trước khi diễn giải cho cư dân và tuyệt đối không thay thế hồ sơ thiết kế thẩm duyệt hoặc phương án PCCC của tòa nhà.",
+      "files": [
+        {
+          "part": 1,
+          "fileName": "BXD_92-2026-VBHN-TT-BXD_28092026.pdf",
+          "localFilePath": "backend/dataset/knowledge-base/sources/raw/BXD_92-2026-VBHN-TT-BXD_28092026.pdf",
+          "downloadUrl": "https://moc.gov.vn/Images/FileVanBan/BXD_92-2026-VBHN-TT-BXD_28092026%281%29.pdf",
+          "bytes": 3234731,
+          "sha256": "254c783b0626140904d4c0737ffe03505d0e0457105f31da9cbc0c10207a1294",
+          "pageCount": 230,
+          "pagesWithText": 230,
+          "totalNonWsChars": 367539,
+          "fullInspection": "TEXT_EXTRACTABLE_ALL_PAGES_VERIFIED",
+          "notes": "230/230 trang có text layer tiếng Việt Unicode; vượt ngưỡng MAX_PDF_PAGES=100 mặc định của Wave 1 nên cần phân đoạn khi xử lý ở Wave 2."
+        }
+      ],
+      "alternateRepresentations": [],
+      "applicabilityNotes": "Tài liệu tham chiếu kỹ thuật PCCC quốc gia. Cần chuyên gia PCCC/pháp lý rà soát trước khi trả lời cư dân các câu hỏi tuân thủ kỹ thuật.",
+      "intendedAudience": "REFERENCE_ONLY",
+      "intendedScope": "GENERAL_VIETNAM_TECHNICAL",
+      "rightsAssessment": "STATUTORY_EXEMPT_DIEU_15_LUAT_SHTT — Văn bản hợp nhất Thông tư ban hành QCVN do Bộ Xây dựng ban hành (không thuộc đối tượng bảo hộ quyền tác giả theo khoản 2 Điều 15 Luật SHTT).",
+      "doNotIndex": true,
+      "reviewStatus": "PENDING_REVIEW",
+      "intakeBatch": "PUBLIC-KB-01"
+    },
+    {
+      "sourceId": "SRC-PCCC-TECH-GUIDE-MOC",
+      "title": "Tài liệu kỹ thuật Hướng dẫn giải pháp cấp thiết tăng cường về thoát nạn, ngăn chặn cháy lan và trang bị phương tiện PCCC và CNCH đối với nhà ở nhiều tầng, nhiều căn hộ, nhà ở riêng lẻ kết hợp sản xuất, kinh doanh",
+      "documentNumber": "HD-QC06-2024-BXD",
+      "issuingAuthority": "Bộ Xây dựng",
+      "issuedAt": null,
+      "consolidatedAt": null,
+      "effectiveFrom": null,
+      "effectiveTo": null,
+      "legalStatus": "SUPPLEMENTARY_GUIDANCE",
+      "jurisdiction": "NATIONAL",
+      "category": "fire-safety-emergency",
+      "officialSourceUrl": "https://www.moc.gov.vn/vn/tin-tuc/1269/95092/tai-lieu-ky-thuat-huong-dan-giai-phap-cap-thiet-tang-cuong-ve-thoat-nanngan-chan-chay-lan-va-trang-bi-phuong-tien-pccc-va-cnch-doi-voi-nha-o-nhieu--.aspx",
+      "downloadedAt": "2026-12-31T09:24:39Z",
+      "localFilePath": "backend/dataset/knowledge-base/sources/raw/MOC_HD_QC_06_PCCC_CNCH.pdf",
+      "sha256": "0f500658ed4053da52ab2b2a8b0311d23500b564efb698908dd8dc97832ca8a4",
+      "supersedes": [],
+      "amends": [],
+      "amendedBy": [],
+      "transitionalRules": "Tài liệu hướng dẫn kỹ thuật bổ trợ, KHÔNG có giá trị thay thế luật, quy chuẩn kỹ thuật bắt buộc (QCVN 06:2022/BXD) hoặc phương án PCCC đã được phê duyệt của tòa nhà. Trang tin moc.gov.vn trả lỗi SharePoint tạm thời/timeout khi lấy ngày đăng chi tiết; đường dẫn tệp (/2024/) cho thấy tài liệu công bố năm 2024.",
+      "files": [
+        {
+          "part": 1,
+          "fileName": "MOC_HD_QC_06_PCCC_CNCH.pdf",
+          "localFilePath": "backend/dataset/knowledge-base/sources/raw/MOC_HD_QC_06_PCCC_CNCH.pdf",
+          "downloadUrl": "https://www.moc.gov.vn/Images/editor/files/Congvan2020/2024/HD%20QC%2006.pdf",
+          "bytes": 8865953,
+          "sha256": "0f500658ed4053da52ab2b2a8b0311d23500b564efb698908dd8dc97832ca8a4",
+          "pageCount": 35,
+          "pagesWithText": 0,
+          "totalNonWsChars": 0,
+          "fullInspection": "CONFIRMED_SCANNED_IMAGE_PDF_ZERO_TEXT",
+          "notes": "35/35 trang là ảnh scan không có text layer (0 ký tự); chưa thực hiện OCR trong đợt intake này."
+        }
+      ],
+      "alternateRepresentations": [],
+      "applicabilityNotes": "CHỈ LÀ HƯỚNG DẪN KỸ THUẬT BỔ TRỢ (non-binding supplementary guidance) phục vụ nâng cao an toàn thoát nạn và trang bị PCCC cơ bản; tuyệt đối không dùng thay thế quy định bắt buộc hoặc sơ đồ thoát hiểm riêng của tòa nhà.",
+      "intendedAudience": "REFERENCE_ONLY",
+      "intendedScope": "GENERAL_VIETNAM_SUPPLEMENTARY_GUIDANCE",
+      "rightsAssessment": "OFFICIAL_GUIDANCE_RIGHTS_REVIEW_REQUIRED — Tài liệu kỹ thuật công khai do Bộ Xây dựng phát hành (không phải VBQPPL chính thức nên cần rà soát điều khoản trích dẫn/tái phân phối trước khi đưa nội dung vào corpus cư dân).",
+      "doNotIndex": true,
+      "reviewStatus": "PENDING_REVIEW",
+      "intakeBatch": "PUBLIC-KB-01"
+    },
+    {
+      "sourceId": "SRC-PERSONAL-DATA-LAW-91-2025",
+      "title": "Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15",
+      "documentNumber": "91/2025/QH15",
+      "issuingAuthority": "Quốc hội",
+      "issuedAt": "2025-06-26",
+      "consolidatedAt": null,
+      "effectiveFrom": "2026-01-01",
+      "effectiveTo": null,
+      "legalStatus": "IN_FORCE",
+      "jurisdiction": "NATIONAL",
+      "category": "regulations",
+      "officialSourceUrl": "https://vanban.chinhphu.vn/default.aspx?classid=1&docid=214590&pageid=27160&typegroupid=3",
+      "downloadedAt": "2026-12-31T09:24:39Z",
+      "localFilePath": "backend/dataset/knowledge-base/sources/raw/luat-91-2025-qh15.signed.pdf",
+      "sha256": "c3b87f994cedcedb69d38c590dcca2bb7700aab65e518a2a3a5ffbf22048b9ee",
+      "supersedes": [],
+      "amends": [],
+      "amendedBy": [],
+      "transitionalRules": "Đang có hiệu lực từ 01/01/2026. CHỈ sử dụng làm căn cứ quản trị dữ liệu nội bộ (tối thiểu hóa dữ liệu cá nhân, tách biệt dữ liệu cư dân, kiểm soát upload & RAG), KHÔNG đưa vào FAQ cư dân thông thường.",
+      "files": [
+        {
+          "part": 1,
+          "fileName": "luat-91-2025-qh15.signed.pdf",
+          "localFilePath": "backend/dataset/knowledge-base/sources/raw/luat-91-2025-qh15.signed.pdf",
+          "downloadUrl": "https://datafiles.chinhphu.vn/cpp/files/vbpq/2025/7/91qh.signed.pdf",
+          "bytes": 1113153,
+          "sha256": "c3b87f994cedcedb69d38c590dcca2bb7700aab65e518a2a3a5ffbf22048b9ee",
+          "pageCount": 23,
+          "pagesWithText": 0,
+          "totalNonWsChars": 0,
+          "fullInspection": "CONFIRMED_SCANNED_IMAGE_PDF_ZERO_TEXT",
+          "notes": "PDF gốc ký số 23/23 trang không có text layer (0 ký tự); chưa thực hiện OCR trong đợt intake này."
+        }
+      ],
+      "alternateRepresentations": [],
+      "applicabilityNotes": "Áp dụng toàn quốc từ 01/01/2026. Phạm vi sử dụng: INTERNAL_GOVERNANCE (tuân thủ bảo vệ dữ liệu cá nhân của hệ thống & quy trình BQL/ADMIN), KHÔNG dùng cho truy xuất FAQ cư dân thông thường.",
+      "intendedAudience": "INTERNAL_GOVERNANCE",
+      "intendedScope": "INTERNAL_SYSTEM_GOVERNANCE",
+      "rightsAssessment": "STATUTORY_EXEMPT_DIEU_15_LUAT_SHTT — Luật do Quốc hội ban hành (không thuộc đối tượng bảo hộ quyền tác giả theo khoản 2 Điều 15 Luật SHTT).",
+      "doNotIndex": true,
+      "reviewStatus": "PENDING_REVIEW",
+      "intakeBatch": "PUBLIC-KB-01"
     }
   ],
   "amendingLawReferences": [

@@ -128,7 +128,7 @@ for (const s of reg.sources || []) {
 assert(allFieldsOk, 'SR-04: All source records contain the 21 standardized metadata fields');
 assert(allPendingOk, 'SR-05: Every source record stays reviewStatus=PENDING_REVIEW');
 assert(allUrlsGovOk, 'SR-06: Every officialSourceUrl resolves to an official *.gov.vn or *.chinhphu.vn domain');
-assert(allFilesValid, 'SR-07: All 18 local files exist, match exact bytes, magic bytes & SHA-256');
+assert(allFilesValid, `SR-07: All ${verifiedFileCount} local files exist, match exact bytes, magic bytes & SHA-256`);
 assert(noDupHash, 'SR-08: Zero accidental duplicate SHA-256 hashes across stored files');
 assert(consolidatedOk, 'SR-09: Consolidated texts separate consolidatedAt from effectiveFrom=null');
 assert(futureOk, 'SR-10: FUTURE_EFFECTIVE statutes have effectiveFrom > asOfDate');
@@ -163,6 +163,42 @@ assert(
         /^VERIFIED_FROM_PRIMARY_(PDF|DOC|DOCX)$/.test(String(r.verificationStatus || ''))
     ),
   'SR-13: All 7 amendingLawReferences are PENDING_REVIEW, use official *.gov.vn/*.chinhphu.vn URLs, and are verified from primary PDF/DOC/DOCX'
+);
+
+const pubKb01Ids = [
+  'SRC-HOUSING-LAW-132-2025',
+  'SRC-HOUSING-DECREE-54-2026',
+  'SRC-PCCC-LAW-240-2026',
+  'SRC-PCCC-QCVN06-92-2026',
+  'SRC-PCCC-TECH-GUIDE-MOC',
+  'SRC-PERSONAL-DATA-LAW-91-2025',
+  'SRC-VBHN-BXD-21-2026',
+  'SRC-VBHN-BXD-17-2026',
+  'SRC-DECREE-PCCC-105-2025',
+  'SRC-LAW-PCCC-42-2026',
+  'SRC-LAW-HOUSING-56-2026',
+];
+const allPubKb01Guarded = pubKb01Ids.every((id) => {
+  const s = (reg.sources || []).find((x: any) => x.sourceId === id);
+  return Boolean(s && s.doNotIndex === true && s.reviewStatus === 'PENDING_REVIEW');
+});
+const allFutureGuarded = (reg.sources || [])
+  .filter((s: any) => s.legalStatus === 'FUTURE_EFFECTIVE')
+  .every((s: any) => s.doNotIndex === true && s.reviewStatus === 'PENDING_REVIEW');
+const pdpl = (reg.sources || []).find((x: any) => x.sourceId === 'SRC-PERSONAL-DATA-LAW-91-2025');
+const law240 = (reg.sources || []).find((x: any) => x.sourceId === 'SRC-PCCC-LAW-240-2026');
+const hasFutureSegmentNote = Boolean(
+  law240?.consolidatedInstruments?.some(
+    (c: any) => c.documentNumber === '42/2026/QH16' && c.role === 'AMENDING_FUTURE_EFFECTIVE' && c.effectiveFrom === '2027-03-01'
+  )
+);
+assert(
+  allPubKb01Guarded &&
+    allFutureGuarded &&
+    pdpl?.intendedAudience === 'INTERNAL_GOVERNANCE' &&
+    pdpl?.doNotIndex === true &&
+    hasFutureSegmentNote,
+  'SR-14: All PUBLIC-KB-01 & FUTURE_EFFECTIVE sources enforce doNotIndex=true, PENDING_REVIEW, PDPL=INTERNAL_GOVERNANCE, and 240/2026 flags 42/2026 future effective date'
 );
 
 console.log(`\n📊 SOURCE REGISTER VALIDATION: ${passed} ĐẠT | ${failed} THẤT BẠI\n`);
