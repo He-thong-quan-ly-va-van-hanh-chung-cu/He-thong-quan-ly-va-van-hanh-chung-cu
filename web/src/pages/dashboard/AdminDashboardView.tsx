@@ -1,7 +1,7 @@
 // =========================================================================
 // TỔNG QUAN HỆ THỐNG DÀNH CHO QUẢN TRỊ VIÊN (ADMIN SYSTEM OVERVIEW)
 // Tách bạch hoàn toàn với Quản lý & tạo tài khoản nhân sự (/admin/staff)
-// và tách bạch với thẩm quyền phê duyệt tài chính độc lập của BQT.
+// và áp dụng phê duyệt tài chính độc lập Maker-Checker bởi ADMIN.
 // =========================================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -33,8 +33,6 @@ function getRoleBadgeVariant(role: string) {
       return 'info' as const;
     case 'STAFF':
       return 'teal' as const;
-    case 'BQT':
-      return 'violet' as const;
     case 'RESIDENT':
       return 'sky' as const;
     default:
@@ -348,7 +346,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             <div>
               <CardTitle>Tài chính & Ngân sách tòa nhà</CardTitle>
               <p className="text-xs text-slate-500 mt-0.5">
-                Phê duyệt chi vượt ngưỡng do Ban Quản Trị (BQT) thực hiện độc lập
+                Phê duyệt chi vượt ngưỡng do ADMIN độc lập thực hiện (Maker-Checker)
               </p>
             </div>
             <Link to="/reports" className="text-xs font-semibold text-blue-700 hover:underline shrink-0">
@@ -478,7 +476,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               {
                 to: '/admin/settings',
                 label: 'Cấu hình tòa nhà',
-                desc: 'Ngưỡng duyệt BQT & tham số chung',
+                desc: 'Ngưỡng duyệt tài chính ADMIN & tham số chung',
                 highlight: false,
               },
             ].map((item) => (

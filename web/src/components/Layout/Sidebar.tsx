@@ -12,7 +12,6 @@ export interface SidebarProps {
 const ROLE_DOT_CLASS: Record<AppRole, string> = {
   ADMIN: 'bg-blue-400',
   STAFF: 'bg-teal-400',
-  BQT: 'bg-violet-400',
   RESIDENT: 'bg-sky-400',
 };
 
@@ -146,13 +145,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <div className="space-y-0.5">
                   {group.items.map((item) => {
                     const effectiveAccent: FeatureAccent =
-                      userRole === 'BQT'
-                        ? 'violet'
-                        : item.path === '/dashboard' && userRole === 'ADMIN'
-                          ? 'blue'
-                          : item.path === '/dashboard' && userRole === 'STAFF'
-                            ? 'teal'
-                            : item.accent;
+                      item.path === '/dashboard' && userRole === 'ADMIN'
+                        ? 'blue'
+                        : item.path === '/dashboard' && userRole === 'STAFF'
+                          ? 'teal'
+                          : item.accent;
                     const accentStyle = FEATURE_ACCENT_STYLES[effectiveAccent];
 
                     return (

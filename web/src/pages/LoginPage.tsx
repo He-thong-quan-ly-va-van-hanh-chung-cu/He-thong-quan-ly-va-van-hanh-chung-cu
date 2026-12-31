@@ -130,7 +130,6 @@ export const LoginPage: React.FC = () => {
       if (rawSessions.STAFF) normalizedSessions.STAFF = rawSessions.STAFF;
       else if (rawSessions.RECEPTION) normalizedSessions.STAFF = rawSessions.RECEPTION;
       if (rawSessions.RESIDENT) normalizedSessions.RESIDENT = rawSessions.RESIDENT;
-      if (rawSessions.BQT) normalizedSessions.BQT = rawSessions.BQT;
 
       const defaultActor: AppRole = normalizedSessions.STAFF
         ? 'STAFF'

@@ -1,6 +1,6 @@
 import type { PortalMode } from '../portalMode.ts';
 
-export type AppRole = 'ADMIN' | 'STAFF' | 'RESIDENT' | 'BQT';
+export type AppRole = 'ADMIN' | 'STAFF' | 'RESIDENT';
 
 export type StaffDepartment =
   | 'RECEPTION'
@@ -104,8 +104,8 @@ export interface FormattedAxiosError {
   raw: unknown;
 }
 
-export const ALL_ROLES: AppRole[] = ['ADMIN', 'STAFF', 'RESIDENT', 'BQT'];
-export const WEB_PORTAL_ROLES: AppRole[] = ['ADMIN', 'STAFF', 'RESIDENT', 'BQT'];
+export const ALL_ROLES: AppRole[] = ['ADMIN', 'STAFF', 'RESIDENT'];
+export const WEB_PORTAL_ROLES: AppRole[] = ['ADMIN', 'STAFF', 'RESIDENT'];
 export const STAFF_DEPARTMENTS: StaffDepartment[] = [
   'RECEPTION',
   'TECHNICAL',

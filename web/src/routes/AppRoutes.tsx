@@ -141,9 +141,6 @@ const UtilityMetersPage = React.lazy(() =>
 const ReportsCenterPage = React.lazy(() =>
   import('../pages/ReportsCenterPage').then((m) => ({ default: m.ReportsCenterPage }))
 );
-const BqtOversightPage = React.lazy(() =>
-  import('../pages/BqtOversightPage').then((m) => ({ default: m.BqtOversightPage }))
-);
 
 export const AppRoutes: React.FC = () => {
   return (
@@ -168,7 +165,7 @@ export const AppRoutes: React.FC = () => {
           <Route
             element={
               <RequirePermission
-                allowedRoles={['ADMIN', 'STAFF', 'BQT']}
+                allowedRoles={['ADMIN', 'STAFF']}
                 requiredAnyPermissions={['users.view', 'tickets.view_all', 'reports.view']}
               />
             }
@@ -202,7 +199,7 @@ export const AppRoutes: React.FC = () => {
           <Route
             element={
               <RequirePermission
-                allowedRoles={['ADMIN', 'BQT', 'STAFF']}
+                allowedRoles={['ADMIN', 'STAFF']}
                 requiredAnyPermissions={['audit_logs.view']}
               />
             }
@@ -213,7 +210,7 @@ export const AppRoutes: React.FC = () => {
           <Route
             element={
               <RequirePermission
-                allowedRoles={['ADMIN', 'BQT', 'STAFF']}
+                allowedRoles={['ADMIN', 'STAFF']}
                 requiredAnyPermissions={['settings.view', 'settings.manage_settings']}
               />
             }
@@ -236,7 +233,7 @@ export const AppRoutes: React.FC = () => {
           <Route
             element={
               <RequirePermission
-                allowedRoles={['STAFF', 'ADMIN', 'BQT']}
+                allowedRoles={['STAFF', 'ADMIN']}
                 requiredAnyPermissions={['rooms.create', 'rooms.update', 'rooms.archive', 'rooms.restore', 'residents.view']}
               />
             }
@@ -247,7 +244,7 @@ export const AppRoutes: React.FC = () => {
           <Route
             element={
               <RequirePermission
-                allowedRoles={['STAFF', 'ADMIN', 'BQT']}
+                allowedRoles={['STAFF', 'ADMIN']}
                 requiredAnyPermissions={['residents.view', 'rooms.create']}
               />
             }
@@ -258,7 +255,7 @@ export const AppRoutes: React.FC = () => {
           <Route
             element={
               <RequirePermission
-                allowedRoles={['STAFF', 'ADMIN', 'BQT']}
+                allowedRoles={['STAFF', 'ADMIN']}
                 requiredAnyPermissions={['households.view', 'households.create', 'households.approve']}
               />
             }
@@ -269,7 +266,7 @@ export const AppRoutes: React.FC = () => {
           <Route
             element={
               <RequirePermission
-                allowedRoles={['STAFF', 'ADMIN', 'BQT']}
+                allowedRoles={['STAFF', 'ADMIN']}
                 requiredAnyPermissions={['vehicles.view', 'vehicles.create', 'vehicles.approve', 'vehicles.revoke']}
               />
             }
@@ -280,7 +277,7 @@ export const AppRoutes: React.FC = () => {
           <Route
             element={
               <RequirePermission
-                allowedRoles={['STAFF', 'ADMIN', 'BQT']}
+                allowedRoles={['STAFF', 'ADMIN']}
                 requiredAnyPermissions={['documents.view', 'documents.manage', 'documents.publish']}
               />
             }
@@ -292,7 +289,7 @@ export const AppRoutes: React.FC = () => {
           <Route
             element={
               <RequirePermission
-                allowedRoles={['ADMIN', 'STAFF', 'BQT']}
+                allowedRoles={['ADMIN', 'STAFF']}
                 requiredAnyPermissions={['assets.view', 'assets.create', 'assets.update']}
               />
             }
@@ -302,7 +299,7 @@ export const AppRoutes: React.FC = () => {
           <Route
             element={
               <RequirePermission
-                allowedRoles={['ADMIN', 'STAFF', 'BQT']}
+                allowedRoles={['ADMIN', 'STAFF']}
                 requiredAnyPermissions={['maintenance.view', 'maintenance.manage', 'maintenance.execute']}
               />
             }
@@ -312,7 +309,7 @@ export const AppRoutes: React.FC = () => {
           <Route
             element={
               <RequirePermission
-                allowedRoles={['ADMIN', 'STAFF', 'BQT']}
+                allowedRoles={['ADMIN', 'STAFF']}
                 requiredAnyPermissions={['inventory.view', 'inventory.manage', 'inventory.receipt', 'inventory.issue']}
               />
             }
@@ -322,7 +319,7 @@ export const AppRoutes: React.FC = () => {
           <Route
             element={
               <RequirePermission
-                allowedRoles={['ADMIN', 'STAFF', 'BQT']}
+                allowedRoles={['ADMIN', 'STAFF']}
                 requiredAnyPermissions={['vendors.view', 'vendors.manage']}
               />
             }
@@ -332,7 +329,7 @@ export const AppRoutes: React.FC = () => {
           <Route
             element={
               <RequirePermission
-                allowedRoles={['ADMIN', 'STAFF', 'BQT']}
+                allowedRoles={['ADMIN', 'STAFF']}
                 requiredAnyPermissions={['contracts.view', 'contracts.create', 'contracts.approve']}
               />
             }
@@ -344,7 +341,7 @@ export const AppRoutes: React.FC = () => {
           <Route
             element={
               <RequirePermission
-                allowedRoles={['ADMIN', 'STAFF', 'BQT']}
+                allowedRoles={['ADMIN', 'STAFF']}
                 requiredAnyPermissions={['shifts.view', 'shifts.manage', 'shifts.assign']}
               />
             }
@@ -354,7 +351,7 @@ export const AppRoutes: React.FC = () => {
           <Route
             element={
               <RequirePermission
-                allowedRoles={['ADMIN', 'STAFF', 'BQT']}
+                allowedRoles={['ADMIN', 'STAFF']}
                 requiredAnyPermissions={['checklists.view', 'checklists.manage_templates', 'checklists.execute']}
               />
             }
@@ -364,7 +361,7 @@ export const AppRoutes: React.FC = () => {
           <Route
             element={
               <RequirePermission
-                allowedRoles={['ADMIN', 'STAFF', 'BQT']}
+                allowedRoles={['ADMIN', 'STAFF']}
                 requiredAnyPermissions={['visitors.view', 'visitors.register', 'visitors.check_in']}
               />
             }
@@ -374,7 +371,7 @@ export const AppRoutes: React.FC = () => {
           <Route
             element={
               <RequirePermission
-                allowedRoles={['ADMIN', 'STAFF', 'BQT']}
+                allowedRoles={['ADMIN', 'STAFF']}
                 requiredAnyPermissions={['security_logs.view', 'security_logs.create']}
               />
             }
@@ -386,7 +383,7 @@ export const AppRoutes: React.FC = () => {
           <Route
             element={
               <RequirePermission
-                allowedRoles={['ADMIN', 'STAFF', 'BQT']}
+                allowedRoles={['ADMIN', 'STAFF']}
                 requiredAnyPermissions={['emergency.view']}
               />
             }
@@ -397,18 +394,7 @@ export const AppRoutes: React.FC = () => {
           <Route
             element={
               <RequirePermission
-                allowedRoles={['BQT']}
-                requiredAnyPermissions={['finance.approve', 'reports.view']}
-              />
-            }
-          >
-            <Route path="/bqt" element={<BqtOversightPage />} />
-          </Route>
-
-          <Route
-            element={
-              <RequirePermission
-                allowedRoles={['ADMIN', 'BQT', 'STAFF']}
+                allowedRoles={['ADMIN', 'STAFF']}
                 requiredAnyPermissions={['reports.view']}
               />
             }
@@ -419,7 +405,7 @@ export const AppRoutes: React.FC = () => {
           <Route
             element={
               <RequirePermission
-                allowedRoles={['STAFF', 'ADMIN', 'BQT']}
+                allowedRoles={['STAFF', 'ADMIN']}
                 requiredAnyPermissions={['tickets.view_all', 'tickets.assign', 'quotes.create', 'quotes.view']}
               />
             }
@@ -431,7 +417,7 @@ export const AppRoutes: React.FC = () => {
           <Route
             element={
               <RequirePermission
-                allowedRoles={['STAFF', 'ADMIN', 'BQT']}
+                allowedRoles={['STAFF', 'ADMIN']}
                 requiredAnyPermissions={['invoices.view_all', 'invoices.create', 'invoices.reconcile']}
               />
             }
@@ -443,7 +429,7 @@ export const AppRoutes: React.FC = () => {
           <Route
             element={
               <RequirePermission
-                allowedRoles={['STAFF', 'ADMIN', 'BQT']}
+                allowedRoles={['STAFF', 'ADMIN']}
                 requiredAnyPermissions={['invoices.view_all', 'finance.approve']}
               />
             }
@@ -454,7 +440,7 @@ export const AppRoutes: React.FC = () => {
           <Route
             element={
               <RequirePermission
-                allowedRoles={['STAFF', 'ADMIN', 'BQT']}
+                allowedRoles={['STAFF', 'ADMIN']}
                 requiredAnyPermissions={['tariffs.view', 'tariffs.create', 'tariffs.approve']}
               />
             }
@@ -465,7 +451,7 @@ export const AppRoutes: React.FC = () => {
           <Route
             element={
               <RequirePermission
-                allowedRoles={['STAFF', 'ADMIN', 'BQT']}
+                allowedRoles={['STAFF', 'ADMIN']}
                 requiredAnyPermissions={['invoices.view_all']}
               />
             }
@@ -476,7 +462,7 @@ export const AppRoutes: React.FC = () => {
           <Route
             element={
               <RequirePermission
-                allowedRoles={['STAFF', 'ADMIN', 'BQT']}
+                allowedRoles={['STAFF', 'ADMIN']}
                 requiredAnyPermissions={['expenses.view', 'expenses.create', 'expenses.approve']}
               />
             }
@@ -487,7 +473,7 @@ export const AppRoutes: React.FC = () => {
           <Route
             element={
               <RequirePermission
-                allowedRoles={['STAFF', 'ADMIN', 'BQT']}
+                allowedRoles={['STAFF', 'ADMIN']}
                 requiredAnyPermissions={['budgets.view', 'budgets.manage', 'budgets.approve']}
               />
             }
@@ -498,7 +484,7 @@ export const AppRoutes: React.FC = () => {
           <Route
             element={
               <RequirePermission
-                allowedRoles={['STAFF', 'ADMIN', 'BQT']}
+                allowedRoles={['STAFF', 'ADMIN']}
                 requiredAnyPermissions={['accounting_periods.view', 'accounting_periods.manage', 'accounting_periods.reopen']}
               />
             }
@@ -509,7 +495,7 @@ export const AppRoutes: React.FC = () => {
           <Route
             element={
               <RequirePermission
-                allowedRoles={['STAFF', 'ADMIN', 'BQT']}
+                allowedRoles={['STAFF', 'ADMIN']}
                 requiredAnyPermissions={['meters.view', 'meters.read', 'meters.approve']}
               />
             }
@@ -520,7 +506,7 @@ export const AppRoutes: React.FC = () => {
           <Route
             element={
               <RequirePermission
-                allowedRoles={['STAFF', 'ADMIN', 'BQT']}
+                allowedRoles={['STAFF', 'ADMIN']}
                 requiredAnyPermissions={['feedback.view', 'feedback.reply']}
               />
             }

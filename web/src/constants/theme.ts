@@ -11,7 +11,7 @@ export type FeatureAccent =
   | 'violet'
   | 'slate';
 
-export type ThemeActorRole = 'ADMIN' | 'STAFF' | 'BQT' | 'RESIDENT';
+export type ThemeActorRole = 'ADMIN' | 'STAFF' | 'RESIDENT';
 
 export interface ActorThemeConfig {
   role: ThemeActorRole;
@@ -72,25 +72,6 @@ export const ACTOR_THEMES: Record<ThemeActorRole, ActorThemeConfig> = {
     loginButtonClass: 'bg-teal-600 hover:bg-teal-700 disabled:bg-teal-400',
     loginInputFocusClass: 'focus:ring-teal-500',
   },
-  BQT: {
-    role: 'BQT',
-    accent: 'violet',
-    portalTitle: 'BAN QUẢN TRỊ',
-    portalSubtitle: 'Cổng giám sát',
-    shortCode: 'BQ',
-    topBarClass: 'bg-violet-600',
-    layoutBgClass: 'bg-slate-50',
-    headerSurfaceTint: 'bg-white',
-    sidebarTopAccent: 'bg-violet-500',
-    sidebarHeaderBg: 'bg-slate-900/90 border-slate-800',
-    sidebarBadgeBg: 'bg-violet-600 shadow-violet-950/40',
-    sidebarSubtitleColor: 'text-violet-300',
-    rolePillClass: 'bg-violet-500/15 text-violet-200 border-violet-400/30',
-    loginCardTopBorder: 'border-t-2 border-t-violet-600',
-    loginSoftBannerClass: 'bg-violet-50 border-violet-200 text-violet-900',
-    loginButtonClass: 'bg-violet-600 hover:bg-violet-700 disabled:bg-violet-400',
-    loginInputFocusClass: 'focus:ring-violet-500',
-  },
   RESIDENT: {
     role: 'RESIDENT',
     accent: 'sky',
@@ -150,7 +131,7 @@ export function getActorTheme(role?: string | null, department?: string | null):
       rolePillClass: 'bg-emerald-500/15 text-emerald-200 border-emerald-400/30',
     };
   }
-  if (role === 'ADMIN' || role === 'STAFF' || role === 'BQT' || role === 'RESIDENT') {
+  if (role === 'ADMIN' || role === 'STAFF' || role === 'RESIDENT') {
     return ACTOR_THEMES[role];
   }
   return DEFAULT_ACTOR_THEME;

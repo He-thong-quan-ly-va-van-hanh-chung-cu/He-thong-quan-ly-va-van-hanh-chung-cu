@@ -30,7 +30,6 @@
   --color-warning: #d97706;
   --color-danger: #e11d48;
   --color-info: #2563eb;
-  --color-bqt: #7c3aed;
 
   /* Default Role Accent Tokens */
   --actor-accent: #0d9488;
@@ -66,13 +65,6 @@
   --actor-accent-strong: #0369a1;
   --actor-accent-soft: #f0f9ff;
   --actor-focus-ring: rgb(2 132 199 / 0.22);
-}
-
-[data-actor-theme='bqt'] {
-  --actor-accent: #7c3aed;
-  --actor-accent-strong: #6d28d9;
-  --actor-accent-soft: #f5f3ff;
-  --actor-focus-ring: rgb(124 58 237 / 0.24);
 }
 
 *, *::before, *::after {

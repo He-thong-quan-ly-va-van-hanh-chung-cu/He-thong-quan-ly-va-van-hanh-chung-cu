@@ -31,13 +31,8 @@ type ReportTab = 'financial' | 'debt-aging' | 'operations' | 'assets' | 'securit
 
 export const ReportsCenterPage: React.FC = () => {
   const { hasPermission, activeRole } = useAuth();
-  const reportAccent = activeRole === 'BQT' ? 'violet' : activeRole === 'ADMIN' ? 'blue' : 'teal';
-  const reportBarColor =
-    activeRole === 'BQT'
-      ? 'bg-violet-600'
-      : activeRole === 'ADMIN'
-        ? 'bg-blue-700'
-        : 'bg-teal-600';
+  const reportAccent = activeRole === 'ADMIN' ? 'blue' : 'teal';
+  const reportBarColor = activeRole === 'ADMIN' ? 'bg-blue-700' : 'bg-teal-600';
   const canFinView = hasPermission('reports.financial.view');
   const canFinExport = hasPermission('reports.financial.export');
   const canOpsView = hasPermission('reports.operations.view');
@@ -244,7 +239,7 @@ export const ReportsCenterPage: React.FC = () => {
                 data={(data.monthlySeries || []).map((m: any) => ({
                   label: `${m.month} (Thu: ${formatResidentMoney(m.netCashCollected)} / Chi: ${formatResidentMoney(m.paidExpense)})`,
                   value: Math.max(0, Number(m.netCashCollected || 0)),
-                  colorClass: activeRole === 'BQT' ? 'bg-violet-600' : 'bg-emerald-600',
+                  colorClass: activeRole === 'ADMIN' ? 'bg-blue-600' : 'bg-emerald-600',
                 }))}
                 formatValue={(v) => formatResidentMoney(v)}
               />

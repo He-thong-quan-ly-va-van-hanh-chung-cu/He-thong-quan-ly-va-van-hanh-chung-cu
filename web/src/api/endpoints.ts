@@ -342,7 +342,7 @@ export const API_ENDPOINTS = {
         .join('/')}`,
   },
 
-  // 7. Trung tâm Báo cáo, Xuất CSV/XLSX & Giám sát BQT (Prompt 9/10)
+  // 7. Trung tâm Báo cáo & Xuất CSV/XLSX
   REPORTS: {
     FINANCIAL: '/api/reports/financial',
     DEBT_AGING: '/api/reports/debt-aging',
@@ -355,12 +355,5 @@ export const API_ENDPOINTS = {
     EXPORT_JOBS: '/api/reports/export/jobs',
     EXPORT_JOB_DETAIL: (jobCode: string) => `/api/reports/export/jobs/${encodeURIComponent(jobCode)}`,
     EXPORT_JOB_DOWNLOAD: (jobCode: string) => `/api/reports/export/jobs/${encodeURIComponent(jobCode)}/download`,
-  },
-  BQT: {
-    DASHBOARD: '/api/bqt/dashboard',
-    APPROVALS_EXPENSES: '/api/bqt/approvals/expenses',
-    APPROVE_EXPENSE: (id: string | number) => `/api/bqt/approvals/expenses/${id}/approve`,
-    REJECT_EXPENSE: (id: string | number) => `/api/bqt/approvals/expenses/${id}/reject`,
-    AUDIT_SUMMARY: '/api/bqt/audit-summary',
   },
 };

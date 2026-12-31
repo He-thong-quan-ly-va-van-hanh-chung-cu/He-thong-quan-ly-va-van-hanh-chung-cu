@@ -63,8 +63,6 @@ export function getRootRedirectPath(
   switch (role) {
     case 'ADMIN':
       return '/dashboard';
-    case 'BQT':
-      return '/dashboard';
     case 'STAFF':
       if (department === 'TECHNICAL') return '/technician/tasks';
       if (department === 'ACCOUNTING') return '/billing';

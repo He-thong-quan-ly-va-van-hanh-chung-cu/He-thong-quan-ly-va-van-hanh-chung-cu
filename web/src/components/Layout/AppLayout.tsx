@@ -77,13 +77,11 @@ export const AppLayout: React.FC = () => {
   const allowedPaths = new Set(allowedMenuItems.map((m) => m.path));
 
   const activeNavClass =
-    activeRole === 'BQT'
-      ? 'text-violet-700 bg-violet-50/80'
-      : activeRole === 'STAFF'
-        ? 'text-teal-700 bg-teal-50/80'
-        : activeRole === 'RESIDENT'
-          ? 'text-sky-700 bg-sky-50/80'
-          : 'text-blue-700 bg-blue-50/80';
+    activeRole === 'STAFF'
+      ? 'text-teal-700 bg-teal-50/80'
+      : activeRole === 'RESIDENT'
+        ? 'text-sky-700 bg-sky-50/80'
+        : 'text-blue-700 bg-blue-50/80';
 
   const mobileNavItems: BottomNavItem[] = (() => {
     if (activeRole === 'RESIDENT') {
@@ -102,14 +100,6 @@ export const AppLayout: React.FC = () => {
         { to: '/reports', label: 'Báo cáo', short: 'Báo cáo', icon: ICONS.chart },
         { to: '/admin/settings', label: 'Cấu hình', short: 'Cấu hình', icon: ICONS.settings },
       ].filter((item) => allowedPaths.has(item.to) || item.to === '/dashboard');
-    }
-    if (activeRole === 'BQT') {
-      return [
-        { to: '/dashboard', label: 'Giám sát BQT', short: 'Giám sát', icon: ICONS.shield },
-        { to: '/finance/budgets', label: 'Ngân sách', short: 'Ngân sách', icon: ICONS.invoice },
-        { to: '/reports', label: 'Báo cáo', short: 'Báo cáo', icon: ICONS.chart },
-        { to: '/notifications', label: 'Thông báo', short: 'Thông báo', icon: ICONS.bell },
-      ].filter((item) => allowedPaths.has(item.to) || item.to === '/dashboard' || item.to === '/notifications');
     }
     if (activeRole === 'STAFF') {
       const dept = activeUser?.department;

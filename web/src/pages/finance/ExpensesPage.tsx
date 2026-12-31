@@ -29,6 +29,7 @@ interface ExpenseVoucher {
   paymentMethod: string;
   status: string;
   createdById: number;
+  submittedById?: number | null;
   rejectionReason: string | null;
   contractId?: number | null;
   contract?: { id: number; contractNumber: string; status: string } | null;
@@ -211,29 +212,49 @@ export const ExpensesPage: React.FC = () => {
                               Trình duyệt
                             </Button>
                           )}
-                          {(v.status === 'PENDING_APPROVAL' || v.status === 'PENDING_BQT_APPROVAL') && canApprove && (
-                            <>
-                              <Button
-                                size="sm"
-                                variant="primary"
-                                disabled={v.createdById === currentUserId || (v.status === 'PENDING_BQT_APPROVAL' && !hasPermission('finance.approve'))}
-                                onClick={() => void act(API_ENDPOINTS.FINANCE.EXPENSE_APPROVE(v.id), 'Đã duyệt phiếu chi.')}
-                              >
-                                {v.createdById === currentUserId
-                                  ? 'Chờ duyệt'
-                                  : v.status === 'PENDING_BQT_APPROVAL' && !hasPermission('finance.approve')
-                                    ? 'Chờ BQT'
-                                    : 'Duyệt'}
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="secondary"
-                                onClick={() => setPromptAction({ kind: 'reject', voucher: v })}
-                              >
-                                Từ chối
-                              </Button>
-                            </>
-                          )}
+                          {(v.status === 'PENDING_APPROVAL' ||
+                            v.status === 'PENDING_ADMIN_APPROVAL' ||
+                            v.status === 'PENDING_BQT_APPROVAL') &&
+                            canApprove && (() => {
+                              const isMaker =
+                                v.createdById === currentUserId ||
+                                (v.submittedById !== null &&
+                                  v.submittedById !== undefined &&
+                                  v.submittedById === currentUserId);
+                              const needsFinanceApprove =
+                                (v.status === 'PENDING_ADMIN_APPROVAL' ||
+                                  v.status === 'PENDING_BQT_APPROVAL') &&
+                                !hasPermission('finance.approve');
+                              return (
+                                <>
+                                  <Button
+                                    size="sm"
+                                    variant="primary"
+                                    disabled={isMaker || needsFinanceApprove}
+                                    onClick={() =>
+                                      void act(
+                                        API_ENDPOINTS.FINANCE.EXPENSE_APPROVE(v.id),
+                                        'Đã duyệt phiếu chi.'
+                                      )
+                                    }
+                                  >
+                                    {isMaker
+                                      ? 'Chờ người khác duyệt'
+                                      : needsFinanceApprove
+                                        ? 'Chờ ADMIN duyệt'
+                                        : 'Duyệt'}
+                                  </Button>
+                                  <Button
+                                    size="sm"
+                                    variant="secondary"
+                                    disabled={isMaker || needsFinanceApprove}
+                                    onClick={() => setPromptAction({ kind: 'reject', voucher: v })}
+                                  >
+                                    Từ chối
+                                  </Button>
+                                </>
+                              );
+                            })()}
                           {v.status === 'APPROVED' && canPay && (
                             <Button
                               size="sm"

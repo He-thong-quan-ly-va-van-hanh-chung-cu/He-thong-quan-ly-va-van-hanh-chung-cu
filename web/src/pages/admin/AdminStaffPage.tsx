@@ -58,7 +58,7 @@ export const AdminStaffPage: React.FC = () => {
   const [busyId, setBusyId] = useState<number | null>(null);
 
   const [showCreate, setShowCreate] = useState(false);
-  const [createRole, setCreateRole] = useState<'STAFF' | 'BQT'>('STAFF');
+  const createRole = 'STAFF' as const;
   const [createDept, setCreateDept] = useState<StaffDepartment>('RECEPTION');
   const [createUsername, setCreateUsername] = useState('');
   const [createFullName, setCreateFullName] = useState('');
@@ -122,7 +122,7 @@ export const AdminStaffPage: React.FC = () => {
         fullName: createFullName.trim(),
         password: createPassword,
         role: createRole,
-        ...(createRole === 'STAFF' ? { department: createDept } : {}),
+        department: createDept,
         ...(createEmail.trim() ? { email: createEmail.trim() } : {}),
         ...(createPhone.trim() ? { phone: createPhone.trim() } : {}),
         ...(createEmpCode.trim() ? { employeeCode: createEmpCode.trim() } : {}),
@@ -248,32 +248,27 @@ export const AdminStaffPage: React.FC = () => {
           <CardContent>
             <form onSubmit={(e) => void handleCreate(e)} className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Vai trò *</label>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Vai trò</label>
+                <input
+                  readOnly
+                  value="Nhân viên Ban quản lý (STAFF)"
+                  className="w-full min-h-[42px] border border-slate-300 bg-slate-50 rounded-lg px-3 text-sm text-slate-700"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Phòng ban *</label>
                 <select
-                  value={createRole}
-                  onChange={(e) => setCreateRole(e.target.value as 'STAFF' | 'BQT')}
+                  value={createDept}
+                  onChange={(e) => setCreateDept(e.target.value as StaffDepartment)}
                   className="w-full min-h-[42px] border border-slate-300 rounded-lg px-3 text-sm"
                 >
-                  <option value="STAFF">Nhân viên Ban quản lý (STAFF)</option>
-                  <option value="BQT">Ban quản trị giám sát (BQT)</option>
+                  {ASSIGNABLE_STAFF_DEPARTMENTS.map((d) => (
+                    <option key={d} value={d}>
+                      {getDepartmentDisplayName(d)} ({d})
+                    </option>
+                  ))}
                 </select>
               </div>
-              {createRole === 'STAFF' && (
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">Phòng ban *</label>
-                  <select
-                    value={createDept}
-                    onChange={(e) => setCreateDept(e.target.value as StaffDepartment)}
-                    className="w-full min-h-[42px] border border-slate-300 rounded-lg px-3 text-sm"
-                  >
-                    {ASSIGNABLE_STAFF_DEPARTMENTS.map((d) => (
-                      <option key={d} value={d}>
-                        {getDepartmentDisplayName(d)} ({d})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
               <div>
                 <label className="block text-xs font-semibold text-slate-600 mb-1">Tên đăng nhập *</label>
                 <input
@@ -413,8 +408,8 @@ export const AdminStaffPage: React.FC = () => {
                         </div>
                       </td>
                       <td className="py-3 px-3">
-                        <Badge variant={r.role === 'ADMIN' ? 'danger' : r.role === 'BQT' ? 'warning' : 'primary'}>
-                          {r.role}
+                        <Badge variant={r.role === 'ADMIN' ? 'danger' : String(r.role) === 'BQT' ? 'neutral' : 'primary'}>
+                          {String(r.role) === 'BQT' ? 'BQT (Đã ngừng)' : r.role}
                         </Badge>
                       </td>
                       <td className="py-3 px-3">
@@ -450,7 +445,7 @@ export const AdminStaffPage: React.FC = () => {
                               Đổi phòng ban
                             </Button>
                           )}
-                          {canManagePerms && r.id !== activeUser?.id && (
+                          {canManagePerms && r.id !== activeUser?.id && String(r.role) !== 'BQT' && (
                             <Link
                               to={`/admin/staff/permissions?userId=${r.id}`}
                               className="inline-flex items-center px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-indigo-200 text-indigo-700 bg-indigo-50 hover:bg-indigo-100"
@@ -458,7 +453,7 @@ export const AdminStaffPage: React.FC = () => {
                               Phân quyền
                             </Link>
                           )}
-                          {canResetPw && r.id !== activeUser?.id && (
+                          {canResetPw && r.id !== activeUser?.id && String(r.role) !== 'BQT' && (
                             <Button
                               variant="secondary"
                               size="sm"
@@ -470,7 +465,7 @@ export const AdminStaffPage: React.FC = () => {
                               Đặt lại MK
                             </Button>
                           )}
-                          {canArchive && r.id !== activeUser?.id && (
+                          {canArchive && r.id !== activeUser?.id && String(r.role) !== 'BQT' && (
                             <Button
                               variant={r.isActive ? 'danger' : 'secondary'}
                               size="sm"
@@ -479,6 +474,9 @@ export const AdminStaffPage: React.FC = () => {
                             >
                               {r.isActive ? 'Khóa' : 'Mở khóa'}
                             </Button>
+                          )}
+                          {String(r.role) === 'BQT' && (
+                            <span className="text-xs text-slate-400 italic">Lưu trữ lịch sử</span>
                           )}
                         </div>
                       </td>

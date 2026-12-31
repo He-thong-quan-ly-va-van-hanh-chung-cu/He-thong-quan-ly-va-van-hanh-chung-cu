@@ -419,7 +419,7 @@ export function setAuthSession(
 /**
  * Kích hoạt chế độ DEMO runtime với các phiên JWT thật từ Backend.
  * Xóa phiên REAL MODE cũ để tránh lẫn lộn trạng thái giữa 2 chế độ.
- * Nếu một vài vai trò chưa có tài khoản DEMO trong DB (ví dụ BQT), vẫn cho phép vào
+ * Nếu một vài vai trò tùy chọn chưa có tài khoản DEMO trong DB, vẫn cho phép vào
  * các vai trò hợp lệ đã có và trả về missingActors để UI hiển thị minh bạch.
  */
 export function activateDemoSessions(

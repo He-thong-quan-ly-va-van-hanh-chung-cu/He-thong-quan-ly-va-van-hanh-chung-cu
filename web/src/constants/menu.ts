@@ -9,12 +9,12 @@ export const ROLE_DISPLAY_NAMES: Record<AppRole, string> = {
   ADMIN: 'Quản trị',
   STAFF: 'Ban quản lý',
   RESIDENT: 'Cư dân',
-  BQT: 'Ban quản trị',
 };
 
 /** Trả về tên vai trò tiếng Việt tương ứng (kèm phòng ban nếu là STAFF) */
 export function getRoleDisplayName(role?: string | null, department?: StaffDepartment | string | null): string {
   if (!role) return 'Chưa xác thực';
+  if (role === 'BQT') return 'BQT (Lịch sử)';
   if (role === 'STAFF' && department) {
     const deptName = getDepartmentDisplayName(department);
     return deptName ? `BQL · ${deptName}` : 'Ban quản lý';
@@ -36,7 +36,7 @@ export const MENU_ITEMS: MenuItem[] = [
   {
     title: 'Bàn làm việc tổng quan',
     path: '/dashboard',
-    roles: ['ADMIN', 'STAFF', 'BQT'],
+    roles: ['ADMIN', 'STAFF'],
     requiredAnyPermissions: ['users.view', 'tickets.view_all', 'reports.view'],
     accent: 'teal',
     group: 'Tổng quan',
@@ -73,7 +73,7 @@ export const MENU_ITEMS: MenuItem[] = [
   {
     title: 'Cấu hình tòa nhà',
     path: '/admin/settings',
-    roles: ['ADMIN', 'BQT', 'STAFF'],
+    roles: ['ADMIN', 'STAFF'],
     requiredAnyPermissions: ['settings.view', 'settings.manage_settings'],
     accent: 'slate',
     group: 'Quản trị hệ thống',
@@ -92,25 +92,16 @@ export const MENU_ITEMS: MenuItem[] = [
   {
     title: 'Trung tâm Khẩn cấp',
     path: '/emergency',
-    roles: ['ADMIN', 'STAFF', 'BQT'],
+    roles: ['ADMIN', 'STAFF'],
     requiredAnyPermissions: ['emergency.view'],
     accent: 'rose',
     group: 'Tổng quan',
     badgeIcon: '',
   },
   {
-    title: 'Giám sát BQT',
-    path: '/bqt',
-    roles: ['BQT'],
-    requiredAnyPermissions: ['finance.approve', 'reports.view'],
-    accent: 'violet',
-    group: 'Tổng quan',
-    badgeIcon: '',
-  },
-  {
     title: 'Trung tâm báo cáo',
     path: '/reports',
-    roles: ['ADMIN', 'BQT', 'STAFF'],
+    roles: ['ADMIN', 'STAFF'],
     requiredAnyPermissions: ['reports.view'],
     accent: 'indigo',
     group: 'Tổng quan',
@@ -119,7 +110,7 @@ export const MENU_ITEMS: MenuItem[] = [
   {
     title: 'Căn hộ',
     path: '/rooms',
-    roles: ['STAFF', 'ADMIN', 'BQT'],
+    roles: ['STAFF', 'ADMIN'],
     requiredAnyPermissions: ['rooms.create', 'rooms.update', 'rooms.archive', 'rooms.restore', 'residents.view'],
     accent: 'blue',
     group: 'Vận hành tòa nhà',
@@ -128,7 +119,7 @@ export const MENU_ITEMS: MenuItem[] = [
   {
     title: 'Cư dân & Căn hộ',
     path: '/residents',
-    roles: ['STAFF', 'ADMIN', 'BQT'],
+    roles: ['STAFF', 'ADMIN'],
     requiredAnyPermissions: ['residents.view', 'rooms.create'],
     accent: 'blue',
     group: 'Vận hành tòa nhà',
@@ -137,7 +128,7 @@ export const MENU_ITEMS: MenuItem[] = [
   {
     title: 'Hộ gia đình',
     path: '/households',
-    roles: ['STAFF', 'ADMIN', 'BQT'],
+    roles: ['STAFF', 'ADMIN'],
     requiredAnyPermissions: ['households.view', 'households.create', 'households.approve'],
     accent: 'blue',
     group: 'Vận hành tòa nhà',
@@ -146,7 +137,7 @@ export const MENU_ITEMS: MenuItem[] = [
   {
     title: 'Phương tiện',
     path: '/vehicles',
-    roles: ['STAFF', 'ADMIN', 'BQT'],
+    roles: ['STAFF', 'ADMIN'],
     requiredAnyPermissions: ['vehicles.view', 'vehicles.create', 'vehicles.approve', 'vehicles.revoke'],
     accent: 'blue',
     group: 'Vận hành tòa nhà',
@@ -155,7 +146,7 @@ export const MENU_ITEMS: MenuItem[] = [
   {
     title: 'Tài liệu tòa nhà',
     path: '/documents',
-    roles: ['STAFF', 'ADMIN', 'BQT'],
+    roles: ['STAFF', 'ADMIN'],
     requiredAnyPermissions: ['documents.view', 'documents.manage', 'documents.publish'],
     accent: 'slate',
     group: 'Vận hành tòa nhà',
@@ -164,7 +155,7 @@ export const MENU_ITEMS: MenuItem[] = [
   {
     title: 'Điều phối sự cố & Báo giá',
     path: '/tickets/dispatch',
-    roles: ['STAFF', 'ADMIN', 'BQT'],
+    roles: ['STAFF', 'ADMIN'],
     requiredAnyPermissions: ['tickets.view_all', 'tickets.assign', 'quotes.create', 'quotes.view'],
     accent: 'orange',
     group: 'Vận hành tòa nhà',
@@ -173,7 +164,7 @@ export const MENU_ITEMS: MenuItem[] = [
   {
     title: 'Phản ánh cư dân',
     path: '/feedback',
-    roles: ['STAFF', 'ADMIN', 'BQT'],
+    roles: ['STAFF', 'ADMIN'],
     requiredAnyPermissions: ['feedback.view', 'feedback.reply'],
     accent: 'violet',
     group: 'Vận hành tòa nhà',
@@ -202,7 +193,7 @@ export const MENU_ITEMS: MenuItem[] = [
   {
     title: 'Tài sản & Thiết bị',
     path: '/assets',
-    roles: ['ADMIN', 'STAFF', 'BQT'],
+    roles: ['ADMIN', 'STAFF'],
     requiredAnyPermissions: ['assets.view', 'assets.create', 'assets.update'],
     accent: 'emerald',
     group: 'Tài sản & Đối tác',
@@ -211,7 +202,7 @@ export const MENU_ITEMS: MenuItem[] = [
   {
     title: 'Bảo trì định kỳ',
     path: '/maintenance',
-    roles: ['ADMIN', 'STAFF', 'BQT'],
+    roles: ['ADMIN', 'STAFF'],
     requiredAnyPermissions: ['maintenance.view', 'maintenance.manage', 'maintenance.execute'],
     accent: 'emerald',
     group: 'Tài sản & Đối tác',
@@ -220,7 +211,7 @@ export const MENU_ITEMS: MenuItem[] = [
   {
     title: 'Kho & Vật tư',
     path: '/inventory',
-    roles: ['ADMIN', 'STAFF', 'BQT'],
+    roles: ['ADMIN', 'STAFF'],
     requiredAnyPermissions: ['inventory.view', 'inventory.manage', 'inventory.receipt', 'inventory.issue'],
     accent: 'amber',
     group: 'Tài sản & Đối tác',
@@ -229,7 +220,7 @@ export const MENU_ITEMS: MenuItem[] = [
   {
     title: 'Nhà cung cấp',
     path: '/vendors',
-    roles: ['ADMIN', 'STAFF', 'BQT'],
+    roles: ['ADMIN', 'STAFF'],
     requiredAnyPermissions: ['vendors.view', 'vendors.manage'],
     accent: 'indigo',
     group: 'Tài sản & Đối tác',
@@ -238,7 +229,7 @@ export const MENU_ITEMS: MenuItem[] = [
   {
     title: 'Hợp đồng dịch vụ',
     path: '/contracts',
-    roles: ['ADMIN', 'STAFF', 'BQT'],
+    roles: ['ADMIN', 'STAFF'],
     requiredAnyPermissions: ['contracts.view', 'contracts.create', 'contracts.approve'],
     accent: 'indigo',
     group: 'Tài sản & Đối tác',
@@ -248,7 +239,7 @@ export const MENU_ITEMS: MenuItem[] = [
   {
     title: 'Lịch trực & Bàn giao',
     path: '/operations/shifts',
-    roles: ['ADMIN', 'STAFF', 'BQT'],
+    roles: ['ADMIN', 'STAFF'],
     requiredAnyPermissions: ['shifts.view', 'shifts.manage', 'shifts.assign'],
     accent: 'indigo',
     group: 'Ca trực & An ninh',
@@ -257,7 +248,7 @@ export const MENU_ITEMS: MenuItem[] = [
   {
     title: 'Checklist vận hành',
     path: '/operations/checklists',
-    roles: ['ADMIN', 'STAFF', 'BQT'],
+    roles: ['ADMIN', 'STAFF'],
     requiredAnyPermissions: ['checklists.view', 'checklists.manage_templates', 'checklists.execute'],
     accent: 'cyan',
     group: 'Ca trực & An ninh',
@@ -266,7 +257,7 @@ export const MENU_ITEMS: MenuItem[] = [
   {
     title: 'Khách ra / vào',
     path: '/security/visitors',
-    roles: ['ADMIN', 'STAFF', 'BQT'],
+    roles: ['ADMIN', 'STAFF'],
     requiredAnyPermissions: ['visitors.view', 'visitors.register', 'visitors.check_in'],
     accent: 'amber',
     group: 'Ca trực & An ninh',
@@ -275,7 +266,7 @@ export const MENU_ITEMS: MenuItem[] = [
   {
     title: 'Tuần tra & An ninh',
     path: '/security/patrols',
-    roles: ['ADMIN', 'STAFF', 'BQT'],
+    roles: ['ADMIN', 'STAFF'],
     requiredAnyPermissions: ['security_logs.view', 'security_logs.create'],
     accent: 'rose',
     group: 'Ca trực & An ninh',
@@ -285,7 +276,7 @@ export const MENU_ITEMS: MenuItem[] = [
   {
     title: 'Tổng quan tài chính',
     path: '/finance',
-    roles: ['STAFF', 'ADMIN', 'BQT'],
+    roles: ['STAFF', 'ADMIN'],
     requiredAnyPermissions: ['invoices.view_all', 'finance.approve'],
     accent: 'emerald',
     group: 'Tài chính & Giao tiếp',
@@ -294,7 +285,7 @@ export const MENU_ITEMS: MenuItem[] = [
   {
     title: 'Biểu phí tòa nhà',
     path: '/finance/tariffs',
-    roles: ['STAFF', 'ADMIN', 'BQT'],
+    roles: ['STAFF', 'ADMIN'],
     requiredAnyPermissions: ['tariffs.view', 'tariffs.create', 'tariffs.approve'],
     accent: 'emerald',
     group: 'Tài chính & Giao tiếp',
@@ -303,7 +294,7 @@ export const MENU_ITEMS: MenuItem[] = [
   {
     title: 'Hóa đơn & Thu phí',
     path: '/billing',
-    roles: ['STAFF', 'ADMIN', 'BQT'],
+    roles: ['STAFF', 'ADMIN'],
     requiredAnyPermissions: ['invoices.view_all', 'invoices.create', 'invoices.reconcile'],
     accent: 'emerald',
     group: 'Tài chính & Giao tiếp',
@@ -312,7 +303,7 @@ export const MENU_ITEMS: MenuItem[] = [
   {
     title: 'Công nợ & Tuổi nợ',
     path: '/finance/debt',
-    roles: ['STAFF', 'ADMIN', 'BQT'],
+    roles: ['STAFF', 'ADMIN'],
     requiredAnyPermissions: ['invoices.view_all'],
     accent: 'rose',
     group: 'Tài chính & Giao tiếp',
@@ -321,7 +312,7 @@ export const MENU_ITEMS: MenuItem[] = [
   {
     title: 'Phiếu chi nội bộ',
     path: '/finance/expenses',
-    roles: ['STAFF', 'ADMIN', 'BQT'],
+    roles: ['STAFF', 'ADMIN'],
     requiredAnyPermissions: ['expenses.view', 'expenses.create', 'expenses.approve'],
     accent: 'amber',
     group: 'Tài chính & Giao tiếp',
@@ -330,7 +321,7 @@ export const MENU_ITEMS: MenuItem[] = [
   {
     title: 'Ngân sách tòa nhà',
     path: '/finance/budgets',
-    roles: ['STAFF', 'ADMIN', 'BQT'],
+    roles: ['STAFF', 'ADMIN'],
     requiredAnyPermissions: ['budgets.view', 'budgets.manage', 'budgets.approve'],
     accent: 'indigo',
     group: 'Tài chính & Giao tiếp',
@@ -339,7 +330,7 @@ export const MENU_ITEMS: MenuItem[] = [
   {
     title: 'Kỳ kế toán',
     path: '/finance/periods',
-    roles: ['STAFF', 'ADMIN', 'BQT'],
+    roles: ['STAFF', 'ADMIN'],
     requiredAnyPermissions: ['accounting_periods.view', 'accounting_periods.manage', 'accounting_periods.reopen'],
     accent: 'slate',
     group: 'Tài chính & Giao tiếp',
@@ -348,7 +339,7 @@ export const MENU_ITEMS: MenuItem[] = [
   {
     title: 'Đồng hồ điện / nước',
     path: '/meters',
-    roles: ['STAFF', 'ADMIN', 'BQT'],
+    roles: ['STAFF', 'ADMIN'],
     requiredAnyPermissions: ['meters.view', 'meters.read', 'meters.approve'],
     accent: 'cyan',
     group: 'Tài chính & Giao tiếp',

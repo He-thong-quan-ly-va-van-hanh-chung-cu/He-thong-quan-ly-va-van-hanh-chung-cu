@@ -24,8 +24,6 @@ function getRoleBadgeVariant(role: string) {
       return 'danger' as const;
     case 'STAFF':
       return 'primary' as const;
-    case 'BQT':
-      return 'warning' as const;
     default:
       return 'neutral' as const;
   }

@@ -89,7 +89,7 @@ export const TicketQuotesHistoryPanel: React.FC<TicketQuotesHistoryPanelProps> =
   const canApproveQuote = isPaidRepair && hasPermission('quotes.approve');
   const canSendQuote = isPaidRepair && hasPermission('quotes.send');
   const canRespondQuote = isResident && isPaidRepair && hasPermission('quotes.respond');
-  const canAddNote = activeRole !== 'BQT' && ticketStatus !== 'CANCELLED';
+  const canAddNote = ticketStatus !== 'CANCELLED';
 
   const [tab, setTab] = useState<'history' | 'quotes'>(
     defaultTab ?? (isPaidRepair && canViewQuotes ? 'quotes' : 'history')

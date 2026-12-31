@@ -41,15 +41,9 @@ const ACTOR_META: Record<
     activeClass: 'bg-sky-600 text-white border-sky-600 shadow-sm',
     dotColor: 'bg-sky-200',
   },
-  BQT: {
-    name: 'Ban quản trị',
-    shortDesc: 'Ban quản trị giám sát',
-    activeClass: 'bg-violet-600 text-white border-violet-600 shadow-sm',
-    dotColor: 'bg-violet-200',
-  },
 };
 
-const DEMO_SWITCHER_ORDER: AppRole[] = ['ADMIN', 'STAFF', 'RESIDENT', 'BQT'];
+const DEMO_SWITCHER_ORDER: AppRole[] = ['ADMIN', 'STAFF', 'RESIDENT'];
 
 function renderActorIcon(role: AppRole) {
   switch (role) {
@@ -72,18 +66,6 @@ function renderActorIcon(role: AppRole) {
             strokeLinejoin="round"
             strokeWidth="2"
             d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4"
-          />
-        </svg>
-      );
-    case 'BQT':
-      return (
-        <svg className="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth="2"
-            d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"
           />
         </svg>
       );
@@ -209,14 +191,13 @@ export const Header: React.FC<HeaderProps> = ({
       activeUser?.department === 'TECHNICAL'
         ? 'bg-emerald-50 text-emerald-600 ring-1 ring-inset ring-emerald-600/15'
         : 'bg-teal-50 text-teal-700 ring-1 ring-inset ring-teal-600/15',
-    BQT: 'bg-violet-50 text-violet-700 ring-1 ring-inset ring-violet-600/20',
     RESIDENT: 'bg-sky-50 text-sky-600 ring-1 ring-inset ring-sky-600/15',
   };
 
   const renderActorNavContent = (navRef?: React.RefObject<HTMLElement>) => (
     <nav
       ref={navRef}
-      aria-label="Chuyển đổi 4 vai trò DEMO"
+      aria-label="Chuyển đổi 3 vai trò DEMO"
       className="flex items-center gap-1.5 overflow-x-auto max-w-full py-0.5"
     >
       {DEMO_SWITCHER_ORDER.map((role) => {
@@ -388,8 +369,6 @@ export const Header: React.FC<HeaderProps> = ({
                 ? 'Không gian tiếp nhận & xử lý bảo trì kỹ thuật'
                 : displayRole === 'ADMIN'
                 ? 'Cổng quản trị nhân sự, phân quyền & cấu hình hệ thống'
-                : displayRole === 'BQT'
-                ? 'Cổng giám sát Ban quản trị'
                 : displayRole === 'STAFF'
                 ? `Trung tâm điều hành · ${getRoleDisplayName('STAFF', activeUser?.department)}`
                 : 'Đăng nhập để làm việc'}

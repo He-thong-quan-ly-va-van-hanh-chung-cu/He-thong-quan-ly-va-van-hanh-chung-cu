@@ -274,7 +274,7 @@ export const AdminSettingsPage: React.FC = () => {
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">Ngưỡng cần BQT duyệt (VNĐ)</label>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Ngưỡng phiếu chi cần ADMIN độc lập duyệt (VNĐ)</label>
               <input
                 type="number"
                 min={0}
@@ -285,7 +285,7 @@ export const AdminSettingsPage: React.FC = () => {
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">Ngưỡng hóa đơn cần BQT (VNĐ)</label>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Ngưỡng hóa đơn cần ADMIN duyệt (VNĐ)</label>
               <input
                 type="number"
                 min={0}
@@ -296,7 +296,7 @@ export const AdminSettingsPage: React.FC = () => {
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">Ngưỡng điều chỉnh HĐ cần BQT (VNĐ)</label>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Ngưỡng điều chỉnh HĐ cần ADMIN duyệt (VNĐ)</label>
               <input
                 type="number"
                 min={0}
@@ -307,7 +307,7 @@ export const AdminSettingsPage: React.FC = () => {
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">Ngưỡng đảo thanh toán cần BQT (VNĐ)</label>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Ngưỡng đảo thanh toán cần ADMIN duyệt (VNĐ)</label>
               <input
                 type="number"
                 min={0}
