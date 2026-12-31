@@ -795,7 +795,6 @@ export async function updateTicketStatusHandler(req: Request, res: Response) {
               ADMIN: '/tickets',
               STAFF: '/tickets',
               RESIDENT: '/resident/tickets',
-              BQT: '/tickets',
             },
           }
         );

@@ -92,6 +92,11 @@ export async function resolveEffectivePermissions(
   }>;
   effectivePermissions: string[];
 }> {
+  // Fail-closed: legacy BQT role is decommissioned (ACTOR-3ACTOR-01) and receives zero effective permissions
+  if (role === Role.BQT) {
+    return { basePermissions: [], overrides: [], effectivePermissions: [] };
+  }
+
   let basePermissions: string[] = [];
 
   if (role === Role.STAFF) {

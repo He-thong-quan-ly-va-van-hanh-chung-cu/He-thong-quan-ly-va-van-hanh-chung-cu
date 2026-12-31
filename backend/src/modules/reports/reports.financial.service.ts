@@ -392,7 +392,7 @@ export async function getFinancialReport(
 
   let paidExpenseTotal = ZERO;
   let committedExpenseTotal = ZERO;
-  let pendingBqtExpenseCount = 0;
+  let pendingAdminExpenseCount = 0;
   let pendingExpenseCount = 0;
   for (const row of expenseByStatus || []) {
     const amt = toDec(row._sum?.amount);
@@ -401,8 +401,11 @@ export async function getFinancialReport(
       committedExpenseTotal = committedExpenseTotal.plus(amt);
     } else if (row.status === ExpenseVoucherStatus.APPROVED) {
       committedExpenseTotal = committedExpenseTotal.plus(amt);
-    } else if (row.status === ExpenseVoucherStatus.PENDING_BQT_APPROVAL) {
-      pendingBqtExpenseCount += row._count?.id || 0;
+    } else if (
+      row.status === ExpenseVoucherStatus.PENDING_ADMIN_APPROVAL ||
+      row.status === ExpenseVoucherStatus.PENDING_BQT_APPROVAL
+    ) {
+      pendingAdminExpenseCount += row._count?.id || 0;
       pendingExpenseCount += row._count?.id || 0;
     } else if (row.status === ExpenseVoucherStatus.PENDING_APPROVAL) {
       pendingExpenseCount += row._count?.id || 0;
@@ -651,7 +654,8 @@ export async function getFinancialReport(
       committedExpenseTotal: fmt(committedExpenseTotal),
       netCashflow: fmt(netCashCollected.minus(paidExpenseTotal)),
       pendingExpenseCount,
-      pendingBqtExpenseCount,
+      pendingAdminExpenseCount,
+      pendingBqtExpenseCount: 0,
     },
     excludedInvoices,
     revenueByFeeType,

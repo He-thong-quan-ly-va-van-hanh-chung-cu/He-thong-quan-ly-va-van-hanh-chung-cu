@@ -85,6 +85,7 @@ router.get('/', requirePermissions('expenses.view'), async (req: Request, res: R
       where,
       include: {
         createdBy: { select: { id: true, fullName: true, username: true } },
+        submittedBy: { select: { id: true, fullName: true, username: true } },
         approvedBy: { select: { id: true, fullName: true, username: true } },
         paidBy: { select: { id: true, fullName: true, username: true } },
         vendor: { select: { id: true, vendorCode: true, legalName: true, status: true } },
@@ -496,13 +497,13 @@ router.post('/:id/submit', requirePermissions('expenses.create'), async (req: Re
     if (!id) return res.status(400).json({ success: false, data: null, message: 'Mã phiếu chi không hợp lệ.' });
 
     const auditCtx = buildAuditContextFromRequest(req);
-    const { row, requiresBqtApproval } = await submitExpenseVoucher(id, req.user!, auditCtx, prisma);
+    const { row, requiresAdminApproval } = await submitExpenseVoucher(id, req.user!, auditCtx, prisma);
 
     return res.json({
       success: true,
       data: row,
-      message: requiresBqtApproval
-        ? 'Phiếu chi vượt ngưỡng, đã chuyển sang trạng thái chờ BQT phê duyệt.'
+      message: requiresAdminApproval
+        ? 'Phiếu chi vượt ngưỡng, đã chuyển sang trạng thái chờ ADMIN độc lập phê duyệt.'
         : 'Đã trình duyệt phiếu chi thành công.',
     });
   } catch (err: any) {

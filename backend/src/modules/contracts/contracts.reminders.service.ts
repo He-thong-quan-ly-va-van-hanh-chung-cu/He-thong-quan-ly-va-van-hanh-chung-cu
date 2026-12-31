@@ -131,7 +131,7 @@ export async function dispatchContractExpiryReminders(
         const notif = await tx.notification.create({
           data: {
             title: `[Nội bộ] Hợp đồng ${live.contractNumber} ${label}`,
-            content: `Hợp đồng "${live.name}" (${live.contractNumber}) với nhà cung cấp ${contract.vendor?.legalName || `#${live.vendorId}`} ${label} (ngày kết thúc: ${live.endDate.toISOString().slice(0, 10)}). Vui lòng bộ phận Kế toán/Vận hành/BQT rà soát gia hạn hoặc nghiệm thu.`,
+            content: `Hợp đồng "${live.name}" (${live.contractNumber}) với nhà cung cấp ${contract.vendor?.legalName || `#${live.vendorId}`} ${label} (ngày kết thúc: ${live.endDate.toISOString().slice(0, 10)}). Vui lòng bộ phận Kế toán/Vận hành/Quản trị viên rà soát gia hạn hoặc nghiệm thu.`,
             targetScope: NotificationTargetScope.MULTI,
             targetRoom: null,
             targetRoomId: null,

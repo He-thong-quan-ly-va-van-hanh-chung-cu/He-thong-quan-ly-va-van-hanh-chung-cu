@@ -109,6 +109,7 @@ export interface DbPrincipalSyncResult {
     | 'USER_NOT_FOUND'
     | 'ACCOUNT_DEACTIVATED'
     | 'ACCOUNT_NOT_APPROVED'
+    | 'ROLE_DECOMMISSIONED'
     | 'TOKEN_REVOKED'
     | 'SESSION_MISSING'
     | 'SESSION_REVOKED'
@@ -157,6 +158,10 @@ export async function syncAuthenticatedPrincipalFromDb(
 
     if (!dbUser) {
       return { ok: false, errorCode: 'USER_NOT_FOUND' };
+    }
+
+    if (dbUser.role === Role.BQT) {
+      return { ok: false, errorCode: 'ROLE_DECOMMISSIONED' };
     }
 
     if (dbUser.isActive === false) {
@@ -307,6 +312,16 @@ function respondAuthError(res: Response, authError?: string): void {
       success: false,
       data: null,
       message: 'Tài khoản đã bị vô hiệu hóa. Vui lòng liên hệ Quản trị viên.',
+    });
+    return;
+  }
+
+  if (authError === 'ROLE_DECOMMISSIONED') {
+    res.status(403).json({
+      success: false,
+      code: 'ROLE_DECOMMISSIONED',
+      data: null,
+      message: 'Vai trò BQT đã ngừng hoạt động theo mô hình 3 actor (ADMIN, STAFF, RESIDENT). Tài khoản chỉ còn lưu trữ lịch sử.',
     });
     return;
   }

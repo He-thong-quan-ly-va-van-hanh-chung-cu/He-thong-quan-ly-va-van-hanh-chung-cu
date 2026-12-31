@@ -180,6 +180,14 @@ router.post(
       if (!targetUser) {
         return res.status(404).json({ success: false, data: null, message: 'Không tìm thấy người dùng.' });
       }
+      if (targetUser.role === Role.BQT) {
+        return res.status(400).json({
+          success: false,
+          code: 'ROLE_DECOMMISSIONED',
+          data: null,
+          message: 'Vai trò BQT đã ngừng hoạt động; không thể cấp hoặc sửa ghi đè quyền cho tài khoản BQT lịch sử.',
+        });
+      }
       if (targetUser.isActive === false) {
         return res.status(400).json({
           success: false,

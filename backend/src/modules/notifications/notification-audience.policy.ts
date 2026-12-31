@@ -62,14 +62,6 @@ export const INTERNAL_CONTRACTS_AUDIENCES: Array<{
     targetUserId: null,
   },
   {
-    audienceKey: 'ROLE:BQT',
-    targetType: NotificationAudienceType.ROLE,
-    targetRole: Role.BQT,
-    targetDepartment: null,
-    targetRoomId: null,
-    targetUserId: null,
-  },
-  {
     audienceKey: 'DEPT:ACCOUNTING',
     targetType: NotificationAudienceType.DEPARTMENT,
     targetRole: null,
@@ -112,7 +104,6 @@ export const ALLOWED_NOTIFICATION_PATH_PREFIXES = [
   '/operations',
   '/security',
   '/reports',
-  '/bqt',
   '/technician',
   '/admin',
   '/resident',

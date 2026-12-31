@@ -140,12 +140,7 @@ export function canUserReadDocument(
     return true;
   }
   if (user.role === Role.BQT) {
-    return (
-      doc.status === DocumentStatus.PUBLISHED &&
-      doc.visibility === DocumentVisibility.RESIDENTS &&
-      Boolean(doc.category) &&
-      doc.category !== DocumentCategory.INTERNAL_SOP
-    );
+    return false;
   }
   if (user.role === Role.STAFF) {
     if (isDocumentAccessibleToResident(doc, now)) {
@@ -170,11 +165,8 @@ export function buildDocumentScopeWhere(user: DocumentScopeActor, now: Date = ne
     return {};
   }
   if (user.role === Role.BQT) {
-    return {
-      status: DocumentStatus.PUBLISHED,
-      visibility: DocumentVisibility.RESIDENTS,
-      category: { not: DocumentCategory.INTERNAL_SOP },
-    };
+    // Fail-closed: legacy BQT role is decommissioned (ACTOR-3ACTOR-01)
+    return { id: -1 };
   }
   if (user.role === Role.STAFF && isMakerStaffDepartment(user.department)) {
     return {

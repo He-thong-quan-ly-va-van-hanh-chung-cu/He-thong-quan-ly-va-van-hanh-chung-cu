@@ -144,7 +144,7 @@ export async function listAdminUsersHandler(req: Request, res: Response) {
       } else if (department) {
         whereCondition.role = Role.STAFF;
       } else if (isActive !== false) {
-        whereCondition.role = { in: [Role.ADMIN, Role.STAFF, Role.BQT] };
+        whereCondition.role = { in: [Role.ADMIN, Role.STAFF] };
       }
       if (department) {
         whereCondition.department = department;

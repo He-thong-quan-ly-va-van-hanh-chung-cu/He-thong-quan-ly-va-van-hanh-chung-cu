@@ -190,6 +190,15 @@ export async function loginHandler(req: Request, res: Response) {
       });
     }
 
+    if (user.role === Role.BQT) {
+      return res.status(403).json({
+        success: false,
+        code: 'ROLE_DECOMMISSIONED',
+        data: null,
+        message: 'Vai trò BQT đã ngừng hoạt động theo mô hình 3 actor (ADMIN, STAFF, RESIDENT). Tài khoản này chỉ còn lưu trữ để tra cứu lịch sử.',
+      });
+    }
+
     if (user.isActive === false) {
       return res.status(403).json({
         success: false,
@@ -478,7 +487,6 @@ const DEMO_ACTOR_SPECS: DemoActorSpec[] = [
   { slotKey: 'ADMIN', role: Role.ADMIN, department: null, preferredUsername: 'ad111' },
   { slotKey: 'RECEPTION', role: Role.STAFF, department: StaffDepartment.RECEPTION, preferredUsername: 'bql111' },
   { slotKey: 'TECHNICAL', role: Role.STAFF, department: StaffDepartment.TECHNICAL, preferredUsername: 'bkt111' },
-  { slotKey: 'BQT', role: Role.BQT, department: null, preferredUsername: 'bqt111', optional: true },
   { slotKey: 'RESIDENT', role: Role.RESIDENT, department: null, preferredUsername: 'cd111' },
 ];
 

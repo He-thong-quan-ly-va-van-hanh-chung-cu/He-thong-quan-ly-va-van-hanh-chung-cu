@@ -435,17 +435,24 @@ export async function assertPeriodsOpen(periods: string[], tx: any): Promise<voi
  */
 export async function assertMakerChecker(options: {
   createdById: number | null | undefined;
+  submittedById?: number | null | undefined;
   approverUser: NonNullable<Express.Request['user']>;
   amount?: Prisma.Decimal;
   thresholdKey?: 'expenseAdminMax' | 'requireBqtAbove' | 'invoiceBqtAbove' | 'adjustmentBqtAbove' | 'reversalBqtAbove';
   entityLabel: string;
   dbClient?: any;
 }): Promise<void> {
-  const { createdById, approverUser, amount, thresholdKey, entityLabel, dbClient } = options;
+  const { createdById, submittedById, approverUser, amount, thresholdKey, entityLabel, dbClient } = options;
 
   if (createdById !== null && createdById !== undefined && createdById === approverUser.id) {
     throw new Error(
       `MAKER_CHECKER_VIOLATION: Người lập ${entityLabel} không được tự phê duyệt chứng từ do chính mình tạo.`
+    );
+  }
+
+  if (submittedById !== null && submittedById !== undefined && submittedById === approverUser.id) {
+    throw new Error(
+      `MAKER_CHECKER_VIOLATION: Người trình duyệt ${entityLabel} không được tự phê duyệt chứng từ do chính mình gửi.`
     );
   }
 
@@ -456,7 +463,7 @@ export async function assertMakerChecker(options: {
     if (limitDec !== null && amount.gt(limitDec)) {
       if (!hasRequestPermission(approverUser, 'finance.approve')) {
         throw new Error(
-          `THRESHOLD_APPROVAL_REQUIRED: Giá trị ${entityLabel} (${amount.toFixed(2)} VND) vượt ngưỡng phê duyệt (${limitDec.toFixed(0)} VND). Bắt buộc người có quyền [finance.approve] phê duyệt.`
+          `THRESHOLD_APPROVAL_REQUIRED: Giá trị ${entityLabel} (${amount.toFixed(2)} VND) vượt ngưỡng phê duyệt (${limitDec.toFixed(0)} VND). Bắt buộc ADMIN độc lập có quyền [finance.approve] phê duyệt.`
         );
       }
     }

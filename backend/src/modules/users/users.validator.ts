@@ -59,7 +59,7 @@ export interface ResidentsQuery {
   search?: string;
 }
 
-const ALLOWED_CREATE_STAFF_ROLES: Role[] = [Role.STAFF, Role.BQT];
+const ALLOWED_CREATE_STAFF_ROLES: Role[] = [Role.STAFF];
 const ASSIGNABLE_DEPARTMENTS: StaffDepartment[] = [
   StaffDepartment.RECEPTION,
   StaffDepartment.TECHNICAL,
@@ -232,10 +232,12 @@ export function validateCreateStaffInput(body: any): ValidationResult<CreateStaf
 
   const base = parseAccountIdentityFields(body, errors);
 
-  // Role - Chỉ cho phép tạo STAFF (gắn phòng ban hợp lệ, cấm UNASSIGNED) hoặc BQT độc lập
+  // Role - Chỉ cho phép tạo STAFF (gắn phòng ban hợp lệ, cấm UNASSIGNED). BQT đã bị decommission (ACTOR-3ACTOR-01).
   const roleStr = body.role ? String(body.role).toUpperCase() : '';
   if (!roleStr) {
     errors.push(`Vai trò (role) là bắt buộc. Chỉ cho phép: ${ALLOWED_CREATE_STAFF_ROLES.join(', ')}.`);
+  } else if (roleStr === Role.BQT) {
+    errors.push('Vai trò BQT đã ngừng hoạt động; không thể tạo tài khoản BQT mới.');
   } else if (!ALLOWED_CREATE_STAFF_ROLES.includes(roleStr as Role)) {
     errors.push(`Vai trò '${body.role}' không được phép tạo qua API này. Chỉ cho phép tạo: ${ALLOWED_CREATE_STAFF_ROLES.join(', ')}.`);
   }
@@ -252,8 +254,6 @@ export function validateCreateStaffInput(body: any): ValidationResult<CreateStaf
     } else {
       department = deptStr as StaffDepartment;
     }
-  } else if (roleStr === Role.BQT && body.department !== undefined && body.department !== null && body.department !== '') {
-    errors.push('Tài khoản BQT là actor độc lập, không thuộc phòng ban nhân viên Ban quản lý.');
   }
 
   const employeeCode =

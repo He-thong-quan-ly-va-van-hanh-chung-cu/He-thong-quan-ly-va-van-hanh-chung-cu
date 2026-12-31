@@ -380,7 +380,7 @@ export async function getRecentActivityWithReadState(
         entityType: 'Feedback',
       });
     }
-  } else if (user.role === Role.ADMIN || user.role === Role.BQT) {
+  } else if (user.role === Role.ADMIN) {
     const [users, tickets, notifications] = await Promise.all([
       user.role === Role.ADMIN
         ? prisma.user.findMany({

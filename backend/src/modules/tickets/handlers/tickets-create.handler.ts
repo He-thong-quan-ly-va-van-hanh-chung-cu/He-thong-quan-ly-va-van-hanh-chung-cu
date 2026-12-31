@@ -377,7 +377,6 @@ export async function createTicketHandler(req: Request, res: Response) {
               targetPathByRole: {
                 ADMIN: '/dashboard',
                 STAFF: '/tickets/dispatch',
-                BQT: '/tickets/dispatch',
               },
             }
           );

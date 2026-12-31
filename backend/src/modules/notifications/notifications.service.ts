@@ -203,14 +203,25 @@ export class NotificationService {
       }
     }
 
+    if (scope === NotificationTargetScope.ROLE && targetRole === Role.BQT) {
+      const error: any = new Error('Không thể tạo thông báo nhắm tới vai trò BQT đã ngừng hoạt động.');
+      error.statusCode = 400;
+      throw error;
+    }
+
     if (scope === NotificationTargetScope.MULTI) {
       if (!audiences || audiences.length === 0) {
         const error: any = new Error('Thông báo MULTI yêu cầu ít nhất một audience hợp lệ.');
         error.statusCode = 400;
         throw error;
       }
-      // Verify referenced rooms/users exist
+      // Verify referenced rooms/users exist and reject legacy BQT role
       for (const a of audiences) {
+        if (a.targetType === NotificationAudienceType.ROLE && a.targetRole === Role.BQT) {
+          const error: any = new Error('Không thể tạo thông báo nhắm tới vai trò BQT đã ngừng hoạt động.');
+          error.statusCode = 400;
+          throw error;
+        }
         if (a.targetType === NotificationAudienceType.ROOM && a.targetRoomId) {
           const room = await prisma.room.findUnique({ where: { id: a.targetRoomId }, select: { id: true } });
           if (!room) {
@@ -317,7 +328,6 @@ export class NotificationService {
 
     const canManage =
       user.role === Role.ADMIN ||
-      user.role === Role.BQT ||
       hasRequestPermission(user, 'notifications.create');
 
     if (view === 'managed' && !canManage) {

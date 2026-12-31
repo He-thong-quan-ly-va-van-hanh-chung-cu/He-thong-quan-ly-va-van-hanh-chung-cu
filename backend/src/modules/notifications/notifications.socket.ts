@@ -743,7 +743,6 @@ export function emitNewNotification(notification: NotificationPayload): void {
       effectiveScope = NotificationTargetScope.MULTI;
       effectiveAudiences = [
         { targetType: NotificationAudienceType.ROLE, targetRole: Role.ADMIN },
-        { targetType: NotificationAudienceType.ROLE, targetRole: Role.BQT },
         { targetType: NotificationAudienceType.DEPARTMENT, targetDepartment: StaffDepartment.ACCOUNTING },
         { targetType: NotificationAudienceType.DEPARTMENT, targetDepartment: StaffDepartment.OPERATIONS },
       ];
@@ -831,7 +830,6 @@ export function emitNewNotification(notification: NotificationPayload): void {
       ADMIN: notification.targetPath || '/notifications',
       STAFF: activityTargetPath,
       RESIDENT: '/resident/notifications',
-      BQT: notification.targetPath || '/notifications',
     },
   });
 }

@@ -291,6 +291,14 @@ export async function updateAdminUserHandler(req: Request, res: Response) {
       message: 'Cập nhật thông tin tài khoản thành công.',
     });
   } catch (error: any) {
+    if (error?.message?.startsWith('LEGACY_ROLE_LOCKED:')) {
+      return res.status(400).json({
+        success: false,
+        code: 'ROLE_DECOMMISSIONED',
+        data: null,
+        message: error.message.replace(/^[A-Z0-9_]+:\s*/, ''),
+      });
+    }
     if (error?.code === 'P2025') {
       return res.status(404).json({
         success: false,
@@ -442,6 +450,17 @@ export async function resetAdminUserPasswordHandler(req: Request, res: Response)
     const auditCtx = buildAuditContextFromRequest(req);
 
     const updated = await prisma.$transaction(async (tx) => {
+      if (typeof (tx as any)?.user?.findUnique === 'function') {
+        const existingTarget = await tx.user.findUnique({
+          where: { id: targetUserId },
+          select: { id: true, role: true },
+        });
+        if (!existingTarget) return null;
+        if (existingTarget.role === Role.BQT) {
+          throw new Error('LEGACY_ROLE_LOCKED: Không thể đặt lại mật khẩu cho tài khoản BQT lịch sử đã ngừng hoạt động.');
+        }
+      }
+
       const user = await tx.user.update({
         where: { id: targetUserId },
         data: {
@@ -484,6 +503,14 @@ export async function resetAdminUserPasswordHandler(req: Request, res: Response)
       return user;
     });
 
+    if (!updated) {
+      return res.status(404).json({
+        success: false,
+        data: null,
+        message: 'Không tìm thấy tài khoản người dùng trên hệ thống.',
+      });
+    }
+
     // DEF-13: Xóa lockout đăng nhập cũ (in-memory & Redis dùng chung) khi Admin reset mật khẩu
     const lockoutClear = await clearUserLoginLockoutsAsync([updated.username, updated.email, updated.phone], updated.id);
     await disconnectUserSockets(targetUserId, 'PASSWORD_RESET_BY_ADMIN');
@@ -506,6 +533,14 @@ export async function resetAdminUserPasswordHandler(req: Request, res: Response)
         : 'Đã đặt lại mật khẩu tạm, xóa khóa đăng nhập và thu hồi toàn bộ phiên cũ của tài khoản.',
     });
   } catch (error: any) {
+    if (error?.message?.startsWith('LEGACY_ROLE_LOCKED:')) {
+      return res.status(400).json({
+        success: false,
+        code: 'ROLE_DECOMMISSIONED',
+        data: null,
+        message: error.message.replace(/^[A-Z0-9_]+:\s*/, ''),
+      });
+    }
     if (error?.code === 'P2025') {
       return res.status(404).json({
         success: false,
@@ -572,6 +607,10 @@ export async function updateAdminUserStatusHandler(req: Request, res: Response) 
         select: { id: true, username: true, role: true, department: true, isActive: true, isApproved: true, roomId: true },
       });
       if (!existing) return null;
+
+      if (existing.role === Role.BQT && targetIsActive) {
+        throw new Error('LEGACY_ROLE_LOCKED: Vai trò BQT đã ngừng hoạt động; không thể kích hoạt lại tài khoản BQT lịch sử.');
+      }
 
       if (existing.role === Role.RESIDENT && existing.roomId) {
         await lockRoomsInOrderTx(tx, [existing.roomId]);
@@ -669,6 +708,14 @@ export async function updateAdminUserStatusHandler(req: Request, res: Response) 
         : 'Vô hiệu hóa tài khoản thành công và đã thu hồi toàn bộ phiên đăng nhập.',
     });
   } catch (error: any) {
+    if (error?.message?.startsWith('LEGACY_ROLE_LOCKED:')) {
+      return res.status(400).json({
+        success: false,
+        code: 'ROLE_DECOMMISSIONED',
+        data: null,
+        message: error.message.replace(/^[A-Z0-9_]+:\s*/, ''),
+      });
+    }
     if (error?.message?.startsWith('LAST_ACTIVE_ADMIN:')) {
       return res.status(400).json({
         success: false,

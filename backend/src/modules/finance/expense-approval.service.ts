@@ -1,14 +1,14 @@
 // =========================================================================
-// DỊCH VỤ PHÊ DUYỆT PHIẾU CHI DÙNG CHUNG (MAKER-CHECKER + BQT THRESHOLD)
+// DỊCH VỤ PHÊ DUYỆT PHIẾU CHI DÙNG CHUNG (MAKER-CHECKER + ADMIN THRESHOLD)
 // THỨ TỰ KHÓA TOÀN CỤC (GLOBAL LOCK ORDERING — CHỐNG DEADLOCK):
 //   Level 1: AccountingPeriod advisory lock (namespace 20260402, sorted asc)
 //   Level 2: BudgetScope advisory lock (namespace 20260401, fiscalYear + normalized category)
 //   Level 3: Row locks (Budget FOR UPDATE / ExpenseVoucher FOR UPDATE)
 //
-//   - Nguồn xử lý duy nhất cho cả /api/finance/expenses/:id/* và /api/bqt/approvals/expenses/:id/*
+//   - Nguồn xử lý duy nhất cho /api/finance/expenses/:id/* (ACTOR-3ACTOR-01)
 //   - Sau khi lấy đủ khóa, bắt buộc đọc lại bản ghi và xác minh scope không đổi
 //   - Ngưỡng lấy hoàn toàn từ BuildingConfig.approvalThresholds phía server (bỏ qua input client)
-//   - Phát thông báo realtime đúng audience sau khi commit
+//   - Phát thông báo realtime tới ROLE:ADMIN sau khi commit
 // =========================================================================
 
 import {
@@ -34,11 +34,13 @@ import {
   sumExpensesByCanonicalCategoryTx,
 } from './budget-scope.util';
 
-export async function resolveServerExpenseBqtThreshold(tx: any): Promise<Prisma.Decimal | null> {
+export async function resolveServerExpenseApprovalThreshold(tx: any): Promise<Prisma.Decimal | null> {
   const cfg = await getOrCreateBuildingConfig(tx);
   const thresholds = (cfg?.approvalThresholds || {}) as Record<string, unknown>;
   return resolveApprovalThreshold(thresholds, 'expenseAdminMax');
 }
+
+export const resolveServerExpenseBqtThreshold = resolveServerExpenseApprovalThreshold;
 
 export async function lockExpenseRow(tx: any, id: number): Promise<void> {
   if (typeof tx.$queryRaw === 'function') {
@@ -109,16 +111,20 @@ export async function submitExpenseVoucher(
       throw new Error(`INVALID_STATE: Chỉ phiếu chi DRAFT mới được trình duyệt (Hiện tại: ${existing.status}).`);
     }
 
-    const serverThreshold = await resolveServerExpenseBqtThreshold(tx);
+    const serverThreshold = await resolveServerExpenseApprovalThreshold(tx);
     const amountDec = new Prisma.Decimal(existing.amount);
-    const requiresBqtApproval = serverThreshold !== null && amountDec.gt(serverThreshold);
-    const nextStatus = requiresBqtApproval
-      ? ExpenseVoucherStatus.PENDING_BQT_APPROVAL
+    const requiresAdminApproval = serverThreshold !== null && amountDec.gt(serverThreshold);
+    const nextStatus = requiresAdminApproval
+      ? ExpenseVoucherStatus.PENDING_ADMIN_APPROVAL
       : ExpenseVoucherStatus.PENDING_APPROVAL;
 
     const row = await tx.expenseVoucher.update({
       where: { id },
-      data: { status: nextStatus },
+      data: {
+        status: nextStatus,
+        submittedById: user.id,
+        submittedAt: new Date(),
+      },
     });
 
     await writeAuditLog(
@@ -127,11 +133,12 @@ export async function submitExpenseVoucher(
         action: 'EXPENSE_VOUCHER_SUBMITTED',
         entityType: 'ExpenseVoucher',
         entityId: id,
-        severity: requiresBqtApproval ? AuditSeverity.WARNING : AuditSeverity.INFO,
+        severity: requiresAdminApproval ? AuditSeverity.WARNING : AuditSeverity.INFO,
         beforeData: { status: existing.status },
         afterData: {
           status: row.status,
-          requiresBqtApproval,
+          requiresAdminApproval,
+          submittedById: user.id,
           amount: amountDec.toFixed(2),
           serverThreshold: serverThreshold ? serverThreshold.toFixed(2) : null,
         },
@@ -139,20 +146,20 @@ export async function submitExpenseVoucher(
       tx
     );
 
-    return { row, requiresBqtApproval, serverThreshold };
+    return { row, requiresAdminApproval, serverThreshold };
   });
 
-  if (outcome.requiresBqtApproval) {
+  if (outcome.requiresAdminApproval) {
     await notifySafe(
       {
-        title: `Phiếu chi vượt ngưỡng chờ BQT duyệt (${outcome.row.voucherNumber})`,
-        content: `Phiếu chi ${outcome.row.voucherNumber} trị giá ${new Prisma.Decimal(outcome.row.amount).toFixed(0)} VND vượt ngưỡng phê duyệt (${outcome.serverThreshold?.toFixed(0)} VND) cần Ban Quản Trị xem xét.`,
+        title: `Phiếu chi vượt ngưỡng chờ ADMIN duyệt (${outcome.row.voucherNumber})`,
+        content: `Phiếu chi ${outcome.row.voucherNumber} trị giá ${new Prisma.Decimal(outcome.row.amount).toFixed(0)} VND vượt ngưỡng phê duyệt (${outcome.serverThreshold?.toFixed(0)} VND) cần Quản trị viên (ADMIN) độc lập xem xét.`,
         targetScope: NotificationTargetScope.ROLE,
-        targetRole: Role.BQT,
+        targetRole: Role.ADMIN,
         priority: NotificationPriority.HIGH,
         entityType: 'ExpenseVoucher',
         entityId: String(outcome.row.id),
-        targetPath: '/bqt',
+        targetPath: '/finance/expenses',
         authorId: user.id,
       },
       prisma
@@ -209,22 +216,25 @@ export async function approveExpenseVoucher(
 
     if (
       existing.status !== ExpenseVoucherStatus.PENDING_APPROVAL &&
+      existing.status !== ExpenseVoucherStatus.PENDING_ADMIN_APPROVAL &&
       existing.status !== ExpenseVoucherStatus.PENDING_BQT_APPROVAL
     ) {
       throw new Error(`INVALID_STATE: Chỉ phiếu chi đang chờ duyệt mới được phê duyệt (Hiện tại: ${existing.status}).`);
     }
 
     if (
-      existing.status === ExpenseVoucherStatus.PENDING_BQT_APPROVAL &&
+      (existing.status === ExpenseVoucherStatus.PENDING_ADMIN_APPROVAL ||
+        existing.status === ExpenseVoucherStatus.PENDING_BQT_APPROVAL) &&
       !hasRequestPermission(user, 'finance.approve')
     ) {
       throw new Error(
-        `THRESHOLD_APPROVAL_REQUIRED: Phiếu chi ${existing.voucherNumber} đang chờ BQT phê duyệt vượt ngưỡng. Bắt buộc người có quyền [finance.approve].`
+        `THRESHOLD_APPROVAL_REQUIRED: Phiếu chi ${existing.voucherNumber} vượt ngưỡng đang chờ ADMIN độc lập phê duyệt. Bắt buộc người có quyền [finance.approve].`
       );
     }
 
     await assertMakerChecker({
       createdById: existing.createdById,
+      submittedById: existing.submittedById ?? null,
       approverUser: user,
       amount: new Prisma.Decimal(existing.amount),
       thresholdKey: 'expenseAdminMax',
@@ -465,21 +475,26 @@ export async function rejectExpenseVoucher(
 
     if (
       existing.status !== ExpenseVoucherStatus.PENDING_APPROVAL &&
+      existing.status !== ExpenseVoucherStatus.PENDING_ADMIN_APPROVAL &&
       existing.status !== ExpenseVoucherStatus.PENDING_BQT_APPROVAL
     ) {
       throw new Error(`INVALID_STATE: Chỉ phiếu chi đang chờ duyệt mới được từ chối (Hiện tại: ${existing.status}).`);
     }
 
-    if (existing.createdById === user.id) {
-      throw new Error('MAKER_CHECKER_VIOLATION: Người lập phiếu chi không được tự từ chối thay người phê duyệt.');
+    if (
+      existing.createdById === user.id ||
+      (existing.submittedById !== null && existing.submittedById !== undefined && existing.submittedById === user.id)
+    ) {
+      throw new Error('MAKER_CHECKER_VIOLATION: Người lập hoặc người trình duyệt phiếu chi không được tự từ chối thay người phê duyệt.');
     }
 
     if (
-      existing.status === ExpenseVoucherStatus.PENDING_BQT_APPROVAL &&
+      (existing.status === ExpenseVoucherStatus.PENDING_ADMIN_APPROVAL ||
+        existing.status === ExpenseVoucherStatus.PENDING_BQT_APPROVAL) &&
       !hasRequestPermission(user, 'finance.approve')
     ) {
       throw new Error(
-        `THRESHOLD_APPROVAL_REQUIRED: Phiếu chi ${existing.voucherNumber} cần người có quyền [finance.approve] xử lý từ chối.`
+        `THRESHOLD_APPROVAL_REQUIRED: Phiếu chi ${existing.voucherNumber} vượt ngưỡng cần ADMIN độc lập có quyền [finance.approve] xử lý từ chối.`
       );
     }
 
@@ -528,6 +543,7 @@ export async function rejectExpenseVoucher(
 const VOIDABLE_EXPENSE_STATUSES = new Set<ExpenseVoucherStatus>([
   ExpenseVoucherStatus.DRAFT,
   ExpenseVoucherStatus.PENDING_APPROVAL,
+  ExpenseVoucherStatus.PENDING_ADMIN_APPROVAL,
   ExpenseVoucherStatus.PENDING_BQT_APPROVAL,
   ExpenseVoucherStatus.APPROVED,
   ExpenseVoucherStatus.REJECTED,
@@ -627,6 +643,7 @@ export async function voidExpenseVoucher(
     const shouldLockBudgetScope =
       initial.status === ExpenseVoucherStatus.APPROVED ||
       initial.status === ExpenseVoucherStatus.PENDING_APPROVAL ||
+      initial.status === ExpenseVoucherStatus.PENDING_ADMIN_APPROVAL ||
       initial.status === ExpenseVoucherStatus.PENDING_BQT_APPROVAL;
     if (shouldLockBudgetScope) {
       await lockBudgetScopeTx(tx, initialFiscalYear, initialNormalizedCategory);
