@@ -44,6 +44,21 @@ describe('Prompt 9/10 — Reports Center, BQT Oversight, Unified Design System &
     assert.ok(expPageSrc.includes('PENDING_ADMIN_APPROVAL'));
   });
 
+  it('P9-WEB-08: AdminSettingsPage threshold labels match runtime precedence (expenseAdminMax primary, requireBqtAbove fallback)', () => {
+    const settingsSrc = fs.readFileSync(path.join(webRoot, 'src/pages/admin/AdminSettingsPage.tsx'), 'utf8');
+    // All 5 backward-compatible JSON keys preserved for load & save
+    for (const key of ['expenseAdminMax', 'requireBqtAbove', 'invoiceBqtAbove', 'adjustmentBqtAbove', 'reversalBqtAbove']) {
+      assert.ok(settingsSrc.includes(`cfg.approvalThresholds?.${key}`), `Missing load for ${key}`);
+      assert.ok(settingsSrc.includes(`${key}: Number(${key})`), `Missing save for ${key}`);
+    }
+    // Primary vs fallback wording
+    assert.ok(settingsSrc.includes('Ngưỡng phiếu chi chính cần ADMIN độc lập duyệt (VNĐ)'), 'expenseAdminMax must be labeled as primary expense threshold');
+    assert.ok(settingsSrc.includes('Ngưỡng chính cho phiếu chi (ExpenseVoucher)'), 'expenseAdminMax must have accurate helper text');
+    assert.ok(settingsSrc.includes('Ngưỡng dự phòng toàn cục (Fallback khi thiếu ngưỡng riêng, VNĐ)'), 'requireBqtAbove must be labeled as global fallback');
+    assert.ok(settingsSrc.includes('không ghi đè ngưỡng phiếu chi chính'), 'requireBqtAbove helper must clarify it does not override expenseAdminMax');
+    assert.ok(settingsSrc.includes('finance.approve'), 'Domain threshold helpers must reference finance.approve');
+  });
+
   it('P9-WEB-03: Unified Design System exports all Prompt 9 components & removes dead code', () => {
     const barrel = fs.readFileSync(path.join(webRoot, 'src/components/common/index.ts'), 'utf8');
     for (const mod of [

@@ -161,7 +161,7 @@ export const AppRoutes: React.FC = () => {
           <Route path="/admin/accounts" element={<Navigate to="/admin/staff" replace />} />
           <Route path="/admin/accounts/*" element={<Navigate to="/admin/staff" replace />} />
 
-          {/* Tổng quan (ADMIN, BQT, STAFF có quyền xem tổng quan) */}
+          {/* Tổng quan (ADMIN, STAFF có quyền xem tổng quan) */}
           <Route
             element={
               <RequirePermission

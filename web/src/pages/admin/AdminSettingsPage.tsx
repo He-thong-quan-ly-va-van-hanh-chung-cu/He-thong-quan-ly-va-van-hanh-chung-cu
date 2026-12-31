@@ -263,8 +263,11 @@ export const AdminSettingsPage: React.FC = () => {
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">Hạn mức duyệt chi Admin (VNĐ)</label>
+              <label htmlFor="threshold-expense-admin-max" className="block text-xs font-semibold text-slate-600 mb-1">
+                Ngưỡng phiếu chi chính cần ADMIN độc lập duyệt (VNĐ)
+              </label>
               <input
+                id="threshold-expense-admin-max"
                 type="number"
                 min={0}
                 disabled={!canEdit}
@@ -272,10 +275,16 @@ export const AdminSettingsPage: React.FC = () => {
                 onChange={(e) => setExpenseAdminMax(e.target.value)}
                 className="w-full min-h-[42px] border border-slate-300 rounded-lg px-3 text-sm disabled:bg-slate-100"
               />
+              <p className="mt-1 text-[11px] text-slate-500">
+                Ngưỡng chính cho phiếu chi (ExpenseVoucher): vượt mức này sẽ chuyển sang PENDING_ADMIN_APPROVAL và yêu cầu quyền finance.approve.
+              </p>
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">Ngưỡng phiếu chi cần ADMIN độc lập duyệt (VNĐ)</label>
+              <label htmlFor="threshold-require-fallback" className="block text-xs font-semibold text-slate-600 mb-1">
+                Ngưỡng dự phòng toàn cục (Fallback khi thiếu ngưỡng riêng, VNĐ)
+              </label>
               <input
+                id="threshold-require-fallback"
                 type="number"
                 min={0}
                 disabled={!canEdit}
@@ -283,10 +292,16 @@ export const AdminSettingsPage: React.FC = () => {
                 onChange={(e) => setRequireBqtAbove(e.target.value)}
                 className="w-full min-h-[42px] border border-slate-300 rounded-lg px-3 text-sm disabled:bg-slate-100"
               />
+              <p className="mt-1 text-[11px] text-slate-500">
+                Chỉ làm ngưỡng dự phòng khi ngưỡng riêng từng loại bị xóa/để trống; không ghi đè ngưỡng phiếu chi chính đang cấu hình.
+              </p>
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">Ngưỡng hóa đơn cần ADMIN duyệt (VNĐ)</label>
+              <label htmlFor="threshold-invoice-approve" className="block text-xs font-semibold text-slate-600 mb-1">
+                Ngưỡng hóa đơn cần quyền finance.approve (VNĐ)
+              </label>
               <input
+                id="threshold-invoice-approve"
                 type="number"
                 min={0}
                 disabled={!canEdit}
@@ -294,10 +309,16 @@ export const AdminSettingsPage: React.FC = () => {
                 onChange={(e) => setInvoiceBqtAbove(e.target.value)}
                 className="w-full min-h-[42px] border border-slate-300 rounded-lg px-3 text-sm disabled:bg-slate-100"
               />
+              <p className="mt-1 text-[11px] text-slate-500">
+                Hóa đơn vượt mức này bắt buộc ADMIN độc lập có quyền finance.approve phê duyệt.
+              </p>
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">Ngưỡng điều chỉnh HĐ cần ADMIN duyệt (VNĐ)</label>
+              <label htmlFor="threshold-adjustment-approve" className="block text-xs font-semibold text-slate-600 mb-1">
+                Ngưỡng điều chỉnh HĐ cần quyền finance.approve (VNĐ)
+              </label>
               <input
+                id="threshold-adjustment-approve"
                 type="number"
                 min={0}
                 disabled={!canEdit}
@@ -305,10 +326,16 @@ export const AdminSettingsPage: React.FC = () => {
                 onChange={(e) => setAdjustmentBqtAbove(e.target.value)}
                 className="w-full min-h-[42px] border border-slate-300 rounded-lg px-3 text-sm disabled:bg-slate-100"
               />
+              <p className="mt-1 text-[11px] text-slate-500">
+                Phiếu điều chỉnh vượt mức này bắt buộc ADMIN độc lập có quyền finance.approve phê duyệt.
+              </p>
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">Ngưỡng đảo thanh toán cần ADMIN duyệt (VNĐ)</label>
+              <label htmlFor="threshold-reversal-approve" className="block text-xs font-semibold text-slate-600 mb-1">
+                Ngưỡng đảo thanh toán cần quyền finance.approve (VNĐ)
+              </label>
               <input
+                id="threshold-reversal-approve"
                 type="number"
                 min={0}
                 disabled={!canEdit}
@@ -316,6 +343,9 @@ export const AdminSettingsPage: React.FC = () => {
                 onChange={(e) => setReversalBqtAbove(e.target.value)}
                 className="w-full min-h-[42px] border border-slate-300 rounded-lg px-3 text-sm disabled:bg-slate-100"
               />
+              <p className="mt-1 text-[11px] text-slate-500">
+                Yêu cầu đảo giao dịch vượt mức này bắt buộc ADMIN độc lập có quyền finance.approve phê duyệt.
+              </p>
             </div>
             <div className="md:col-span-3 pt-2 border-t border-slate-200 grid grid-cols-1 md:grid-cols-2 gap-4">
               <label className="flex items-start gap-2.5 cursor-pointer text-sm">
