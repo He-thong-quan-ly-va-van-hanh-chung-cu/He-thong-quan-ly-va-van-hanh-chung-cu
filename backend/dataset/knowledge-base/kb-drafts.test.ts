@@ -13,6 +13,7 @@ const REGISTER_PATH = path.join(KB_ROOT, 'sources', 'source-register.json');
 const MANIFEST_PATH = path.join(KB_ROOT, 'manifest.json');
 const REPORT_02_PATH = path.join(KB_ROOT, 'PUBLIC_KB_02_CORPUS_REPORT.md');
 const REPORT_02A_PATH = path.join(KB_ROOT, 'PUBLIC_KB_02A_QUALITY_REVIEW.md');
+const REVIEW_PKG_02B_PATH = path.join(KB_ROOT, 'PUBLIC_KB_02B_REVIEW_PACKAGE.md');
 
 interface DraftSpec {
   docId: string;
@@ -370,6 +371,25 @@ export function runKbDraftsValidation(): { passed: number; failed: number } {
   assert(
     kb10Ok,
     'KB-10: 3-actor model verified, FIRE_ALARM disclaimer present, wet-cloth/blocked-escape guardrails & Điều 10 khoản 3 verified'
+  );
+
+  // KB-11: PUBLIC_KB_02B_REVIEW_PACKAGE.md completeness & baseline consistency
+  const pkgText = fs.existsSync(REVIEW_PKG_02B_PATH) ? fs.readFileSync(REVIEW_PKG_02B_PATH, 'utf8') : '';
+  const pkgHasAllDocs = DRAFT_SPECS.every((s) => pkgText.includes(s.docId));
+  const pkgHasWatchDates = pkgText.includes('2027-03-01') && pkgText.includes('2027-07-01');
+  const pkgHasBlankGroups =
+    pkgText.includes('Nhóm 1 — Pháp chế') &&
+    pkgText.includes('Nhóm 2 — Chuyên gia PCCC') &&
+    pkgText.includes('Nhóm 3 — Product Owner') &&
+    pkgText.includes('[ ] APPROVED') &&
+    pkgText.includes('PAGE_NOT_VERIFIED');
+  const appTraceConsistent = Boolean(
+    appDraft &&
+      !appDraft.body.match(/\|\s*Mã nguồn commit `f47e163`\s*\|/)
+  );
+  assert(
+    pkgHasAllDocs && pkgHasWatchDates && pkgHasBlankGroups && appTraceConsistent,
+    'KB-11: PUBLIC_KB_02B_REVIEW_PACKAGE.md covers all 5 docIds, 2027 watchlist, 3 blank sign-off groups, PAGE_NOT_VERIFIED & KB-APP-001 baseline consistency'
   );
 
   console.log(`\n📊 KB DRAFTS VALIDATION: ${passed} ĐẠT | ${failed} THẤT BẠI\n`);

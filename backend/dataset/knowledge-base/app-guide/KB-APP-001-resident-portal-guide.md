@@ -120,7 +120,7 @@ Màn hình **Hỗ trợ sửa chữa & sự cố (`/resident/tickets`)** gồm �
 | Nhóm tri thức | Phạm vi áp dụng trong tài liệu này |
 | :--- | :--- |
 | **1. Quy định pháp luật quốc gia (`TRỰC_TIẾP_PHÁP_LUẬT`)** | Không trích dẫn luật trong tài liệu này — xem `KB-REG-001`, `KB-REG-002`, `KB-REP-001`, `KB-FIRE-001`. |
-| **2. Hướng dẫn sử dụng ứng dụng (`HƯỚNG_DẪN_ỨNG_DỤNG`)** | Toàn bộ chức năng, tuyến đường, giới hạn validation và thông báo đã xác minh trực tiếp từ mã nguồn commit `f47e163`. |
+| **2. Hướng dẫn sử dụng ứng dụng (`HƯỚNG_DẪN_ỨNG_DỤNG`)** | Toàn bộ chức năng, tuyến đường, giới hạn validation và thông báo đã xác minh trực tiếp từ mã nguồn commit `301173a` (`0` diff ứng dụng từ `f47e163`). |
 | **3. Thực hành khuyến nghị (`KHUYẾN_NGHỊ`)** | Nên đính kèm ảnh chụp rõ nét hiện trạng sự cố và mô tả cụ thể vị trí hỏng để rút ngắn thời gian khảo sát. |
 | **4. Chính sách / nội quy riêng tòa nhà (`CHÍNH_SÁCH_TÒA_NHÀ`)** | **Chưa có dữ liệu (`MISSING_BUILDING_SOURCE`):** số tài khoản ngân hàng thu phí thực tế, biểu phí, hotline trực tòa nhà. |
 | **5. Quy trình nội bộ nhân sự (`INTERNAL_SOP` / `STAFF_ONLY`)** | Màn hình quản trị nhân sự, phân quyền, kho, kế toán, kiểm duyệt tri thức AI của `ADMIN`/`STAFF` — không đưa vào tài liệu cư dân. |
@@ -132,8 +132,8 @@ Màn hình **Hỗ trợ sửa chữa & sự cố (`/resident/tickets`)** gồm �
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | S1 (Mục 1) | `HƯỚNG_DẪN_ỨNG_DỤNG` | Mã nguồn commit `301173a` *(0 diff vs `f47e163`; không dùng `SRC-*` pháp luật)* | `web/src/routes/AppRoutes.tsx`, `web/src/constants/menu.ts` | Hiện hành trên phần mềm | Xác nhận 3 actor (`ADMIN`/`STAFF`/`RESIDENT`) |
 | S2 (Mục 2) | `HƯỚNG_DẪN_ỨNG_DỤNG` | Mã nguồn commit `301173a` | `/login`, `/account` (`GET /api/auth/sessions`), `/notifications`, `/resident/notifications`, `ResidentSettingsModal.tsx` | Hiện hành trên phần mềm | Mật khẩu `6–100` ký tự, max `72` byte UTF-8 |
-| S3 (Mục 3) | `HƯỚNG_DẪN_ỨNG_DỤNG` | Mã nguồn commit `f47e163` | `ResidentDashboardPage.tsx`, `ResidentApartmentPage.tsx` | Hiện hành trên phần mềm | Khóa phạm vi theo `roomId` |
-| S4 (Mục 4) | `HƯỚNG_DẪN_ỨNG_DỤNG` | Mã nguồn commit `f47e163` | `ResidentInvoicesPage.tsx`, `ResidentMetersPage.tsx`, `meters.controller.ts` | Hiện hành trên phần mềm | VietQR fail-closed `HTTP 503`; yêu cầu `meters.view` |
-| S5 (Mục 5) | `HƯỚNG_DẪN_ỨNG_DỤNG` | Mã nguồn commit `f47e163` | `ResidentTicketsPage.tsx`, `CreateTicketTab.tsx`, `TicketRatingTab.tsx`, `TicketTimelineTab.tsx`, `TicketQuotesHistoryPanel.tsx` | Hiện hành trên phần mềm | Đã cập nhật luồng `Yêu cầu sửa lại` (`reworkReason` + thông báo bền vững) |
-| S6 (Mục 6) | `HƯỚNG_DẪN_ỨNG_DỤNG` | Mã nguồn commit `f47e163` | `ResidentEmergencyPage.tsx`, `ResidentFeedbackPage.tsx`, `ResidentDocumentsPage.tsx` | Hiện hành trên phần mềm | `FIRE_ALARM` không tự gọi `114`; chặn `INTERNAL_SOP` |
-| S7 (Mục 7) | `HƯỚNG_DẪN_ỨNG_DỤNG` | Mã nguồn commit `f47e163` | Tổng hợp mã lỗi HTTP, giới hạn tính năng & ranh giới 6 nhóm | Hiện hành trên phần mềm | Dữ liệu cá nhân không vào RAG dùng chung |
+| S3 (Mục 3) | `HƯỚNG_DẪN_ỨNG_DỤNG` | Mã nguồn commit `301173a` *(0 diff ứng dụng từ `f47e163`)* | `ResidentDashboardPage.tsx`, `ResidentApartmentPage.tsx` | Hiện hành trên phần mềm | Khóa phạm vi theo `roomId` |
+| S4 (Mục 4) | `HƯỚNG_DẪN_ỨNG_DỤNG` | Mã nguồn commit `301173a` *(0 diff ứng dụng từ `f47e163`)* | `ResidentInvoicesPage.tsx`, `ResidentMetersPage.tsx`, `meters.controller.ts` | Hiện hành trên phần mềm | VietQR fail-closed `HTTP 503`; yêu cầu `meters.view` |
+| S5 (Mục 5) | `HƯỚNG_DẪN_ỨNG_DỤNG` | Mã nguồn commit `301173a` *(0 diff ứng dụng từ `f47e163`)* | `ResidentTicketsPage.tsx`, `CreateTicketTab.tsx`, `TicketRatingTab.tsx`, `TicketTimelineTab.tsx`, `TicketQuotesHistoryPanel.tsx` | Hiện hành trên phần mềm | Đã cập nhật luồng `Yêu cầu sửa lại` (`reworkReason` + thông báo bền vững) |
+| S6 (Mục 6) | `HƯỚNG_DẪN_ỨNG_DỤNG` | Mã nguồn commit `301173a` *(0 diff ứng dụng từ `f47e163`)* | `ResidentEmergencyPage.tsx`, `ResidentFeedbackPage.tsx`, `ResidentDocumentsPage.tsx` | Hiện hành trên phần mềm | `FIRE_ALARM` không tự gọi `114`; chặn `INTERNAL_SOP` |
+| S7 (Mục 7) | `HƯỚNG_DẪN_ỨNG_DỤNG` | Mã nguồn commit `301173a` *(0 diff ứng dụng từ `f47e163`)* | Tổng hợp mã lỗi HTTP, giới hạn tính năng & ranh giới 6 nhóm | Hiện hành trên phần mềm | Dữ liệu cá nhân không vào RAG dùng chung |

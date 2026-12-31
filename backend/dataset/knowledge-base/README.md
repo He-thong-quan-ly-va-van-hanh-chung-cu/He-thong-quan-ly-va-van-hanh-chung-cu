@@ -85,8 +85,8 @@ Toàn bộ 5 bản nháp bên dưới đều giữ **`status: "DRAFT"`**, **`rev
 - [`fire-safety-emergency/KB-FIRE-001-resident-fire-safety-basics.md`](fire-safety-emergency/KB-FIRE-001-resident-fire-safety-basics.md) (`v3`) — Kiến thức PCCC chung (5 tầng; `SRC-PCCC-TECH-GUIDE-MOC` chuyển sang `reviewOnlyReferenceSourceIds`; `Điều 14.10–11`; giới hạn khăn ẩm & lối thoát bị chặn; giữ nguyên **`114`**).
 - [`app-guide/KB-APP-001-resident-portal-guide.md`](app-guide/KB-APP-001-resident-portal-guide.md) (`v3`) — Hướng dẫn sử dụng Resident Web Portal đối chiếu commit `301173a` (`sourceIds: []`, mật khẩu `6–100` ký tự / `72` byte UTF-8, `GET /api/auth/sessions`).
 
-Báo cáo tổng hợp: [PUBLIC_KB_02_CORPUS_REPORT.md](PUBLIC_KB_02_CORPUS_REPORT.md) · [PUBLIC_KB_02A_QUALITY_REVIEW.md](PUBLIC_KB_02A_QUALITY_REVIEW.md).
-Kiểm định tự động cấu trúc/metadata/guardrails (`KB-01..KB-10`, không thay thế thẩm định ngữ nghĩa pháp lý): [kb-drafts.test.ts](kb-drafts.test.ts) (tích hợp trong `npm run test:dataset`).
+Báo cáo tổng hợp & hồ sơ thẩm định: [PUBLIC_KB_02_CORPUS_REPORT.md](PUBLIC_KB_02_CORPUS_REPORT.md) · [PUBLIC_KB_02A_QUALITY_REVIEW.md](PUBLIC_KB_02A_QUALITY_REVIEW.md) · [PUBLIC_KB_02B_REVIEW_PACKAGE.md](PUBLIC_KB_02B_REVIEW_PACKAGE.md).
+Kiểm định tự động cấu trúc/metadata/guardrails (`KB-01..KB-11`, không thay thế thẩm định ngữ nghĩa pháp lý): [kb-drafts.test.ts](kb-drafts.test.ts) (tích hợp trong `npm run test:dataset`).
 
 ---
 
