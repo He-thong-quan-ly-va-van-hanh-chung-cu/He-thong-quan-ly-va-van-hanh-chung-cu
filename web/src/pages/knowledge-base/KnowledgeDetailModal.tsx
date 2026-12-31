@@ -7,6 +7,7 @@ import {
   AI_INDEXING_HONEST_STATUS,
   KM_CATEGORY_LABELS,
   KM_DEPARTMENT_LABELS,
+  KM_INDEXING_META,
   KM_INGESTION_META,
   KM_MIN_TRANSCRIPTION_LENGTH,
   KM_STATUS_META,
@@ -339,12 +340,32 @@ export const KnowledgeDetailModal: React.FC<KnowledgeDetailModalProps> = ({
             )}
 
             {/* Trạng thái AI Indexing trung thực */}
-            <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span>
-                <strong>Trạng thái chỉ mục AI:</strong> {doc.aiIndexing?.label || AI_INDEXING_HONEST_STATUS}
-              </span>
-              <Badge variant="warning">RAG Wave 2 pending</Badge>
-            </div>
+            {(() => {
+              const idxState = doc.aiIndexing?.state || 'NOT_INDEXED';
+              const idxMeta = KM_INDEXING_META[idxState] || KM_INDEXING_META.NOT_INDEXED;
+              return (
+                <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 space-y-1 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span>
+                      <strong>Trạng thái chỉ mục AI:</strong> {doc.aiIndexing?.label || AI_INDEXING_HONEST_STATUS}
+                    </span>
+                    <Badge variant={idxMeta.variant}>{idxMeta.label}</Badge>
+                  </div>
+                  {(typeof doc.aiIndexing?.chunkCount === 'number' && doc.aiIndexing.chunkCount > 0) && (
+                    <div className="text-[11px] text-amber-800">
+                      Số đoạn: <strong>{doc.aiIndexing.chunkCount}</strong>
+                      {doc.aiIndexing.modelName ? ` · Mô hình: ${doc.aiIndexing.modelName}` : ''}
+                      {doc.aiIndexing.indexedAt ? ` · Cập nhật: ${formatDateTime(doc.aiIndexing.indexedAt)}` : ''}
+                    </div>
+                  )}
+                  {doc.aiIndexing?.indexingError && (
+                    <div className="text-[11px] text-rose-700">
+                      Lỗi gần nhất: {doc.aiIndexing.indexingError}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
 
             {doc.status === 'PENDING_REVIEW' && isMaker && uiActions.canReviewInScope && (
               <AlertBanner

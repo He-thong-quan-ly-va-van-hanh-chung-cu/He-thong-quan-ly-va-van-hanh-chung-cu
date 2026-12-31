@@ -25,6 +25,9 @@
     "test:budget-approval": "ts-node --files src/modules/finance/budget-approval.test.ts",
     "test:apartments-lifecycle": "ts-node src/test/suites/apartments-lifecycle.test.ts",
     "test:documents-wave1": "ts-node --files src/modules/documents/documents-wave1.test.ts",
+    "test:rag-wave2": "ts-node --files src/modules/rag/rag-wave2.test.ts",
+    "rag:download-model": "ts-node --files scripts/rag/download-embedding-model.ts",
+    "rag:check-model": "ts-node --files scripts/rag/check-embedding-model.ts",
     "test:assets": "ts-node src/modules/assets/assets.test.ts",
     "test:maintenance": "ts-node --files src/modules/maintenance/maintenance.test.ts",
     "test:inventory": "ts-node --files src/modules/inventory/inventory.test.ts",
@@ -54,9 +57,10 @@
     "test:integration": "ts-node src/test/run-all-integration.ts",
     "test:dataset": "ts-node -T dataset/operational/validation/reference-data.test.ts && ts-node -T dataset/operational/validation/room-user-generator.test.ts && ts-node -T dataset/operational/validation/invoice-payment-generator.test.ts && ts-node -T dataset/operational/validation/ticket-generator.test.ts && ts-node -T dataset/operational/validation/feedback-notification-generator.test.ts && ts-node -T dataset/operational/validation/media-asset-generator.test.ts && ts-node -T dataset/operational/validation/seed-orchestration.test.ts && ts-node -T dataset/operational/validation/validation-suite.test.ts && ts-node -T dataset/operational/validation/operations-generator.test.ts && ts-node -T dataset/operational/validation/reporting-bqt-generator.test.ts && ts-node -T dataset/knowledge-base/sources/source-register.test.ts",
     "validate:dataset": "ts-node dataset/operational/validation/validate.ts --mode=in-memory",
-    "test": "npm run test:tickets && npm run test:feedback && npm run test:invoices && npm run test:auth && npm run test:users && npm run test:rooms && npm run test:notifications && npm run test:notification-audience && npm run test:media && npm run test:rbac && npm run test:emergency && npm run test:finance && npm run test:budget-approval && npm run test:apartments-lifecycle && npm run test:documents-wave1 && npm run test:assets && npm run test:maintenance && npm run test:inventory && npm run test:vendors-contracts && npm run test:shifts && npm run test:checklists && npm run test:visitors && npm run test:security-logs && npm run test:reports && npm run test:exports && npm run test:bqt && npm run test:jobs && npm run test:expired-cleanup && npm run test:error-handler && npm run test:owasp && npm run test:client-ip && npm run test:redis-policy && npm run test:smtp && npm run test:resource-tracker"
+    "test": "npm run test:tickets && npm run test:feedback && npm run test:invoices && npm run test:auth && npm run test:users && npm run test:rooms && npm run test:notifications && npm run test:notification-audience && npm run test:media && npm run test:rbac && npm run test:emergency && npm run test:finance && npm run test:budget-approval && npm run test:apartments-lifecycle && npm run test:documents-wave1 && npm run test:rag-wave2 && npm run test:assets && npm run test:maintenance && npm run test:inventory && npm run test:vendors-contracts && npm run test:shifts && npm run test:checklists && npm run test:visitors && npm run test:security-logs && npm run test:reports && npm run test:exports && npm run test:bqt && npm run test:jobs && npm run test:expired-cleanup && npm run test:error-handler && npm run test:owasp && npm run test:client-ip && npm run test:redis-policy && npm run test:smtp && npm run test:resource-tracker"
   },
   "dependencies": {
+    "@huggingface/transformers": "^4.4.0",
     "@prisma/client": "^5.14.0",
     "bcryptjs": "^2.4.3",
     "cloudinary": "^2.11.0",

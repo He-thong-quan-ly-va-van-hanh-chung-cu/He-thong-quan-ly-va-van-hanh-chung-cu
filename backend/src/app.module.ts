@@ -55,6 +55,9 @@ import securityLogsRoutes from './modules/security-logs/security-logs.controller
 import reportsRoutes from './modules/reports/reports.controller';
 import bqtRoutes from './modules/bqt/bqt.controller';
 
+// 10. Module AI Resident Assistant Retrieval (RAG Wave 2/4 — Retrieval-only)
+import assistantRoutes from './modules/assistant/assistant.controller';
+
 const rootRouter = Router();
 
 // Link toàn bộ API theo đúng quy ước:
@@ -97,5 +100,6 @@ rootRouter.use('/security/visitors', visitorsRoutes);
 rootRouter.use('/security/logs', securityLogsRoutes);
 rootRouter.use('/reports', reportsRoutes);
 rootRouter.use('/bqt', bqtRoutes);
+rootRouter.use('/assistant', assistantRoutes);
 
 export default rootRouter;

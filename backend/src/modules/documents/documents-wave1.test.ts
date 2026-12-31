@@ -413,8 +413,11 @@ async function main() {
     nowRef
   );
   assert(
-    aiIdx.state === 'NOT_IMPLEMENTED' && aiIdx.label === AI_INDEXING_HONEST_LABEL && aiIdx.eligibleForFutureWave2 === true,
-    'KM-AI-1: buildAiIndexingStatus reports honest NOT_IMPLEMENTED state without faking embeddings'
+    aiIdx.state === 'NOT_INDEXED' &&
+      aiIdx.label === AI_INDEXING_HONEST_LABEL &&
+      aiIdx.eligibleForWave2 === true &&
+      aiIdx.eligibleForFutureWave2 === true,
+    'KM-AI-1: buildAiIndexingStatus reports honest NOT_INDEXED state when Wave 2 indexing is off'
   );
 
   // 8. KM-ADMIN-02A Security Hardening: Department Scope & Mandatory Processing

@@ -71,6 +71,8 @@ import {
   isRagIngestionEnabled,
   runDocumentIngestion,
 } from './ingestion/document-ingestion.service';
+import { isRagIndexingEnabled } from '../rag/rag.config';
+import { indexDocument, triggerPostPublishIndexingIfEnabled } from '../rag/indexing.service';
 
 const router = Router();
 router.use(extractUser);
@@ -1370,6 +1372,9 @@ async function handleApproveAndPublishDocument(req: Request, res: Response, rout
       });
     });
 
+    // Non-blocking post-publish indexing hook (no-op when RAG_INDEXING_ENABLED !== 'true')
+    triggerPostPublishIndexingIfEnabled(result.doc.id);
+
     return res.status(200).json({
       success: true,
       data: sanitizeDocumentForViewer(result.doc, currentUser),
@@ -1837,6 +1842,78 @@ router.post('/:id/ingest', requirePermissions('documents.manage'), async (req: R
     }
     console.error('[Documents Error - POST /:id/ingest]:', sanitizeForLog(String(error?.message || error)));
     return res.status(500).json({ success: false, data: null, message: 'Lỗi máy chủ khi trích xuất nội dung tài liệu.' });
+  }
+});
+
+// POST /api/documents/:id/reindex — ADMIN-only manual indexing trigger (feature-flagged: RAG_INDEXING_ENABLED=true; default OFF)
+router.post('/:id/reindex', async (req: Request, res: Response) => {
+  try {
+    const currentUser = req.user;
+    if (!currentUser || currentUser.role !== Role.ADMIN) {
+      return res.status(403).json({
+        success: false,
+        code: 'ADMIN_ONLY_ENDPOINT',
+        data: null,
+        message: 'Chỉ Quản trị viên (ADMIN) mới có quyền lập lại chỉ mục tìm kiếm/vector cho tài liệu.',
+      });
+    }
+
+    if (!isRagIndexingEnabled()) {
+      return res.status(503).json({
+        success: false,
+        code: 'RAG_INDEXING_DISABLED',
+        data: null,
+        message: 'Tính năng lập chỉ mục tài liệu (RAG_INDEXING_ENABLED) đang tạm tắt.',
+      });
+    }
+
+    const id = parsePositiveInt(req.params.id);
+    if (!id) {
+      return res.status(400).json({ success: false, data: null, message: 'ID tài liệu không hợp lệ.' });
+    }
+
+    const force = Boolean(req.body?.force);
+    const result = await indexDocument(id, { force });
+
+    const auditCtx = buildAuditContextFromRequest(req);
+    await writeAuditLog({
+      ...auditCtx,
+      action: 'DOCUMENT_REINDEXED',
+      entityType: 'BuildingDocument',
+      entityId: id,
+      severity: result.status === 'FAILED' ? AuditSeverity.WARNING : AuditSeverity.INFO,
+      afterData: {
+        status: result.status,
+        chunkCount: result.chunkCount,
+        embeddedCount: result.embeddedCount,
+        sourceType: result.sourceType ?? null,
+        modelName: result.modelName ?? null,
+        contentHash: result.contentHash ?? null,
+        force,
+        errorMessage: result.errorMessage ?? null,
+      },
+    });
+
+    return res.status(200).json({
+      success: true,
+      data: result,
+      message:
+        result.status === 'INDEXED'
+          ? 'Đã lập chỉ mục đầy đủ (FTS + Vector) cho tài liệu.'
+          : result.status === 'SKIPPED_UNCHANGED'
+            ? 'Tài liệu đã được lập chỉ mục với cùng nội dung và mô hình, bỏ qua xử lý lại.'
+            : result.status === 'PARTIAL'
+              ? 'Đã lập chỉ mục một phần (FTS sẵn sàng; embedding tạm thời lỗi).'
+              : result.status === 'NOT_ELIGIBLE'
+                ? 'Tài liệu hiện không đủ điều kiện lập chỉ mục cư dân (đã xóa các đoạn cũ nếu có).'
+                : 'Không thể lập chỉ mục tài liệu.',
+    });
+  } catch (error: any) {
+    if (error?.message === 'DOCUMENT_NOT_FOUND') {
+      return res.status(404).json({ success: false, data: null, message: 'Không tìm thấy tài liệu.' });
+    }
+    console.error('[Documents Error - POST /:id/reindex]:', sanitizeForLog(String(error?.message || error)));
+    return res.status(500).json({ success: false, data: null, message: 'Lỗi máy chủ khi lập chỉ mục tài liệu.' });
   }
 });
 

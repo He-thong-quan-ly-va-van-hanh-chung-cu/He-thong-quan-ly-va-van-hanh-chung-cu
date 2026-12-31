@@ -87,6 +87,7 @@ export const API_ENDPOINTS = {
     WITHDRAW: (id: string | number) => `/api/documents/${id}/withdraw`,
     PUBLISH: (id: string | number) => `/api/documents/${id}/publish`,
     ARCHIVE: (id: string | number) => `/api/documents/${id}/archive`,
+    REINDEX: (id: string | number) => `/api/documents/${id}/reindex`,
   },
 
   // 1c. Phân hệ Tài sản, Bảo trì định kỳ, WorkOrder, Kho, Nhà cung cấp & Hợp đồng (Prompt 6/10)

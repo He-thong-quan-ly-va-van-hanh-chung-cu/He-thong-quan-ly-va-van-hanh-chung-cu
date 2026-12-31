@@ -127,8 +127,14 @@ export interface KmDocumentRecord {
   auditHistory?: KmAuditEntry[];
   validationChecklist?: KmValidationChecklist;
   aiIndexing?: {
-    state: 'NOT_IMPLEMENTED';
+    state: 'NOT_INDEXED' | 'PENDING' | 'PROCESSING' | 'INDEXED' | 'PARTIAL' | 'FAILED' | 'NOT_IMPLEMENTED';
     label: string;
+    indexingEnabled?: boolean;
+    chunkCount?: number;
+    indexedAt?: string | null;
+    modelName?: string | null;
+    indexingError?: string | null;
+    eligibleForWave2?: boolean;
     eligibleForFutureWave2: boolean;
   };
 }

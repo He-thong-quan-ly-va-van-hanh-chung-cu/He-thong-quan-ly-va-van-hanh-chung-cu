@@ -222,7 +222,7 @@ async function main() {
     totalFailed += w1Result.failed;
 
     // BƯỚC 2W: ACTOR-3ACTOR-01B (AUD-F01 MIGRATION PROOF, AUD-F02, AUD-F04, AUD-F06)
-    console.log('📦 BƯỚC 2W: Nạp và chạy Suite 23/23 (ACTOR-3ACTOR-01B Acceptance Closure)...');
+    console.log('📦 BƯỚC 2W: Nạp và chạy Suite 23/24 (ACTOR-3ACTOR-01B Acceptance Closure)...');
     const { runActor3Actor01BIntegrationTests } = await import(
       '../modules/finance/actor-3actor-01b.integration.test'
     );
@@ -230,6 +230,16 @@ async function main() {
 
     totalPassed += a3bResult.passed;
     totalFailed += a3bResult.failed;
+
+    // BƯỚC 2X: RAG WAVE 2/4 — PGVECTOR, HNSW, GIN FTS, HYBRID RETRIEVAL & ISOLATION
+    console.log('📦 BƯỚC 2X: Nạp và chạy Suite 24/24 (RAG Wave 2/4 pgvector & Retrieval)...');
+    const { runRagWave2IntegrationTests } = await import(
+      '../modules/rag/rag-wave2.integration.test'
+    );
+    const w2Result = await runRagWave2IntegrationTests(prisma, tracker);
+
+    totalPassed += w2Result.passed;
+    totalFailed += w2Result.failed;
   } catch (testError: any) {
     console.error('❌ Ngoại lệ nghiêm trọng trong quá trình chạy test:', testError);
     totalFailed++;

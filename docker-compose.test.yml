@@ -2,7 +2,7 @@ version: '3.8'
 
 services:
   postgres-test:
-    image: postgres:16-alpine
+    image: pgvector/pgvector:pg16
     environment:
       POSTGRES_USER: test_user
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Vui lòng thiết lập biến môi trường POSTGRES_PASSWORD trước khi khởi chạy test container}

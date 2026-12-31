@@ -223,7 +223,10 @@ describe('KM-ADMIN-01 — AI Knowledge Management Admin Console', () => {
   });
 
   it('KM-08: Console UI displays honest AI indexing banner and wires Maker-Checker + StatCard colorScheme', () => {
-    assert.strictEqual(AI_INDEXING_HONEST_STATUS, 'AI indexing: Not implemented yet (RAG Wave 2 pending)');
+    assert.strictEqual(
+      AI_INDEXING_HONEST_STATUS,
+      'Chưa lập chỉ mục (RAG Wave 2 mặc định TẮT hoặc tài liệu chưa đủ điều kiện)'
+    );
     const pageSrc = fs.readFileSync(
       path.join(__dirname, '../src/pages/knowledge-base/KnowledgeBaseAdminPage.tsx'),
       'utf8'

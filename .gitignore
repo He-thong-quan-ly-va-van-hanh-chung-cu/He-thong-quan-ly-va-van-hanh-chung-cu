@@ -32,3 +32,7 @@ test-results/
 backups/
 *.dump
 *.backup
+
+# Local RAG embedding model cache (downloaded via npm run rag:download-model)
+.rag-model-cache/
+backend/.rag-model-cache/

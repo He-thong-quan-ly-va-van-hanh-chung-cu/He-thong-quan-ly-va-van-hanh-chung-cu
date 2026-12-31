@@ -23,7 +23,13 @@ Target architecture: single medium-scale apartment building (`Node.js 24 LTS`, `
 | `REDIS_URL` | YES (multi-instance) | `rediss://...` with `REDIS_PASSWORD` and `REDIS_FAILURE_POLICY=fail-closed`. Under `fail-closed`, login returns HTTP `503` (zero in-memory fallback) if Redis fails during pre-check, failure recording, or post-login clear; admin password reset returns `lockoutClearStatus: "PENDING_RETRY"` if Redis clear fails. |
 | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | YES (if media used) | Signed uploads only; never expose secret to Web |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | OPTIONAL | Status `CONFIGURED` / `BLOCKED` until live credentials are provisioned |
-| `RAG_INGESTION_ENABLED` | NO | Feature flag for RAG Wave 1/4 document text extraction foundation (`false` default). Keep `false` until Wave 2+ indexing pipeline is deployed. |
+| `RAG_INGESTION_ENABLED` | NO | Feature flag for RAG Wave 1/4 document text extraction foundation (`false` default). |
+| `RAG_INDEXING_ENABLED` | NO | Feature flag for RAG Wave 2/4 chunking, local embeddings & indexing (`false` default). Keep `false` until `pgvector` and local model cache are provisioned. |
+| `RAG_RETRIEVAL_ENABLED` | NO | Feature flag for `POST /api/assistant/retrieve` (`false` default). Returns `503` when disabled. |
+| `RAG_EMBEDDING_MODEL` | NO | Local Hugging Face model ID (default `Xenova/multilingual-e5-small`, 384-dim, quantized `q8`). |
+| `RAG_EMBEDDING_CACHE_DIR` | NO | Directory for offline embedding model cache (default `./.rag-model-cache`, excluded from Git). |
+| `RAG_RETRIEVAL_TIMEOUT_MS` | NO | Per-query PostgreSQL `statement_timeout` for hybrid retrieval (default `5000`, clamped `500–30000`). |
+| `RAG_MIN_VECTOR_SIMILARITY` | NO | Optional cosine similarity floor after HNSW scan (default `0.15`, range `0–1`). |
 | `VITE_API_URL` (build-time Web) | YES | HTTPS backend origin (e.g. `https://api.building.example.com`) |
 
 ## 2. Release & Rollout Sequence
@@ -112,7 +118,21 @@ Target architecture: single medium-scale apartment building (`Node.js 24 LTS`, `
 2. Restart backend and confirm `/ready` returns `200`.
 3. Only restore PostgreSQL from backup if data corruption occurred — follow [`BACKUP_RESTORE_RUNBOOK.md`](./BACKUP_RESTORE_RUNBOOK.md) (isolated restore test first!).
 
-## 4. Known Deferred Operational Items
+## 4. RAG Wave 2 Prerequisite (`pgvector` & Offline Model Cache)
+
+- **PostgreSQL extension:** Migration `20270108000000_rag_wave2_pgvector_document_chunks` requires `pgvector` installed on PostgreSQL 16 (test/CI uses `pgvector/pgvector:pg16`).
+- **Offline model provisioning (never in CI unit tests, never committed to Git):**
+  ```sh
+  cd backend
+  npm run rag:download-model   # downloads Xenova/multilingual-e5-small (~118 MB, q8) into RAG_EMBEDDING_CACHE_DIR
+  npm run rag:check-model      # verifies strictly offline inference (allowRemoteModels=false)
+  ```
+- **Graceful FTS fallback:** Runtime strictly enforces `allowRemoteModels = false` and `local_files_only = true`. If the local model cache is missing or embedding fails:
+  - Indexing stores chunks with PostgreSQL `tsvector` and marks `indexingStatus = 'PARTIAL'` (document publishing NEVER rolls back).
+  - Retrieval falls back to PostgreSQL Full-Text Search (`mode: 'KEYWORD_FALLBACK'`, `fallbackReason: 'EMBEDDING_UNAVAILABLE'`).
+- **Feature flags:** Keep `RAG_INGESTION_ENABLED`, `RAG_INDEXING_ENABLED`, and `RAG_RETRIEVAL_ENABLED` set to `false` until documents are formally approved/published in PostgreSQL.
+
+## 5. Known Deferred Operational Items
 
 - **Live SMTP verification:** `BLOCKED` until real SMTP credentials are supplied (`npm run test:smtp:live`).
 - **Centralized observability/APM (OTel, Sentry, Prometheus):** `DEFERRED` post-Prompt 10; structured `X-Request-Id` logging is active.

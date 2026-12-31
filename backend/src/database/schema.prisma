@@ -324,6 +324,16 @@ enum DocumentIngestionStatus {
   FAILED
 }
 
+// 4l. Trạng thái lập chỉ mục tìm kiếm / vector cho tài liệu (RAG Wave 2/4)
+enum DocumentIndexingStatus {
+  NOT_INDEXED
+  PENDING
+  PROCESSING
+  INDEXED
+  PARTIAL
+  FAILED
+}
+
 // 5. Phương thức thanh toán được cư dân sử dụng để đóng phí
 enum PaymentMethod {
   VIETQR // Quét mã VietQR: Chuyển khoản ngân hàng tức thời, tự động điền cú pháp hóa đơn
@@ -1697,6 +1707,13 @@ model BuildingDocument {
   manualTranscriptionAt   DateTime?
   ingestionStatus         DocumentIngestionStatus @default(NOT_PROCESSED)
   ingestionError          String?
+  indexingStatus          DocumentIndexingStatus  @default(NOT_INDEXED)
+  indexingError           String?
+  indexedAt               DateTime?
+  indexedContentHash      String?
+  indexedModel            String?
+  indexedChunkCount       Int                     @default(0)
+  chunks                  DocumentChunk[]
   createdById             Int
   createdBy               User                    @relation("CreatedBuildingDocuments", fields: [createdById], references: [id], onDelete: Restrict)
   submittedById           Int?
@@ -1730,6 +1747,35 @@ model BuildingDocument {
   @@index([mediaAssetId])
   @@index([documentCode])
   @@index([ingestionStatus])
+  @@index([indexingStatus])
+}
+
+// ==========================================
+// 33b. ĐOẠN VĂN BẢN CHUNK & VECTOR CHO RAG (DOCUMENT CHUNK) — RAG Wave 2/4
+// ==========================================
+model DocumentChunk {
+  id             Int                         @id @default(autoincrement())
+  documentId     Int
+  document       BuildingDocument            @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  chunkIndex     Int
+  sectionId      String?
+  headingPath    String[]                    @default([])
+  pageNumber     Int?
+  startLine      Int?
+  endLine        Int?
+  content        String
+  contentHash    String
+  tokenCount     Int
+  embedding      Unsupported("vector(384)")?
+  embeddingModel String?
+  searchVector   Unsupported("tsvector")?
+  createdAt      DateTime                    @default(now())
+  updatedAt      DateTime                    @updatedAt
+
+  @@unique([documentId, chunkIndex])
+  @@index([documentId])
+  @@index([contentHash])
+  @@index([searchVector], type: Gin)
 }
 
 // ==========================================

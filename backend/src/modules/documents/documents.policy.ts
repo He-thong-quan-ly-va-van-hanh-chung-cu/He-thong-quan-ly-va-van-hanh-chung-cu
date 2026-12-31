@@ -33,6 +33,11 @@ export interface DocumentPolicyTarget {
   ownerDepartment?: StaffDepartment | string | null;
   effectiveFrom?: Date | string | null;
   effectiveTo?: Date | string | null;
+  indexingStatus?: string | null;
+  indexedChunkCount?: number | null;
+  indexedAt?: Date | string | null;
+  indexedModel?: string | null;
+  indexingError?: string | null;
 }
 
 function toUtcMs(value: Date | string | null | undefined): number | null {
@@ -229,12 +234,60 @@ export function canUserSeeInternalGovernanceFields(
   return false;
 }
 
-export const AI_INDEXING_HONEST_LABEL = 'AI indexing: Not implemented yet (RAG Wave 2 pending)';
+export const AI_INDEXING_HONEST_LABEL = 'Chưa lập chỉ mục (RAG Wave 2 mặc định TẮT hoặc tài liệu chưa đủ điều kiện)';
+
+export type DocumentIndexingStateValue =
+  | 'NOT_INDEXED'
+  | 'PENDING'
+  | 'PROCESSING'
+  | 'INDEXED'
+  | 'PARTIAL'
+  | 'FAILED';
+
+const INDEXING_STATE_LABELS: Record<DocumentIndexingStateValue, string> = {
+  NOT_INDEXED: 'Chưa lập chỉ mục',
+  PENDING: 'Đang chờ lập chỉ mục',
+  PROCESSING: 'Đang lập chỉ mục',
+  INDEXED: 'Đã lập chỉ mục đầy đủ (FTS + Vector)',
+  PARTIAL: 'Lập chỉ mục một phần (chỉ FTS — embedding tạm thời lỗi)',
+  FAILED: 'Lập chỉ mục thất bại',
+};
 
 export function buildAiIndexingStatus(doc: DocumentPolicyTarget, now: Date = new Date()) {
+  const rawState = String(doc.indexingStatus || 'NOT_INDEXED').toUpperCase();
+  const state: DocumentIndexingStateValue = (
+    rawState in INDEXING_STATE_LABELS ? rawState : 'NOT_INDEXED'
+  ) as DocumentIndexingStateValue;
+  const indexingEnabled = process.env.RAG_INDEXING_ENABLED === 'true';
+  const eligible = isDocumentAccessibleToResident(doc, now);
+  const chunkCount =
+    typeof doc.indexedChunkCount === 'number' && Number.isFinite(doc.indexedChunkCount)
+      ? Math.max(0, Math.floor(doc.indexedChunkCount))
+      : 0;
+  const indexedAtIso = doc.indexedAt
+    ? doc.indexedAt instanceof Date
+      ? doc.indexedAt.toISOString()
+      : String(doc.indexedAt)
+    : null;
+
+  let label = INDEXING_STATE_LABELS[state];
+  if (state === 'NOT_INDEXED' && !indexingEnabled) {
+    label = AI_INDEXING_HONEST_LABEL;
+  } else if (state === 'INDEXED') {
+    label = `${INDEXING_STATE_LABELS.INDEXED} (${chunkCount} đoạn)`;
+  } else if (state === 'PARTIAL') {
+    label = `${INDEXING_STATE_LABELS.PARTIAL} (${chunkCount} đoạn)`;
+  }
+
   return {
-    state: 'NOT_IMPLEMENTED' as const,
-    label: AI_INDEXING_HONEST_LABEL,
-    eligibleForFutureWave2: isDocumentAccessibleToResident(doc, now),
+    state,
+    label,
+    indexingEnabled,
+    chunkCount,
+    indexedAt: indexedAtIso,
+    modelName: doc.indexedModel ?? null,
+    indexingError: doc.indexingError ?? null,
+    eligibleForWave2: eligible,
+    eligibleForFutureWave2: eligible,
   };
 }

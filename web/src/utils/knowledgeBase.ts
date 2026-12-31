@@ -6,7 +6,20 @@
 import { hasPermission } from './auth/rbac.ts';
 import type { StoredUser } from './auth/types.ts';
 
-export const AI_INDEXING_HONEST_STATUS = 'AI indexing: Not implemented yet (RAG Wave 2 pending)';
+export const AI_INDEXING_HONEST_STATUS = 'Chưa lập chỉ mục (RAG Wave 2 mặc định TẮT hoặc tài liệu chưa đủ điều kiện)';
+
+export const KM_INDEXING_META: Record<
+  string,
+  { label: string; variant: 'neutral' | 'info' | 'warning' | 'success' | 'danger' }
+> = {
+  NOT_INDEXED: { label: 'Chưa lập chỉ mục', variant: 'neutral' },
+  PENDING: { label: 'Đang chờ', variant: 'info' },
+  PROCESSING: { label: 'Đang xử lý', variant: 'info' },
+  INDEXED: { label: 'Đã lập chỉ mục', variant: 'success' },
+  PARTIAL: { label: 'Một phần (FTS)', variant: 'warning' },
+  FAILED: { label: 'Lỗi lập chỉ mục', variant: 'danger' },
+  NOT_IMPLEMENTED: { label: 'Chưa kích hoạt', variant: 'warning' },
+};
 
 export const KM_MAX_TITLE_LENGTH = 200;
 export const KM_MAX_DESCRIPTION_LENGTH = 1000;
