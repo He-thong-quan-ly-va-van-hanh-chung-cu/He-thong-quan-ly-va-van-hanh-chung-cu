@@ -264,7 +264,7 @@ export const FinanceOverviewPage: React.FC = () => {
       } else if (rejectTarget.kind === 'adjustment') {
         await axiosClient.post(
           API_ENDPOINTS.INVOICES.ADJUSTMENT_REJECT(rejectTarget.row.invoiceId, rejectTarget.row.id),
-          { rejectionReason: cleanReason }
+          { reason: cleanReason }
         );
         setNotice(`Đã từ chối điều chỉnh hóa đơn #${rejectTarget.row.id}.`);
       } else {
@@ -274,7 +274,7 @@ export const FinanceOverviewPage: React.FC = () => {
             rejectTarget.row.paymentId,
             rejectTarget.row.id
           ),
-          { rejectionReason: cleanReason }
+          { reason: cleanReason }
         );
         setNotice(`Đã từ chối đảo giao dịch #${rejectTarget.row.id}.`);
       }

@@ -308,23 +308,25 @@ export async function runRbacIntegrationTests(
     assert(recCreateStaff.statusCode === 403 && recInvoices.statusCode === 403 && recAudit.statusCode === 403, 'RECEPTION bị chặn 403 khi tạo nhân viên, xem hóa đơn, xem audit log');
 
     // BQT decommissioned (ACTOR-3ACTOR-01): login, pre-existing session, creation, override & reactivation all blocked
-    const bqtSeedSession = await prisma.userSession.create({
-      data: {
-        userId: bqtLegacy.id,
-        tokenHash: hashSessionToken(`legacy_bqt_${RUN_KEY}`),
-        expiresAt: new Date(Date.now() + 3600_000),
-      },
-    });
+    const bqtSid = `legacy_bqt_${RUN_KEY}`;
     const bqtPreJwt = jwt.sign(
       {
         id: bqtLegacy.id,
         role: Role.BQT,
-        tokenVersion: bqtLegacy.tokenVersion,
-        sid: bqtSeedSession.id,
+        tv: bqtLegacy.tokenVersion,
+        sid: bqtSid,
       },
       getJwtSecret(),
       { expiresIn: '1h' }
     );
+    await prisma.userSession.create({
+      data: {
+        sessionId: bqtSid,
+        userId: bqtLegacy.id,
+        tokenHash: hashSessionToken(bqtPreJwt),
+        expiresAt: new Date(Date.now() + 3600_000),
+      },
+    });
     const bqtSessionCall = await invokeApi({ method: 'GET', url: '/api/admin/audit-logs', token: bqtPreJwt });
     const bqtCreateDenied = await invokeApi({
       method: 'POST',
@@ -334,7 +336,7 @@ export async function runRbacIntegrationTests(
     });
     const bqtOverrideDenied = await invokeApi({
       method: 'POST',
-      url: `/api/admin/users/${bqtLegacy.id}/permissions`,
+      url: `/api/admin/rbac/users/${bqtLegacy.id}/overrides`,
       token: adminLogin.token,
       body: { permissionKey: 'finance.approve', effect: 'GRANT', reason: 'Should be blocked' },
     });
@@ -350,13 +352,15 @@ export async function runRbacIntegrationTests(
     });
     assert(
       bqtLogin.statusCode === 403 && bqtSessionCall.statusCode === 403,
-      'ACTOR-3ACTOR-01: Legacy BQT login & pre-existing session blocked with 403 ROLE_DECOMMISSIONED'
+      'ACTOR-3ACTOR-01: Legacy BQT login & pre-existing session blocked with 403 ROLE_DECOMMISSIONED',
+      `login=${bqtLogin.statusCode} session=${bqtSessionCall.statusCode}`
     );
     assert(
       bqtCreateDenied.statusCode === 400 &&
         bqtOverrideDenied.statusCode === 400 &&
         bqtReactivateDenied.statusCode === 400,
-      'ACTOR-3ACTOR-01: Creating BQT user, granting override, and reactivating legacy BQT blocked with 400'
+      'ACTOR-3ACTOR-01: Creating BQT user, granting override, and reactivating legacy BQT blocked with 400',
+      `create=${bqtCreateDenied.statusCode} override=${bqtOverrideDenied.statusCode} reactivate=${bqtReactivateDenied.statusCode}`
     );
     assert(
       bqtRolePermCount === 0 && Boolean(adminFinanceApprove),
