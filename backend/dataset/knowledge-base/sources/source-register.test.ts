@@ -228,5 +228,35 @@ assert(
   'SR-15: Unique sourceIds, Laws 113/142 linked to 132/VBHN-VPQH (IN_FORCE_AMENDED), 56/2026 (2027-07-01) & 42/2026 (2027-03-01) gated FUTURE_EFFECTIVE + doNotIndex'
 );
 
+// SR-16: Latest official Housing consolidation 79/VBHN-VPQH (PUBLIC-KB-01B)
+const src79 = (reg.sources || []).find((s: any) => s.sourceId === 'SRC-HOUSING-LAW-79-2026');
+assert(
+  Boolean(
+    src79 &&
+      src79.documentNumber === '79/VBHN-VPQH' &&
+      src79.issuedAt === '2026-03-26' &&
+      src79.consolidatedAt === '2026-03-26' &&
+      src79.effectiveFrom === null &&
+      src79.reviewStatus === 'PENDING_REVIEW' &&
+      src79.doNotIndex === true &&
+      src79.preferredCurrentConsolidation === true &&
+      src79.relatedEarlierConsolidationId === 'SRC-HOUSING-LAW-132-2025' &&
+      Array.isArray(src79.supersedes) &&
+      !src79.supersedes.includes('SRC-HOUSING-LAW-132-2025') &&
+      Array.isArray(src79.consolidatedInstruments) &&
+      src79.consolidatedInstruments.length === 8 &&
+      src79.files?.length === 1 &&
+      src79.alternateRepresentations?.length === 1 &&
+      src132?.newerConsolidationSourceId === 'SRC-HOUSING-LAW-79-2026' &&
+      src132?.preferredCurrentConsolidation === false &&
+      src56?.supersedes?.includes('SRC-HOUSING-LAW-79-2026') &&
+      src56?.legalStatus === 'FUTURE_EFFECTIVE' &&
+      src56?.doNotIndex === true &&
+      src113?.consolidatedInto === 'SRC-HOUSING-LAW-79-2026' &&
+      src142?.consolidatedInto === 'SRC-HOUSING-LAW-79-2026'
+  ),
+  'SR-16: 79/VBHN-VPQH registered as preferred consolidation (8 instruments, PDF+DOCX, PENDING_REVIEW, doNotIndex=true, does not repeal 132), 56/2026 stays FUTURE_EFFECTIVE'
+);
+
 console.log(`\n📊 SOURCE REGISTER VALIDATION: ${passed} ĐẠT | ${failed} THẤT BẠI\n`);
 if (failed > 0) process.exit(1);

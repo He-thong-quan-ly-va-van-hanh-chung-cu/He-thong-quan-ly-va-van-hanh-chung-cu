@@ -1,21 +1,21 @@
 {
   "schemaVersion": "1.1.0",
-  "updatedAt": "2026-12-31T09:41:06Z",
+  "updatedAt": "2026-12-31T09:53:11Z",
   "asOfDate": "2026-12-31",
   "corpusStatus": "INCOMPLETE_MISSING_BUILDING_SOURCES",
   "approvedSourceCount": 0,
   "summary": {
-    "checkedOfficialUrls": 29,
-    "downloadedSourceCount": 18,
-    "downloadedFileCount": 28,
-    "totalDownloadedBytes": 87224324,
-    "verifiedOriginCount": 18,
-    "pendingReviewCount": 18,
+    "checkedOfficialUrls": 30,
+    "downloadedSourceCount": 19,
+    "downloadedFileCount": 30,
+    "totalDownloadedBytes": 89559609,
+    "verifiedOriginCount": 19,
+    "pendingReviewCount": 19,
     "amendingLawReferenceCount": 7,
     "unavailableOrExcludedCount": 1,
     "confirmedScannedPdfFiles": 8,
-    "wordAlternativeFiles": 5,
-    "exceedsWave1Max100PagesFiles": 4
+    "wordAlternativeFiles": 6,
+    "exceedsWave1Max100PagesFiles": 5
   },
   "governancePolicy": {
     "defaultReviewStatus": "PENDING_REVIEW",
@@ -111,7 +111,8 @@
       "supersedes": [
         "SRC-LAW-HOUSING-27-2023",
         "Nghị quyết số 201/2025/QH15 (ngày 29/05/2025)",
-        "SRC-HOUSING-LAW-132-2025"
+        "SRC-HOUSING-LAW-132-2025",
+        "SRC-HOUSING-LAW-79-2026"
       ],
       "amends": [],
       "amendedBy": [],
@@ -738,13 +739,15 @@
         }
       ],
       "alternateRepresentations": [],
-      "applicabilityNotes": "Văn bản hợp nhất Luật Nhà ở (hợp nhất tới 29/08/2025 — gồm 27/2023 + 43/2024, 47/2024, 84/2025, 90/2025, 93/2025; PHẢI đọc kèm SRC-LAW-AMEND-113-2025 và SRC-LAW-AMEND-142-2025). Vượt ngưỡng MAX_PDF_PAGES=100 (139 trang / 340,629 raw chars / 262,194 non-ws chars) — xem bản đồ phân đoạn SEG-132-01..04 trong PUBLIC_KB_01A_READINESS_REPORT.md. Quy định về Ban quản trị (BQT) trong luật là cơ chế pháp lý quốc gia, không phải actor tài khoản trong phần mềm.",
+      "applicabilityNotes": "Bản hợp nhất CŨ hơn (29/08/2025, chưa gồm 113/2025/QH15 và 142/2025/QH15) — giữ lại để đối chiếu lịch sử; KHÔNG bị bãi bỏ về mặt pháp lý bởi 79/VBHN-VPQH. Ưu tiên tham chiếu bản hợp nhất mới nhất SRC-HOUSING-LAW-79-2026 (26/03/2026, Công báo số 204 ngày 10/04/2026).",
       "intendedAudience": "RESIDENTS",
       "intendedScope": "GENERAL_VIETNAM",
       "rightsAssessment": "STATUTORY_EXEMPT_DIEU_15_LUAT_SHTT — Văn bản hợp nhất Luật do Văn phòng Quốc hội ban hành (không thuộc đối tượng bảo hộ quyền tác giả theo khoản 2 Điều 15 Luật SHTT).",
       "doNotIndex": true,
       "reviewStatus": "PENDING_REVIEW",
-      "intakeBatch": "PUBLIC-KB-01"
+      "intakeBatch": "PUBLIC-KB-01",
+      "newerConsolidationSourceId": "SRC-HOUSING-LAW-79-2026",
+      "preferredCurrentConsolidation": false
     },
     {
       "sourceId": "SRC-HOUSING-DECREE-54-2026",
@@ -1034,7 +1037,7 @@
         "SRC-HOUSING-LAW-132-2025"
       ],
       "amendedBy": [],
-      "transitionalRules": "Hiệu lực chung từ 01/07/2026 (riêng điểm c và điểm d khoản 1 Điều 14 hiệu lực từ 01/01/2027). CHỈ Điều 29 khoản 3 (điểm a, b, c, d, đ, e, g, h) sửa đổi Luật Nhà ở 27/2023/QH15 về đối tượng/thứ tự ưu tiên nhà ở xã hội (bổ sung khoản 13 Điều 76: \"Người có từ 02 con đẻ trở lên.\"). Không sử dụng toàn bộ Luật Dân số làm tri thức vận hành chung cư thông thường. Kèm tệp đính chính chính thức của UBTVQH (1 trang PDF scan 0 ký tự, chưa OCR).",
+      "transitionalRules": "Hiệu lực chung từ 01/07/2026 (riêng điểm c, d khoản 1 Điều 14 hiệu lực 01/01/2027). CHỈ Điều 29 khoản 3 (điểm a–h) sửa đổi Luật Nhà ở 27/2023/QH15 — đã được hợp nhất đầy đủ vào SRC-HOUSING-LAW-79-2026 (fn.20–27). Kết luận đính chính 434/KL-UBTVQH16 (17/12/2026) CHỈ sửa khoản 1 & 2 Điều 29 (Bộ luật Lao động & Luật BHXH), KHÔNG ảnh hưởng khoản 3 Điều 29.",
       "files": [
         {
           "part": 1,
@@ -1060,7 +1063,9 @@
           "pagesWithText": 0,
           "totalNonWsChars": 0,
           "fullInspection": "CONFIRMED_SCANNED_IMAGE_PDF_ZERO_TEXT",
-          "notes": "Kết luận đính chính Luật Dân số của UBTVQH khóa XVI (1/1 trang ảnh scan 0 ký tự, chưa OCR). Cần rà soát thủ công xem có ảnh hưởng Điều 29 khoản 3 hay không."
+          "notes": "Đã xác minh trực quan trang 1: Kết luận số 434/KL-UBTVQH16 ngày 17/12/2026 của UBTVQH (PDF scan 1/1 trang 0 text layer). CHỈ đính chính khoản 1 Điều 29 (49/2019/QH14 -> 45/2019/QH14 Bộ luật Lao động) và khoản 2 Điều 29 (41/2024/QH14 -> 41/2024/QH15 Luật BHXH). Khoản 3 Điều 29 sửa đổi Luật Nhà ở 27/2023/QH15 KHÔNG thuộc phạm vi đính chính.",
+          "documentNumber": "434/KL-UBTVQH16",
+          "issuedAt": "2026-12-17"
         }
       ],
       "alternateRepresentations": [],
@@ -1070,7 +1075,8 @@
       "rightsAssessment": "STATUTORY_EXEMPT_DIEU_15_LUAT_SHTT — Luật và Kết luận đính chính chính thức của Quốc hội / UBTVQH.",
       "doNotIndex": true,
       "reviewStatus": "PENDING_REVIEW",
-      "intakeBatch": "PUBLIC-KB-01A"
+      "intakeBatch": "PUBLIC-KB-01A",
+      "consolidatedInto": "SRC-HOUSING-LAW-79-2026"
     },
     {
       "sourceId": "SRC-LAW-AMEND-142-2025",
@@ -1094,7 +1100,7 @@
         "SRC-HOUSING-LAW-132-2025"
       ],
       "amendedBy": [],
-      "transitionalRules": "Hiệu lực chung từ 01/03/2026 (riêng khoản 3 Điều 38 hiệu lực từ 01/07/2026). CHỈ Điều 86 khoản 5 tác động gián tiếp đến Luật Nhà ở 27/2023/QH15 bằng cách thay thế cụm từ (\"áp dụng Luật Phá sản\" → \"áp dụng Luật Phục hồi, phá sản\", \"pháp luật về phá sản\" → \"pháp luật về phục hồi, phá sản\", \"Tòa Phá sản\" → \"Tòa Phục hồi, phá sản\", \"vụ việc phá sản\" → \"vụ việc phục hồi, phá sản\") tại mọi luật/nghị quyết ban hành trước ngày hiệu lực. Không sử dụng toàn bộ Luật Phục hồi, phá sản làm tri thức vận hành chung cư thông thường.",
+      "transitionalRules": "Hiệu lực chung từ 01/03/2026 (k.3 Đ.38: 01/07/2026). CHỈ Điều 86 khoản 5 thay thế thuật ngữ pháp luật phá sản tại Luật Nhà ở 27/2023/QH15 — đã được hợp nhất vào SRC-HOUSING-LAW-79-2026 (fn.35–37).",
       "files": [
         {
           "part": 1,
@@ -1130,7 +1136,124 @@
       "rightsAssessment": "STATUTORY_EXEMPT_DIEU_15_LUAT_SHTT — Luật do Quốc hội ban hành (bản PDF ký số + DOCX Công báo).",
       "doNotIndex": true,
       "reviewStatus": "PENDING_REVIEW",
-      "intakeBatch": "PUBLIC-KB-01A"
+      "intakeBatch": "PUBLIC-KB-01A",
+      "consolidatedInto": "SRC-HOUSING-LAW-79-2026"
+    },
+    {
+      "sourceId": "SRC-HOUSING-LAW-79-2026",
+      "title": "Văn bản hợp nhất số 79/VBHN-VPQH: Luật Nhà ở (hợp nhất đầy đủ 7 luật sửa đổi)",
+      "documentNumber": "79/VBHN-VPQH",
+      "issuingAuthority": "Văn phòng Quốc hội",
+      "issuedAt": "2026-03-26",
+      "consolidatedAt": "2026-03-26",
+      "effectiveFrom": null,
+      "effectiveTo": "2027-06-30",
+      "legalStatus": "REVIEW_REQUIRED",
+      "jurisdiction": "NATIONAL",
+      "category": "regulations",
+      "officialSourceUrl": "https://congbao.chinhphu.vn/van-ban/van-ban-hop-nhat-so-79-vbhn-vpqh-469209.htm",
+      "officialGazette": {
+        "number": "204",
+        "publishedAt": "2026-04-10"
+      },
+      "downloadedAt": "2026-12-31T09:53:11Z",
+      "localFilePath": "backend/dataset/knowledge-base/sources/raw/79-vbhn-vpqh-2026.signed.pdf",
+      "sha256": "3d1d5f070accd0646983c9733bd87043f601785547469130d04420eba2a76964",
+      "supersedes": [],
+      "supersededBy": [
+        "SRC-LAW-HOUSING-56-2026"
+      ],
+      "amends": [],
+      "amendedBy": [],
+      "relatedEarlierConsolidationId": "SRC-HOUSING-LAW-132-2025",
+      "preferredCurrentConsolidation": true,
+      "consolidatedInstruments": [
+        {
+          "documentNumber": "27/2023/QH15",
+          "role": "BASE",
+          "issuedAt": "2023-11-27",
+          "effectiveFrom": "2024-08-01"
+        },
+        {
+          "documentNumber": "43/2024/QH15",
+          "role": "AMENDING",
+          "issuedAt": "2024-06-29",
+          "effectiveFrom": "2024-08-01"
+        },
+        {
+          "documentNumber": "47/2024/QH15",
+          "role": "AMENDING",
+          "issuedAt": "2024-11-26",
+          "effectiveFrom": "2025-07-01"
+        },
+        {
+          "documentNumber": "84/2025/QH15",
+          "role": "AMENDING",
+          "issuedAt": "2025-06-25",
+          "effectiveFrom": "2025-07-01"
+        },
+        {
+          "documentNumber": "90/2025/QH15",
+          "role": "AMENDING",
+          "issuedAt": "2025-06-25",
+          "effectiveFrom": "2025-07-01"
+        },
+        {
+          "documentNumber": "93/2025/QH15",
+          "role": "AMENDING",
+          "issuedAt": "2025-06-27",
+          "effectiveFrom": "2025-10-01"
+        },
+        {
+          "documentNumber": "113/2025/QH15",
+          "role": "AMENDING",
+          "issuedAt": "2025-12-10",
+          "effectiveFrom": "2026-07-01"
+        },
+        {
+          "documentNumber": "142/2025/QH15",
+          "role": "AMENDING",
+          "issuedAt": "2025-12-11",
+          "effectiveFrom": "2026-03-01"
+        }
+      ],
+      "transitionalRules": "Văn bản hợp nhất không phải văn bản quy phạm pháp luật mới và KHÔNG bãi bỏ 132/VBHN-VPQH về mặt pháp lý; 79/VBHN-VPQH là bản hợp nhất mới nhất (Công báo số 204 ngày 10/04/2026), đã tích hợp đủ 7 luật sửa đổi Luật Nhà ở 27/2023/QH15 (gồm 113/2025/QH15 fn.20–27 và 142/2025/QH15 fn.35–37). Bị thay thế từ 01/07/2027 bởi Luật Nhà ở 56/2026/QH16 (SRC-LAW-HOUSING-56-2026) trừ chuyển tiếp Điều 129. PDF 140 trang vượt MAX_PDF_PAGES=100; DOCX chưa được pipeline trích xuất Wave 1 hỗ trợ.",
+      "files": [
+        {
+          "part": 1,
+          "fileName": "79-vbhn-vpqh-2026.signed.pdf",
+          "localFilePath": "backend/dataset/knowledge-base/sources/raw/79-vbhn-vpqh-2026.signed.pdf",
+          "downloadUrl": "https://congbaocdn.chinhphu.vn/180507251028987904/2026/4/10/469209-1775794482_v1_1775811756_signed.pdf",
+          "bytes": 2129191,
+          "sha256": "3d1d5f070accd0646983c9733bd87043f601785547469130d04420eba2a76964",
+          "pageCount": 140,
+          "pagesWithText": 140,
+          "totalNonWsChars": 268968,
+          "fullInspection": "TEXT_EXTRACTABLE_ALL_PAGES_VERIFIED",
+          "notes": "Công báo số 204 ngày 10-04-2026 (140/140 trang có text layer, 348,839 raw / 268,968 non-ws chars, 13 Chương, 198 Điều). Vượt MAX_PDF_PAGES=100 & MAX_EXTRACTED_TEXT_LENGTH=200,000 của Wave 1 — xem bản đồ phân đoạn SEG-79-01..05."
+        }
+      ],
+      "alternateRepresentations": [
+        {
+          "representationType": "OFFICIAL_WORD_DOCX",
+          "fileName": "79-vbhn-vpqh-2026.signed.docx",
+          "localFilePath": "backend/dataset/knowledge-base/sources/raw/79-vbhn-vpqh-2026.signed.docx",
+          "officialPageUrl": "https://congbao.chinhphu.vn/van-ban/van-ban-hop-nhat-so-79-vbhn-vpqh-469209.htm",
+          "downloadUrl": "https://congbaocdn.chinhphu.vn/180507251028987904/2026/4/10/469209-1775794482_1775811735_signed.docx?download=1",
+          "bytes": 206094,
+          "sha256": "57889200d36ccd995b62bac71b0195984b66d85a73036561e249b946bda841b9",
+          "downloadedAt": "2026-12-31T09:53:11Z",
+          "structureInspection": "VERIFIED_XML: 1904 đoạn văn, 344,528 raw / 264,745 non-ws chars (gồm word/document.xml + word/footnotes.xml). Số lượt dẫn chiếu cả 7 luật sửa đổi khớp 100% với bản PDF (7/25/5/4/4/11/6). Lưu ý: DOCX chưa được pipeline Knowledge Management Wave 1 hỗ trợ trích xuất trực tiếp.",
+          "notes": "Bản Word chính thức từ Công báo cho cùng văn bản hợp nhất 79/VBHN-VPQH (không tạo record riêng)."
+        }
+      ],
+      "applicabilityNotes": "Nguồn hợp nhất ưu tiên (preferred current consolidation) cho Luật Nhà ở tại ngày 31/12/2026. Các quy định về Ban quản trị nhà chung cư (BQT) trong luật là cơ chế pháp lý quốc gia, không phải actor tài khoản trong phần mềm.",
+      "intendedAudience": "RESIDENTS",
+      "intendedScope": "GENERAL_VIETNAM",
+      "rightsAssessment": "STATUTORY_EXEMPT_DIEU_15_LUAT_SHTT — Văn bản hợp nhất Luật do Văn phòng Quốc hội ban hành, đăng Công báo số 204 ngày 10/04/2026.",
+      "doNotIndex": true,
+      "reviewStatus": "PENDING_REVIEW",
+      "intakeBatch": "PUBLIC-KB-01B"
     }
   ],
   "amendingLawReferences": [
